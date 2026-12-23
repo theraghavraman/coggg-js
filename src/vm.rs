@@ -191,6 +191,9 @@ intrinsics! {
 #[derive(Clone)]
 pub struct Limits {
     pub until: Option<Instant>,
+    /// How much longer than that WebAssembly may go on: a whole program in
+    /// another language can need a while to begin.
+    pub wasm: std::time::Duration,
     /// Most memory for objects, in bytes, roughly.
     pub heap: usize,
     /// Memory the whole program uses, if the host counts it, and the most
@@ -204,6 +207,7 @@ impl Default for Limits {
     fn default() -> Self {
         Limits {
             until: None,
+            wasm: Default::default(),
             heap: 3 << 30,
             memory: None,
             frames: 10_000,
@@ -255,6 +259,9 @@ pub enum ModuleAnswer {
     /// It is there, but not right: this is its error.
     Threw(Value),
 }
+
+/// Sources whose address begins like this don't show in errors' stacks.
+pub const HIDDEN: &str = "internal:";
 
 struct NoHost;
 impl Host for NoHost {
@@ -532,7 +539,11 @@ impl Vm {
     pub fn trace(&mut self) -> String {
         let mut out = String::new();
         let top = self.frames.len();
-        for i in (0..top).rev().take(12) {
+        let mut left = 10;
+        for i in (0..top).rev() {
+            if left == 0 {
+                break;
+            }
             let f = &self.frames[i];
             let pc = if i + 1 == top {
                 self.pc
@@ -543,6 +554,11 @@ impl Vm {
             let Some(source) = f.code.source.clone() else {
                 continue;
             };
+            // What a host is made of is none of a page's business.
+            if source.url.to_rust().starts_with(HIDDEN) {
+                continue;
+            }
+            left -= 1;
             let func = f.func;
             let name = if func == u32::MAX {
                 String::new()

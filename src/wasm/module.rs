@@ -637,7 +637,7 @@ fn comp_type(r: &mut Reader, find: &dyn Fn(u32) -> Option<u32>) -> Read<Comp> {
     };
     Ok(match r.byte()? {
         0x60 => {
-            let mut list = |r: &mut Reader, what| -> Read<Rc<[Ty]>> {
+            let list = |r: &mut Reader, what| -> Read<Rc<[Ty]>> {
                 let n = r.count(1000, what)?;
                 (0..n).map(|_| val_type(r, find)).collect()
             };
@@ -660,7 +660,7 @@ fn comp_type(r: &mut Reader, find: &dyn Fn(u32) -> Option<u32>) -> Read<Comp> {
 
 fn limits(r: &mut Reader, flags: u8) -> Read<Limits> {
     let wide = flags & 4 != 0;
-    let mut size = |r: &mut Reader| if wide { r.u64() } else { Ok(r.u32()? as u64) };
+    let size = |r: &mut Reader| if wide { r.u64() } else { Ok(r.u32()? as u64) };
     let min = size(r)?;
     let max = if flags & 1 != 0 { Some(size(r)?) } else { None };
     if max.is_some_and(|m| m < min) {
