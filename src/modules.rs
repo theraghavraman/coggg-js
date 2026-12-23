@@ -106,6 +106,45 @@ fn kind_of(r: &Request) -> String {
     t.map(|a| a.1.to_rust()).unwrap_or_default()
 }
 
+/// The request of an import that is only used as a type.
+const NO_REQUEST: usize = usize::MAX;
+
+/// TypeScript's names of types can be imported like others. Leave out those
+/// that no code uses, and files that only gave such names.
+fn drop_types(m: &mut crate::ast::ModuleInfo, vars: &[resolve::Var]) {
+    let used = |a: Atom| vars.iter().any(|v| v.name == a && v.used);
+    let mut wanted: Vec<bool> = m.requests.iter().map(|r| r.bare).collect();
+    for i in &mut m.imports {
+        if used(i.local) {
+            wanted[i.request] = true;
+        } else {
+            i.request = NO_REQUEST;
+        }
+    }
+    for e in &m.exports {
+        if let Export::From { request, .. } | Export::Star { request } = e {
+            let r: &usize = request;
+            wanted[*r] = true;
+        }
+    }
+    let mut places = Vec::new();
+    let mut n = 0;
+    for w in &wanted {
+        places.push(n);
+        n += *w as usize;
+    }
+    let mut w = wanted.iter();
+    m.requests.retain(|_| *w.next().expect("as many"));
+    let imports = m.imports.iter_mut().map(|i| &mut i.request);
+    let exports = m.exports.iter_mut().filter_map(|e| match e {
+        Export::From { request, .. } | Export::Star { request } => Some(request),
+        Export::Local { .. } => None,
+    });
+    for r in imports.chain(exports).filter(|r| **r != NO_REQUEST) {
+        *r = places[*r];
+    }
+}
+
 impl Vm {
     /// Read a module. What it imports is in [`Vm::module_requests`].
     pub fn parse_module(&mut self, text: &str, url: &str) -> Res<ModId> {
@@ -131,12 +170,15 @@ impl Vm {
             let code = compiler::compile_program(&p, unit, None, atoms)?;
             Ok((p, vars, code))
         });
-        let (p, vars, mut code) = match made {
+        let (mut p, vars, mut code) = match made {
             Ok(x) => x,
             Err(e) => return self.throw_syntax(&e, &source),
         };
         code.source = Some(source);
-        let m = p.module.expect("a module");
+        let mut m = p.module.take().expect("a module");
+        if options.ts {
+            drop_types(&mut m, &vars);
+        }
         // The same order the compiler gives them.
         let mut slots: QuickMap<Atom, u32> = Default::default();
         let mut vals = Vec::new();
@@ -325,6 +367,9 @@ impl Vm {
         }
         for i in 0..self.modules[id as usize].imports.len() {
             let m = &self.modules[id as usize];
+            if m.imports[i].request == NO_REQUEST {
+                continue;
+            }
             let (request, name) = (m.imports[i].request, m.imports[i].name);
             let from = m.loaded[request].expect("loaded");
             let b = match name {

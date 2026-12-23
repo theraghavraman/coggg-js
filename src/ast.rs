@@ -379,7 +379,12 @@ pub enum S {
     Switch(Expr, Scope, Vec<(Option<Expr>, Vec<Stmt>)>),
     Label(Atom, Box<Stmt>),
     Block(Scope, Vec<Stmt>),
-    With(Expr, Box<Stmt>, Atom, u32),
+    /// With a list, only those names are looked for in the object: the
+    /// exported ones of a TypeScript namespace.
+    With(Expr, Box<Stmt>, Atom, u32, Option<Rc<[Atom]>>),
+    /// TypeScript's `import a = B.c`, which is nothing if `a` is only used
+    /// as a type. The number is the scope it is in.
+    Alias(Atom, Expr, u32),
     Empty,
     /// `export default expression`
     ExportDefault(Expr),
@@ -422,6 +427,8 @@ pub struct Request {
     pub specifier: JsStr,
     /// `with {type: "json"}`
     pub attributes: Vec<(JsStr, JsStr)>,
+    /// It is also imported for what it does.
+    pub bare: bool,
 }
 
 #[derive(Debug, Default)]

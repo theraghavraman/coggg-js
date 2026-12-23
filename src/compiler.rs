@@ -55,7 +55,7 @@ struct LocalScope {
     vars: QuickMap<Atom, Local>,
     /// Set if it has variables in memory.
     chain: Option<Rc<Chain>>,
-    with: Option<Atom>,
+    with: Option<(Atom, Names)>,
     function: bool,
     /// Free registers begin here again after it.
     base: R,
@@ -547,7 +547,7 @@ impl<'a> Comp<'a> {
             let c = Rc::try_unwrap(c).unwrap_or_else(|c| Chain {
                 parent: c.parent.clone(),
                 vars: c.vars.clone(),
-                with: c.with,
+                with: c.with.clone(),
                 function: true,
                 params: false,
             });
@@ -608,8 +608,12 @@ impl<'a> Comp<'a> {
                     withs,
                 };
             }
-            if let Some(w) = s.with.and_then(|w| s.vars.get(&w)) {
-                withs.push((place(w.loc), true));
+            if let Some((w, all)) = &s.with {
+                if all.as_ref().is_none_or(|l| l.contains(&a)) {
+                    if let Some(w) = s.vars.get(w) {
+                        withs.push((place(w.loc), all.is_none()));
+                    }
+                }
             }
             if let (true, Some(v)) = (s.function, s.vars.get(&n::EVAL_VARS)) {
                 withs.push((place(v.loc), false));
@@ -631,8 +635,10 @@ impl<'a> Comp<'a> {
                 };
             }
             let at = |a: Atom| s.vars.get(&a).map(|v| Place::Env { depth, slot: v.0 });
-            if let Some(p) = s.with.and_then(at) {
-                withs.push((p, true));
+            if let Some((w, all)) = &s.with {
+                if all.as_ref().is_none_or(|l| l.contains(&a)) {
+                    withs.extend(at(*w).map(|p| (p, all.is_none())));
+                }
             }
             if let (true, Some(p)) = (s.function, at(n::EVAL_VARS)) {
                 withs.push((p, false));
@@ -1818,7 +1824,16 @@ impl<'a> Comp<'a> {
                 self.pending_labels.clear();
             }
             S::Block(scope, body) => self.block(scope, body)?,
-            S::With(o, body, name, scope) => {
+            S::Alias(a, e, scope) => {
+                let found = self.find(*a, u32::MAX);
+                let all = &self.unit.info.scopes[*scope as usize];
+                if all.find(*a).is_some_and(|i| all.vars[i].used) {
+                    let d = self.tmp();
+                    self.ex(e, d)?;
+                    self.store_at(found, *a, s.pos, d, How::Init);
+                }
+            }
+            S::With(o, body, name, scope, names) => {
                 self.reset_completion();
                 let t = self.tmp();
                 self.ex(o, t)?;
@@ -1826,12 +1841,12 @@ impl<'a> Comp<'a> {
                 self.enter(*scope, &[], false);
                 self.store(*name, u32::MAX, t, How::Init);
                 let s = self.scopes.last_mut().expect("a scope");
-                s.with = Some(*name);
+                s.with = Some((*name, names.clone()));
                 if let Some(c) = s.chain.take() {
                     s.chain = Some(Rc::new(Chain {
                         parent: c.parent.clone(),
                         vars: c.vars.clone(),
-                        with: Some(*name),
+                        with: Some((*name, names.clone())),
                         function: false,
                         params: false,
                     }));

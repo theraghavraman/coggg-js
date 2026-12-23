@@ -195,6 +195,15 @@ pub fn resolve(p: &Program, hoisted: &crate::parser::Hoisted, mode: Mode) -> PRe
         }
     }
     r.stmts(&f.body)?;
+    // What a module exports is used, whatever it is.
+    for e in p.module.iter().flat_map(|m| &m.exports) {
+        if let Export::Local { local, .. } = e {
+            let s = &mut r.info.scopes[f.body_scope.id as usize];
+            if let Some(i) = s.find(*local) {
+                s.vars[i].used = true;
+            }
+        }
+    }
     Ok(r.info)
 }
 
@@ -622,7 +631,8 @@ impl Resolver<'_> {
             }
             S::Label(_, b) => self.stmt(b)?,
             S::Block(scope, body) => self.block(scope, body)?,
-            S::With(o, body, name, scope) => {
+            S::Alias(_, e, _) => self.expr(e)?,
+            S::With(o, body, name, scope, _) => {
                 self.expr(o)?;
                 self.declare(*scope, *name, VarKind::Hidden, 0);
                 self.push(*scope, LevelKind::With(*name));

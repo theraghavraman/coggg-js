@@ -51,6 +51,8 @@ pub(crate) struct FnCtx {
     pub labels: Vec<Label>,
     pub loops: u32,
     pub breakable: u32,
+    /// It is the body of a namespace (TypeScript).
+    pub space: bool,
 }
 
 impl FnCtx {
@@ -113,7 +115,7 @@ pub struct Parser<'a> {
     next_func: u32,
     next_hidden: u32,
     pub(crate) module: Option<ModuleInfo>,
-    exported: QuickSet<Atom>,
+    pub(crate) exported: QuickSet<Atom>,
     hoisted_fns: Hoisted,
     pub(crate) ts: bool,
     /// Where an `{a = 1}` was read that must turn out to be a pattern.
@@ -128,6 +130,16 @@ pub struct Parser<'a> {
     export_checks: Vec<(Atom, u32)>,
     /// The function being declared is a plain one of old code.
     plain_function: bool,
+    /// TypeScript's namespaces around, innermost last.
+    pub(crate) spaces: Vec<crate::parse_ts::Space>,
+    /// What earlier parts of a namespace exported, by its path.
+    pub(crate) space_names: QuickMap<Vec<Atom>, Vec<Atom>>,
+    /// The names of the next declaration belong to the namespace's object.
+    pub(crate) undeclared: bool,
+    /// The declaration being read comes after a namespace's `export`.
+    pub(crate) exporting: bool,
+    /// Names of types that were declared.
+    pub(crate) type_names: QuickSet<Atom>,
 }
 
 /// What a function's reading sets aside while an inner one is read.
@@ -237,6 +249,11 @@ impl<'a> Parser<'a> {
             ts_in_yes: false,
             export_checks: Vec::new(),
             plain_function: false,
+            spaces: Vec::new(),
+            space_names: Default::default(),
+            undeclared: false,
+            exporting: false,
+            type_names: Default::default(),
         })
     }
 
@@ -590,6 +607,12 @@ impl<'a> Parser<'a> {
         for (a, pos) in std::mem::take(&mut self.export_checks) {
             let b = self.blocks.last().expect("a block");
             if !b.known.contains_key(&a) && !b.vars.contains(&a) {
+                if self.ts {
+                    // The name of a type.
+                    let all = &mut self.module.as_mut().expect("a module").exports;
+                    all.retain(|e| !matches!(e, Export::Local { local, .. } if *local == a));
+                    continue;
+                }
                 let name = self.atoms.str(a);
                 return self.err(format!("Export '{name}' is not defined in module"), pos);
             }
@@ -813,7 +836,7 @@ impl<'a> Parser<'a> {
                 let name = self.hidden("with");
                 let body = self.statement(false)?;
                 self.no_labelled_function(&body)?;
-                S::With(o, Box::new(body), name, id)
+                S::With(o, Box::new(body), name, id, None)
             }
             n::DEBUGGER => {
                 self.bump()?;
@@ -825,12 +848,16 @@ impl<'a> Parser<'a> {
                 if matches!(next.t, T::P(P::LParen | P::Dot)) {
                     return self.expression_statement();
                 }
+                if self.f.space {
+                    return self.import_statement(pos);
+                }
                 if self.module.is_none() {
                     return self.err("Cannot use import statement outside a module", pos);
                 }
                 self.top_level_only(list)?;
                 return self.import_statement(pos);
             }
+            n::EXPORT if self.f.space => return self.ts_space_export(pos),
             n::EXPORT => {
                 if self.module.is_none() {
                     return self.unexpected();
@@ -1176,13 +1203,18 @@ impl<'a> Parser<'a> {
     }
 
     /// After `var`, `let` or `const`. `head`: in a `for (…)`.
-    fn declarations(&mut self, kind: DeclKind, head: bool) -> PResult<Vec<(Pat, Option<Expr>)>> {
+    pub(crate) fn declarations(
+        &mut self,
+        kind: DeclKind,
+        head: bool,
+    ) -> PResult<Vec<(Pat, Option<Expr>)>> {
         let lex = match kind {
             DeclKind::Var => None,
             DeclKind::Let => Some(LexKind::Let),
             _ => Some(LexKind::Const),
         };
         let mut out = Vec::new();
+        let undeclared = std::mem::take(&mut self.undeclared);
         loop {
             let pos = self.tok.start;
             let p = self.binding_target()?;
@@ -1199,7 +1231,9 @@ impl<'a> Parser<'a> {
                 }
             }
             let from = self.lex_count();
-            self.declare_pat(&p, lex)?;
+            if !undeclared {
+                self.declare_pat(&p, lex)?;
+            }
             let init = if self.eat(P::Assign)? {
                 Some(self.assign()?)
             } else {
@@ -1440,9 +1474,11 @@ impl<'a> Parser<'a> {
         let r = Request {
             specifier,
             attributes,
+            bare: false,
         };
         let m = self.module.as_mut().expect("a module");
-        if let Some(i) = m.requests.iter().position(|x| *x == r) {
+        let same = |x: &Request| x.specifier == r.specifier && x.attributes == r.attributes;
+        if let Some(i) = m.requests.iter().position(same) {
             return Ok(i);
         }
         m.requests.push(r);
@@ -1450,7 +1486,7 @@ impl<'a> Parser<'a> {
     }
 
     /// TypeScript's `type` before a name in an import or export list.
-    fn type_only(&mut self) -> PResult<bool> {
+    pub(crate) fn type_only(&mut self) -> PResult<bool> {
         if !self.ts || !matches!(self.tok.t, T::Name(a) if self.atoms.str(a).eq_str("type")) {
             return Ok(false);
         }
@@ -1470,12 +1506,20 @@ impl<'a> Parser<'a> {
     fn import_statement(&mut self, pos: u32) -> PResult<Stmt> {
         self.bump()?;
         if let T::Str(_) = self.tok.t {
-            self.from_clause()?;
+            let r = self.from_clause()?;
+            self.module.as_mut().expect("a module").requests[r].bare = true;
             self.semicolon()?;
             return Ok(self.mk(pos, S::Empty));
         }
         let mut names: Vec<(Option<Atom>, Atom, u32)> = Vec::new();
         let types = self.type_only()?;
+        if self.ts && matches!(self.tok.t, T::Name(_)) && self.peek()?.t == T::P(P::Assign) {
+            let (name, e) = self.ts_alias()?;
+            if types {
+                return Ok(self.mk(pos, S::Empty));
+            }
+            return self.ts_alias_statement(pos, name, e);
+        }
         let mut more = true;
         if let T::Name(_) = self.tok.t {
             let (a, p) = self.binding_name()?;
@@ -1510,6 +1554,9 @@ impl<'a> Parser<'a> {
         self.want_word(n::FROM)?;
         if types {
             self.bump()?;
+            if self.eat_word(n::WITH)? || (!self.tok.nl && self.eat_word(n::ASSERT)?) {
+                self.ts_skip_group()?;
+            }
             self.semicolon()?;
             return Ok(self.mk(pos, S::Empty));
         }
@@ -1639,7 +1686,7 @@ impl<'a> Parser<'a> {
         Ok(s)
     }
 
-    fn export_default(&mut self, pos: u32) -> PResult<Stmt> {
+    pub(crate) fn export_default(&mut self, pos: u32) -> PResult<Stmt> {
         let at = self.tok.start;
         let is_async = self.is_word(n::ASYNC) && {
             let t = self.peek()?;
@@ -1671,6 +1718,13 @@ impl<'a> Parser<'a> {
         } else {
             let e = self.assign()?;
             self.semicolon()?;
+            if let E::Ident(a) = e.e {
+                let b = self.blocks.last().expect("a block");
+                let value = b.known.contains_key(&a) || b.vars.contains(&a);
+                if self.type_names.contains(&a) && !value {
+                    return Ok(self.mk(pos, S::Empty));
+                }
+            }
             self.declare_lex(local, LexKind::Let, self.prev_end)?;
             out = S::ExportDefault(e);
         }
@@ -1743,8 +1797,9 @@ impl<'a> Parser<'a> {
         let mut props = Vec::new();
         while !self.is(P::RParen) {
             if self.ts && self.eat_word(n::THIS)? {
-                self.want(P::Colon)?;
-                self.ts_type()?;
+                if self.eat(P::Colon)? {
+                    self.ts_type()?;
+                }
                 if !self.is(P::RParen) {
                     self.want(P::Comma)?;
                 }

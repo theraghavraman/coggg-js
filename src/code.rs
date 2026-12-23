@@ -1035,13 +1035,16 @@ pub struct EvalScope {
 }
 
 /// Variables in memory that code further in can reach, innermost first.
+/// The only names to look for in an object of `with`, if there is a list.
+pub type Names = Option<Rc<[Atom]>>;
+
 #[derive(Debug)]
 pub struct Chain {
     pub parent: Option<Rc<Chain>>,
     /// Each name's slot and kind.
     pub vars: QuickMap<Atom, (u32, crate::resolve::VarKind)>,
     /// `with` keeps its object in this variable.
-    pub with: Option<Atom>,
+    pub with: Option<(Atom, Names)>,
     /// These are parameters, and the body has a level of its own.
     pub params: bool,
     /// The function's own level, where `eval` puts new variables.

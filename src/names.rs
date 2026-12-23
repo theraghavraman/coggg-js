@@ -243,4 +243,5 @@ names! {
     COMMA ","
     ZERO_NAME "0"
     N_WEBASSEMBLY "WebAssembly"
+    ASSERT "assert"
 }
