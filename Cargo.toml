@@ -1,0 +1,24 @@
+[package]
+name = "cognet-js"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+description = "Cognet's own JavaScript engine: parser, bytecode compiler, interpreter, garbage collector and standard library, written from scratch without dependencies or unsafe code."
+
+[lib]
+name = "cognet_js"
+
+[[bin]]
+name = "cjs"
+path = "src/bin/cjs.rs"
+
+[dependencies]
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+debug = "line-tables-only"
+
+[profile.dev]
+opt-level = 1
