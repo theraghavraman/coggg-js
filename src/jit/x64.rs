@@ -23,6 +23,8 @@ pub const F_KEPT: &[F] = &[];
 /// Where a function called from here finds its arguments.
 pub const ARGS: [G; 4] = [7, 6, 2, 1];
 const RSP: G = 4;
+/// How long a jump is.
+pub const JUMP: usize = 5;
 
 impl Asm {
     fn u8(&mut self, b: u8) {

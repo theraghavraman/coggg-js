@@ -186,6 +186,7 @@ impl Frame {
             m.objs.push(ObjId(self.func));
         }
         m.objs.extend(self.target);
+        self.code.jit.trace(m);
         if let Some(x) = &self.more {
             m.objs.extend(x.co);
             m.objs.extend(x.promise);
@@ -450,7 +451,7 @@ impl Vm {
             timers: Default::default(),
         };
         crate::builtins::setup(&mut vm);
-        vm.note_math();
+        vm.note_known();
         vm
     }
 
@@ -875,6 +876,7 @@ impl Vm {
             wasm.trace(m);
             internal.values().for_each(|v| m.value(v));
         });
+        self.unpin();
         for (f, v) in due {
             self.jobs.push_back(Job::Call(Value::Obj(f), vec![v]));
         }
@@ -992,7 +994,8 @@ impl Vm {
         match made {
             Ok(mut c) => {
                 c.source = Some(p.source.clone());
-                c.quick = !c.extra && (p.is_gen || !p.is_async);
+                c.plain = p.is_gen || !p.is_async;
+                c.quick = c.plain && !c.extra;
                 c.jit.callable(c.quick, c.old_this);
                 self.heap.bytes += c.ops.len() * 16;
                 #[cfg(feature = "stats")]

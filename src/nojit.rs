@@ -20,6 +20,7 @@ impl CodeJit {
     #[inline(always)]
     pub fn seen(&self, _: u32, _: Cache) {}
     pub fn callable(&self, _: bool, _: bool) {}
+    pub fn trace(&self, _: &mut Marker) {}
 }
 
 #[derive(Default)]
@@ -36,13 +37,17 @@ impl Jit {
 }
 
 impl Vm {
-    pub(crate) fn note_math(&mut self) {}
+    pub(crate) fn note_known(&mut self) {}
     pub(crate) fn hot(&mut self, _: usize) -> Option<usize> {
         None
     }
     pub(crate) fn run_native(&mut self, _: usize) -> Res<Flow> {
         Ok(Flow::Reload)
     }
+    pub(crate) fn run_back(&mut self, _: usize) -> Res<Flow> {
+        Ok(Flow::Reload)
+    }
+    pub(crate) fn unpin(&mut self) {}
     #[inline(always)]
     pub(crate) fn odd(&mut self, _: usize) {}
 }

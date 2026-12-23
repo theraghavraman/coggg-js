@@ -4,6 +4,10 @@ use cognet_js::cli::{describe, Files};
 use cognet_js::vm::{Halt, Vm};
 use std::io::{BufRead, Write};
 
+#[cfg(feature = "jit")]
+#[global_allocator]
+static MEMORY: cognet_js::alloc::Quick = cognet_js::alloc::Quick;
+
 const HELP: &str = "Cognet JS
 
   cjs FILE [ARGUMENTS]   run a file (.js, .mjs, .ts, .mts, .wasm)

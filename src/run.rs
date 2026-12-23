@@ -163,22 +163,25 @@ impl Vm {
                 continue;
             }};
         }
-        /// Go over to machine code at an address, or if that is 0, at the
-        /// beginning of the running function or the loop it is in.
+        /// Go over to machine code: back to a function that called this one,
+        /// or if that is 0, at the beginning of the running function or of
+        /// the loop it is in.
         macro_rules! native {
             ($to:expr) => {{
-                let mut to: usize = $to;
+                let to: usize = $to;
                 self.stack = stack;
                 let f = self.frames.top();
                 f.pc = pc as u32;
                 std::mem::swap(&mut code, &mut f.code);
-                if to == 0 {
-                    to = self.hot(pc).unwrap_or(0);
-                }
-                if to != 0 {
-                    if let Flow::Return(v) = self.run_native(to)? {
-                        return Ok(v);
-                    }
+                let how = if to != 0 {
+                    self.run_back(to)?
+                } else if let Some(to) = self.hot(pc) {
+                    self.run_native(to)?
+                } else {
+                    Flow::Reload
+                };
+                if let Flow::Return(v) = how {
+                    return Ok(v);
                 }
                 stack = std::mem::take(&mut self.stack);
                 load!();
@@ -595,6 +598,7 @@ impl Vm {
                                 && self.frames.len() < self.limits.frames;
                             let known = m.of == x.shape
                                 && m.room != Made::NOT_MADE
+                                && c.proto.code.get().is_some_and(|c| c.quick)
                                 && matches!(x.slots[m.slot as usize],
                                     Value::Obj(p) if p.0 == m.proto);
                             if known && room {
@@ -964,7 +968,7 @@ impl Vm {
                     // Whoever called may want to go on in machine code.
                     let back = std::mem::take(&mut self.jit.back);
                     if back != 0 {
-                        if let Flow::Return(v) = self.run_native(back)? {
+                        if let Flow::Return(v) = self.run_back(back)? {
                             return Ok(v);
                         }
                     }
@@ -1320,18 +1324,21 @@ impl Vm {
                     let (id, at) = (*id, *i as usize);
                     if at as f64 == *i {
                         let odd = flag::SPARSE | flag::EXOTIC | flag::FROZEN;
-                        let x = &mut self.heap.objs[id.0 as usize];
+                        let x = &self.heap.objs[id.0 as usize];
                         if x.flags & odd == 0 {
-                            if let Some(v) = x.elems.get_mut(at) {
-                                if !v.is_empty() {
-                                    *v = self.stack[base + s as usize].clone();
+                            if let Some(v) = x.elems.get(at) {
+                                // Filling a gap is adding an element.
+                                let open = x.flags & (flag::FIXED | flag::PROTO) == 0;
+                                if !v.is_empty() || (open && self.usual_array(id)) {
+                                    let x = &mut self.heap.objs[id.0 as usize];
+                                    x.elems[at] = self.stack[base + s as usize].clone();
                                     return Ok(Flow::Next);
                                 }
                             } else if at == x.elems.len()
                                 && x.flags
                                     & (flag::ARRAY | flag::FIXED | flag::LENGTH_FIXED | flag::PROTO)
                                     == flag::ARRAY
-                                && self.plain_index()
+                                && self.usual_array(id)
                             {
                                 let x = &mut self.heap.objs[id.0 as usize];
                                 x.elems.push(self.stack[base + s as usize].clone());
@@ -1763,7 +1770,7 @@ impl Vm {
                     let learn = if let (Value::Obj(_), Kind::Function(c)) =
                         (&self.stack[at], &self.heap.obj(id).kind)
                     {
-                        c.proto.code.get().is_some_and(|c| c.quick) as u8 * LEARN
+                        c.proto.code.get().is_some_and(|c| c.plain) as u8 * LEARN
                     } else {
                         0
                     };
@@ -2005,8 +2012,12 @@ impl Vm {
             Op::SNe { d, a, b } => r!(d) = Value::Bool(!r!(a).same(&r!(b))),
             Op::InstanceOf { d, a, b } => {
                 save!();
-                if let (Value::Obj(x), Value::Obj(y)) = (&r!(a), &r!(b)) {
-                    if let Some(yes) = self.quick_instance(*x, *y) {
+                if let Value::Obj(y) = r!(b) {
+                    let x = match r!(a) {
+                        Value::Obj(x) => Some(x),
+                        _ => None,
+                    };
+                    if let Some(yes) = self.quick_instance(x, y) {
                         r!(d) = Value::Bool(yes);
                         return Ok(Flow::Next);
                     }
@@ -2671,6 +2682,25 @@ impl Vm {
         a.elems.is_empty() && o.elems.is_empty() && (a.flags | o.flags) & flag::SPARSE == 0
     }
 
+    /// Whether an array inherits from nothing that has numbered properties or
+    /// is odd in some other way.
+    pub(crate) fn usual_array(&self, o: ObjId) -> bool {
+        let last = self.heap.protos.0[P::Array as usize];
+        let mut at = o;
+        for _ in 0..4 {
+            match self.heap.proto_of(at) {
+                Some(p) if p == last => return self.plain_index(),
+                Some(p) => at = p,
+                None => return false,
+            }
+            let x = self.heap.obj(at);
+            if x.flags & (flag::EXOTIC | flag::SPARSE) != 0 || !x.elems.is_empty() {
+                return false;
+            }
+        }
+        false
+    }
+
     fn get_slow(&mut self, code: &Code, v: &Value, ic: u32) -> Res<Value> {
         let k = Key::Str(code.names[ic as usize]);
         let start = match v {
@@ -2685,8 +2715,11 @@ impl Vm {
         };
         let mut at = start;
         loop {
-            let f = self.heap.obj(at).flags;
-            if f & flag::EXOTIC != 0 || (f & flag::ARRAY != 0 && k == Key::Str(n::LENGTH)) {
+            let x = self.heap.obj(at);
+            // Strings are only special in their length and characters.
+            let odd = x.flags & flag::EXOTIC != 0 && !matches!(x.kind, Kind::Str(_));
+            let sized = x.flags & (flag::ARRAY | flag::EXOTIC) != 0;
+            if odd || (sized && k == Key::Str(n::LENGTH)) {
                 return self.get_from(at, k, v);
             }
             if let Some((slot, attrs)) = self.heap.find(at, k) {
@@ -3259,7 +3292,7 @@ impl Vm {
         Ok((f, proto))
     }
 
-    fn make_arguments(&mut self, old: bool) -> ObjId {
+    pub(crate) fn make_arguments(&mut self, old: bool) -> ObjId {
         let f = self.frames.last().expect("a frame");
         let have = (f.argc).min(f.code.params) as usize;
         let from = f.base as usize + 1;

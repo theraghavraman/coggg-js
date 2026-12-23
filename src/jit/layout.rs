@@ -34,7 +34,7 @@ struct List {
 }
 
 /// What is counted begins with the count; the thing itself is behind it.
-const COUNTED: usize = 16;
+pub const COUNTED: usize = 16;
 
 static LIST: OnceLock<Option<List>> = OnceLock::new();
 

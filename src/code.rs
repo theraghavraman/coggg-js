@@ -1180,7 +1180,10 @@ pub struct Code {
     pub extra: bool,
     /// Old code that uses `this`: it must be an object.
     pub old_this: bool,
-    /// Nothing special has to be done to call it.
+    /// Nothing special has to be done to call it, except perhaps to keep the
+    /// arguments beyond the parameters.
+    pub plain: bool,
+    /// And not even that.
     pub quick: bool,
     /// The module it belongs to.
     pub module: Option<u32>,

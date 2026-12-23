@@ -1262,8 +1262,9 @@ impl Heap {
         if o.flags & flag::SPARSE == 0 {
             let len = o.elems.len();
             let at = i as usize;
-            // Gaps are fine as long as most places are filled.
-            let near = at < len || at <= len + 16 || at < len + len / 4;
+            // Gaps are fine unless they are large: some fill their arrays
+            // from the end.
+            let near = at <= len + 1024 || at < len + len / 4;
             if attrs == Self::elem_attrs(o.flags) && near {
                 if at < len {
                     o.elems[at] = v;

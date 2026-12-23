@@ -40,7 +40,7 @@ use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 /// Functions called from machine code always take their arguments in the same
 /// places, whatever the system's own custom.
@@ -59,6 +59,13 @@ macro_rules! native {
 type Gate = unsafe extern "sysv64" fn(*mut Vm, *mut Value, *mut Frame, usize) -> usize;
 #[cfg(target_arch = "aarch64")]
 type Gate = unsafe extern "C" fn(*mut Vm, *mut Value, *mut Frame, usize) -> usize;
+
+/// Where a function that was called comes back to, there is a jump right before
+/// for when the result is in its place already.
+#[cfg(target_arch = "aarch64")]
+const LAND: usize = a64::JUMP;
+#[cfg(target_arch = "x86_64")]
+const LAND: usize = x64::JUMP;
 
 // Why machine code came back; in the lowest byte.
 /// Go on with the function that is on top now.
@@ -82,8 +89,8 @@ const TEXT: u16 = 4;
 const APPEND: u16 = 8;
 /// Too many different shapes.
 const MANY: u16 = 16;
-/// The value isn't used as a number though it looks like it.
-const NOT_NUMBER: u16 = 32;
+/// Values aren't always of the kind the first ones were.
+const GENERAL: u16 = 32;
 /// Something was odd once.
 const ONCE: u16 = 64;
 /// How often this led to new code without anything else to say: 3 bits.
@@ -118,9 +125,9 @@ const CALL_HEAT: i32 = 4;
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum What {
     Op,
-    NotNumber,
+    /// Another kind of value, or another function.
+    Guess,
     Shape,
-    Room,
     Element,
     Global,
     Return,
@@ -145,6 +152,9 @@ struct Version {
     exits: Vec<Exit>,
     /// Where to go in at the head of a loop: instruction and place.
     loops: Vec<(u32, u32)>,
+    /// Functions it calls, and their code, which stays with it.
+    pins: Vec<u32>,
+    _codes: Vec<Rc<Code>>,
 }
 
 /// What is known about a function besides its instructions.
@@ -222,6 +232,13 @@ impl CodeJit {
         self.heat.set(h);
         h < 0
     }
+    /// Functions that this one's machine code relies on while it runs.
+    pub fn trace(&self, m: &mut Marker) {
+        if let Some(l) = &*self.learned.borrow() {
+            let pins = l.versions.iter().flat_map(|v| &v.pins);
+            m.objs.extend(pins.map(|p| ObjId(*p)));
+        }
+    }
     /// A cache is about to forget what it saw.
     pub fn seen(&self, ic: u32, c: Cache) {
         if c.shape == u32::MAX {
@@ -252,14 +269,17 @@ pub struct Jit {
     /// The function that returned last was called from here; see `Vm::exec`.
     pub back: usize,
     _gate: Option<mem::Piece>,
-    math: Vec<(u32, MathFn)>,
+    /// Functions of the engine that machine code knows.
+    known: Vec<(u32, Known)>,
+    /// Functions that machine code calls directly, and whose code that is.
+    pins: Vec<(u32, Weak<Code>)>,
     // For machine code, which finds these by their place:
     regs: *mut Value,
     frame: *mut Frame,
     last_frame: *mut Frame,
     last_regs: *mut Value,
     go: usize,
-    spare: u64,
+    spare: [u64; 2],
     version: *const Version,
     // How it ended.
     halt: Option<Halt>,
@@ -277,13 +297,14 @@ impl Default for Jit {
             out: 0,
             back: 0,
             _gate: None,
-            math: Vec::new(),
+            known: Vec::new(),
+            pins: Vec::new(),
             regs: null_mut(),
             frame: null_mut(),
             last_frame: null_mut(),
             last_regs: null_mut(),
             go: 0,
-            spare: 0,
+            spare: [0; 2],
             version: null(),
             halt: None,
             value: Value::Undefined,
@@ -323,7 +344,39 @@ impl Jit {
     }
     /// Objects that code relies on being there.
     pub fn trace(&self, m: &mut Marker) {
-        m.objs.extend(self.math.iter().map(|x| ObjId(x.0)));
+        m.objs.extend(self.known.iter().map(|x| ObjId(x.0)));
+    }
+}
+
+/// What machine code has a short way for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Known {
+    Math(MathFn),
+    Push,
+    Pop,
+    CharCodeAt,
+    CharAt,
+    FromCharCode,
+    /// `f.call` and `f.apply`: these go on to another function.
+    Call,
+    Apply,
+}
+
+impl Known {
+    fn arguments(self) -> usize {
+        match self {
+            Known::Pop => 0,
+            Known::Call | Known::Apply => usize::MAX,
+            _ => 1,
+        }
+    }
+    /// What kind of value they always give.
+    fn gives(self) -> Option<comp::Ty> {
+        match self {
+            Known::Push | Known::CharCodeAt => Some(comp::Ty::Num),
+            Known::CharAt | Known::FromCharCode => Some(comp::Ty::Str),
+            _ => None,
+        }
     }
 }
 
@@ -379,24 +432,52 @@ impl MathFn {
 }
 
 impl Vm {
-    /// Remember which objects the functions of `Math` are.
-    pub(crate) fn note_math(&mut self) {
-        let math = self.atom("Math");
-        let g = self.global;
-        let Some((slot, _)) = self.heap.find(g, Key::Str(math)) else {
-            return;
-        };
-        let Value::Obj(m) = self.heap.obj(g).slots[slot as usize] else {
-            return;
-        };
-        for (name, f) in MathFn::ALL {
-            let k = self.atom(name);
-            if let Some((slot, _)) = self.heap.find(m, Key::Str(k)) {
-                if let Value::Obj(id) = self.heap.obj(m).slots[slot as usize] {
-                    self.jit.math.push((id.0, f));
-                }
+    /// Remember which objects the functions are that machine code knows.
+    pub(crate) fn note_known(&mut self) {
+        let mut all: Vec<_> = (MathFn::ALL.iter())
+            .map(|(name, f)| ("Math", *name, Known::Math(*f)))
+            .collect();
+        all.extend([
+            ("Array.prototype", "push", Known::Push),
+            ("Array.prototype", "pop", Known::Pop),
+            ("String.prototype", "charCodeAt", Known::CharCodeAt),
+            ("String.prototype", "charAt", Known::CharAt),
+            ("String", "fromCharCode", Known::FromCharCode),
+            ("Function.prototype", "call", Known::Call),
+            ("Function.prototype", "apply", Known::Apply),
+        ]);
+        for (path, name, f) in all {
+            let mut at = Some(self.global);
+            for k in path.split('.').chain([name]) {
+                let k = Key::Str(self.atom(k));
+                at = at.and_then(|o| {
+                    let (slot, _) = self.heap.find(o, k)?;
+                    match self.heap.obj(o).slots[slot as usize] {
+                        Value::Obj(id) => Some(id),
+                        _ => None,
+                    }
+                });
+            }
+            if let Some(id) = at {
+                self.jit.known.push((id.0, f));
             }
         }
+    }
+
+    /// Memory was collected. Machine code that calls a function which is gone
+    /// must not find another one in its place.
+    pub(crate) fn unpin(&mut self) {
+        let heap = &self.heap;
+        self.jit.pins.retain(|(id, code)| {
+            let Some(code) = code.upgrade() else {
+                return false;
+            };
+            let gone = heap.objs[*id as usize].flags & flag::FREE != 0;
+            if gone {
+                code.jit.entry.set(0);
+            }
+            !gone
+        });
     }
 
     /// The function on top has run a lot. Where to go on in machine code at
@@ -414,7 +495,7 @@ impl Vm {
             return never(j);
         }
         for _ in 0..2 {
-            if j.entry.get() == 0 && self.compile(&code).is_none() {
+            if j.entry.get() == 0 && self.compile(&code, pc).is_none() {
                 return never(j);
             }
             j.heat.set(0);
@@ -439,7 +520,7 @@ impl Vm {
         never(j)
     }
 
-    fn compile(&mut self, code: &Rc<Code>) -> Option<()> {
+    fn compile(&mut self, code: &Rc<Code>, pc: usize) -> Option<()> {
         let base = self.frames.top().base as usize;
         let j = &code.jit;
         j.versions.set(j.versions.get() + 1);
@@ -447,9 +528,23 @@ impl Vm {
         let l = l.get_or_insert_default();
         l.hints(code.ops.len());
         let mut v = Box::new(Version::default());
-        let peek = &self.stack[base..base + code.registers as usize];
+        // Only parameters have a value when a function begins.
+        let peek = if pc == 0 {
+            code.params as usize + 1
+        } else {
+            code.registers as usize
+        };
+        let peek = &self.stack[base..base + peek];
+        let func = self.frames[self.frames.len() - 1].func;
+        let env = match self.heap.objs.get(func as usize).map(|x| &x.kind) {
+            Some(Kind::Function(c)) => Some(c.env.0),
+            _ => None,
+        };
         let id = &*v as *const Version as usize;
-        let done = comp::Comp::new(self, code, l, peek, id, self.jit.out)?.run()?;
+        let done = comp::Comp::new(self, code, l, peek, env, id, self.jit.out)?.run()?;
+        self.jit
+            .pins
+            .extend(done.pins.iter().map(|p| (*p, Rc::downgrade(code))));
         let piece = self.jit.pool.add(&done.code)?;
         #[cfg(feature = "stats")]
         if std::env::var_os("CJS_JIT").is_some() {
@@ -470,6 +565,8 @@ impl Vm {
         j.entry.set(piece.at(done.entry));
         v.piece = Some(piece);
         v.exits = done.exits;
+        v.pins = done.pins;
+        v._codes = done.codes;
         v.loops = done.loops;
         v.loops.sort_unstable();
         l.versions.push(v);
@@ -491,10 +588,11 @@ impl Vm {
             let how = unsafe { gate(self, regs, frame, to) };
             match how as u8 as u32 {
                 RELOAD => {
-                    to = std::mem::take(&mut self.jit.back);
-                    if to == 0 {
+                    let back = std::mem::take(&mut self.jit.back);
+                    if back == 0 {
                         return Ok(Flow::Reload);
                     }
+                    to = back - LAND;
                 }
                 CALLED => {
                     let f = self.frames.top();
@@ -521,15 +619,24 @@ impl Vm {
                         }
                     }
                 }
-                FAILED => return Err(self.jit.halt.take().unwrap_or(Halt::Stop)),
+                FAILED => return Err(self.jit.halt.take().expect("an error")),
                 RETURNED => return Ok(Flow::Return(std::mem::take(&mut self.jit.value))),
                 LEFT => {
                     self.left(how >> 8);
                     return Ok(Flow::Reload);
                 }
-                _ => resume_unwind(self.jit.panic.take().unwrap_or_else(|| Box::new(""))),
+                _ => match self.jit.panic.take() {
+                    Some(p) => resume_unwind(p),
+                    None => unreachable!("machine code came back with {how:#x}"),
+                },
             }
         }
+    }
+
+    /// The function that machine code called is done, and the caller has its
+    /// result: go on there.
+    pub(crate) fn run_back(&mut self, back: usize) -> Res<Flow> {
+        self.run_native(back - LAND)
     }
 
     /// Tell machine code where things are now.
@@ -587,7 +694,7 @@ impl Vm {
             _ => {
                 let h = match what {
                     What::Wide => WIDE,
-                    What::NotNumber => NOT_NUMBER,
+                    What::Guess => GENERAL,
                     What::Shape => self.shape_hint(&code, pc, base, l),
                     What::Op | What::Element => self.op_hint(code.ops[pc], base),
                     _ => LONG,
@@ -786,6 +893,173 @@ unsafe fn careful(vm: *mut Vm, f: impl FnOnce(&mut Vm) -> u32) -> u32 {
 }
 
 impl Vm {
+    /// `f.call(this, …)` or `f.apply(this, […])`, with `f` where `this` usually
+    /// is: put everything where it is for calling `f` itself. `None`, with
+    /// nothing changed, if that isn't a function of the program's.
+    fn pass_on(&mut self, at: usize, n: usize, list: bool) -> Option<(ObjId, usize)> {
+        let Value::Obj(f) = self.stack[at] else {
+            return None;
+        };
+        let x = self.heap.obj(f);
+        if !matches!(x.kind, Kind::Function(_)) || x.flags & flag::CLASS != 0 {
+            return None;
+        }
+        if n == 0 {
+            self.stack[at] = Value::Undefined;
+            return Some((f, 0));
+        }
+        if !list {
+            self.stack[at..=at + n].rotate_left(1);
+            return Some((f, n - 1));
+        }
+        let argc = match &self.stack[at + 2] {
+            _ if n == 1 => 0,
+            Value::Undefined | Value::Null => 0,
+            Value::Obj(o) => {
+                let x = self.heap.obj(*o);
+                // An array, or `arguments` nobody has changed.
+                let fine = match x.kind {
+                    Kind::Array => self.simple(*o),
+                    Kind::Arguments => {
+                        let shapes = &self.arguments_shapes;
+                        let usual = |s: &Option<(u32, Value)>| s.as_ref().is_some_and(|s| s.0 == x.shape);
+                        x.flags & (flag::SPARSE | flag::EXOTIC) == 0
+                            && shapes.iter().any(usual)
+                            && matches!(x.slots.first(), Some(Value::Num(n)) if *n == x.elems.len() as f64)
+                    }
+                    _ => false,
+                };
+                let room = at + x.elems.len() + 2 * WINDOW < self.stack.len();
+                if !fine || !room || x.elems.iter().any(|v| v.is_empty()) {
+                    return None;
+                }
+                let n = x.elems.len();
+                self.stack[at] = self.stack[at + 1].clone();
+                self.stack[at + 1..=at + n].clone_from_slice(&x.elems);
+                return Some((f, n));
+            }
+            _ => return None,
+        };
+        self.stack[at] = self.stack[at + 1].clone();
+        Some((f, argc))
+    }
+
+    /// Begin a call the way machine code does, with `new` if there is a
+    /// `target`. `false`, with nothing changed, if there is more to do.
+    fn begin(&mut self, f: ObjId, at: usize, argc: usize, d: u8, target: Option<ObjId>) -> bool {
+        let x = &self.heap.objs[f.0 as usize];
+        let Kind::Function(c) = &x.kind else {
+            return false;
+        };
+        let Some(code) = c.proto.code.get() else {
+            return false;
+        };
+        let fine = code.plain
+            && (target.is_some() || x.flags & flag::CLASS == 0)
+            && (!code.old_this || matches!(self.stack[at], Value::Obj(_)))
+            && at + argc + 2 * WINDOW < self.stack.len()
+            && self.frames.len() < self.limits.frames;
+        if !fine {
+            return false;
+        }
+        let params = code.params as usize;
+        let mut more = None;
+        if argc < params {
+            self.stack[at + 1 + argc..=at + params].fill(Value::Undefined);
+        } else if code.extra && argc > params {
+            more = Some(Box::new(More {
+                extra: self.stack[at + 1 + params..=at + argc].to_vec(),
+                ..Default::default()
+            }));
+        }
+        let next = self.frames.one_more();
+        if !Rc::ptr_eq(&next.code, code) {
+            next.code = code.clone();
+        }
+        next.pc = 0;
+        next.base = at as u32;
+        next.env = c.env.0;
+        next.func = f.0;
+        next.target = target;
+        next.argc = argc as u32;
+        next.ret = d;
+        next.flags = target.map_or(0, |_| CONSTRUCT);
+        next.more = more;
+        true
+    }
+
+    /// Short ways for some of the engine's own functions. The arguments are
+    /// after `this`, which is at `at`.
+    fn known_call(&mut self, id: u32, at: usize, n: usize) -> Option<Value> {
+        let k = self.jit.known.iter().find(|k| k.0 == id)?.1;
+        let this = &self.stack[at];
+        let index = |s: &crate::string::JsStr, v: &Value| match v {
+            Value::Num(i) if (*i as usize) as f64 == *i && (*i as usize) < s.len() => {
+                Some(*i as usize)
+            }
+            _ => None,
+        };
+        Some(match (k, this) {
+            (Known::Push, Value::Obj(o)) if n == 1 => {
+                let odd = flag::ARRAY
+                    | flag::EXOTIC
+                    | flag::SPARSE
+                    | flag::FROZEN
+                    | flag::FIXED
+                    | flag::LENGTH_FIXED
+                    | flag::PROTO;
+                let x = self.heap.obj(*o);
+                if x.flags & odd != flag::ARRAY || !self.simple(*o) {
+                    return None;
+                }
+                let (o, v) = (*o, self.stack[at + 1].clone());
+                let x = &mut self.heap.obj_mut(o).elems;
+                x.push(v);
+                let n = x.len();
+                self.heap.bytes += 16;
+                Value::Num(n as f64)
+            }
+            (Known::Pop, Value::Obj(o)) => {
+                let o = *o;
+                let odd = flag::ARRAY
+                    | flag::EXOTIC
+                    | flag::SPARSE
+                    | flag::FROZEN
+                    | flag::SEALED
+                    | flag::FIXED
+                    | flag::LENGTH_FIXED
+                    | flag::PROTO;
+                let x = self.heap.obj(o);
+                if x.flags & odd != flag::ARRAY || !self.simple(o) {
+                    return None;
+                }
+                match x.elems.last() {
+                    Some(Value::Empty) => return None,
+                    None => Value::Undefined,
+                    _ => self.heap.obj_mut(o).elems.pop()?,
+                }
+            }
+            (Known::CharCodeAt, Value::Str(s)) => {
+                Value::Num(s.at(index(s, &self.stack[at + 1])?) as f64)
+            }
+            (Known::CharAt, Value::Str(s)) => {
+                let i = index(s, &self.stack[at + 1])?;
+                let s = s.clone();
+                self.char_at(&s, i)
+            }
+            (Known::FromCharCode, _) => {
+                let Value::Num(c) = self.stack[at + 1] else {
+                    return None;
+                };
+                if !(0.0..256.0).contains(&c) {
+                    return None;
+                }
+                Value::Str(self.char_str(c as u8))
+            }
+            _ => return None,
+        })
+    }
+
     /// An instruction is done, one way or another. 0: go on after it. 1: it
     /// jumped, or a function has to run whose code is at `jit.go`.
     fn done(&mut self, r: Res<Flow>, jumped: bool, frames: usize, back: usize) -> u32 {
@@ -799,7 +1073,10 @@ impl Vm {
                     return RELOAD;
                 }
                 let f = self.frames.top();
-                f.back = back;
+                let more = f.more.as_ref();
+                let usual = f.flags & !CONSTRUCT == 0
+                    && more.is_none_or(|m| m.co.is_none() && m.promise.is_none());
+                f.back = if usual { back } else { 0 };
                 let to = f.code.jit.entry.get();
                 if to == 0 || back == 0 {
                     return CALLED;
@@ -874,6 +1151,80 @@ impl Vm {
                 };
                 r!(d) = Value::Obj(self.make_closure(p.clone(), EnvId(env)));
             }
+            Call { d, base: b, n } => {
+                let Value::Obj(id) = r!(b) else { return None };
+                let v = self.known_call(id.0, base + b as usize + 1, n as usize)?;
+                r!(d) = v;
+            }
+            Args { d, mapped } => {
+                r!(d) = Value::Obj(self.make_arguments(mapped));
+            }
+            PushEnv { vars, total } => {
+                let env = self
+                    .heap
+                    .alloc_scope(EnvId(env), vars as usize, total as usize);
+                self.frames.top().env = env.0;
+            }
+            PopEnv { n } => {
+                let mut env = env;
+                for _ in 0..n {
+                    env = self.heap.envs[env as usize].parent;
+                }
+                self.frames.top().env = env;
+            }
+            CloneEnv => {
+                let e = &self.heap.envs[env as usize];
+                let (parent, vals) = (EnvId(e.parent), e.vals.clone());
+                self.frames.top().env = self.heap.alloc_env(parent, vals).0;
+            }
+            SaveEnv { d } => r!(d) = Value::Env(EnvId(env)),
+            RestoreEnv { s } => {
+                if let Value::Env(e) = r!(s) {
+                    self.frames.top().env = e.0;
+                }
+            }
+            GetFields { d, class } => {
+                let Value::Obj(c) = r!(class) else {
+                    return None;
+                };
+                let Kind::Function(x) = &self.heap.obj(c).kind else {
+                    return None;
+                };
+                r!(d) = x.fields.map_or(Value::Undefined, Value::Obj);
+            }
+            TypeOf { d, s } => {
+                let a = self.type_of(&r!(s));
+                r!(d) = Value::Str(self.heap.atoms.str(a).clone());
+            }
+            ToKey { d, s } => {
+                let v @ (Value::Str(_) | Value::Num(_) | Value::Sym(_)) = &r!(s) else {
+                    return None;
+                };
+                r!(d) = v.clone();
+            }
+            Text { d, from, n } => {
+                let mut all = crate::string::JsStr::empty();
+                for i in 0..n {
+                    let v = r!(from + i).clone();
+                    let v = self.simple_text(&v)?;
+                    all = if i == 0 { v } else { self.concat(&all, &v).ok()? };
+                }
+                r!(d) = Value::Str(all);
+            }
+            ToText { d, s } => {
+                let v = r!(s).clone();
+                r!(d) = Value::Str(self.simple_text(&v)?);
+            }
+            InstanceOf { d, a, b } => {
+                let Value::Obj(class) = r!(b) else {
+                    return None;
+                };
+                let o = match r!(a) {
+                    Value::Obj(o) => Some(o),
+                    _ => None,
+                };
+                r!(d) = Value::Bool(self.quick_instance(o, class)?);
+            }
             Get { d, o, ic } => {
                 let start = match &r!(o) {
                     Value::Obj(o) => *o,
@@ -920,24 +1271,30 @@ impl Vm {
                     return None;
                 };
                 let (id, at) = (*id, *i as u32 as usize);
-                let fine = at as f64 == *i && self.plain_index();
+                let there = |v: &Value| !v.is_empty();
+                let there = self.heap.obj(id).elems.get(at).is_some_and(there);
+                let fine = at as f64 == *i && (there || self.usual_array(id));
                 let v = r!(s).clone();
                 let x = self.heap.obj_mut(id);
                 if !fine || x.flags & (flag::SPARSE | flag::EXOTIC | flag::FROZEN) != 0 {
                     return None;
                 }
                 if let Some(old) = x.elems.get_mut(at) {
-                    if old.is_empty() {
+                    if old.is_empty() && x.flags & (flag::FIXED | flag::PROTO) != 0 {
                         return None;
                     }
                     *old = v;
                 } else {
                     let odd = flag::ARRAY | flag::FIXED | flag::LENGTH_FIXED | flag::PROTO;
-                    if at != x.elems.len() || x.flags & odd != flag::ARRAY {
+                    if x.flags & odd != flag::ARRAY || at > u32::MAX as usize - 1 {
                         return None;
                     }
-                    x.elems.push(v);
-                    self.heap.bytes += 16;
+                    if at == x.elems.len() {
+                        x.elems.push(v);
+                        self.heap.bytes += 16;
+                    } else {
+                        self.heap.put_elem(id, at as u32, v, WEC);
+                    }
                 }
             }
             Add { d, a, b } => {
@@ -996,19 +1353,16 @@ impl Vm {
         Some(())
     }
 
-    /// Whether an array inherits from the usual prototypes, and these have no
-    /// numbered properties.
-    fn usual_array(&self, o: ObjId) -> bool {
-        self.plain_index() && self.heap.proto_of(o) == Some(self.heap.protos.0[P::Array as usize])
-    }
-
     /// A property that is just a value, wherever it is inherited from.
     fn look_up(&mut self, start: ObjId, k: Key) -> Option<Value> {
         let mut at = start;
         loop {
             let x = self.heap.obj(at);
-            if x.flags & (flag::EXOTIC | flag::LAZY) != 0
-                || (x.flags & flag::ARRAY != 0 && k == Key::Str(crate::names::LENGTH))
+            let odd = x.flags & flag::EXOTIC != 0 && !matches!(x.kind, Kind::Str(_));
+            let sized = x.flags & (flag::ARRAY | flag::EXOTIC) != 0;
+            if odd
+                || x.flags & flag::LAZY != 0
+                || (sized && k == Key::Str(crate::names::LENGTH))
             {
                 return None;
             }
@@ -1076,7 +1430,25 @@ native! {
                 let at = base + b as usize + 1;
                 if let Value::Obj(id) = vm.stack[at - 1] {
                     if let Kind::Native(x) = &vm.heap.objs[id.0 as usize].kind {
-                        let (x, argc) = (x.f, n as usize);
+                        let x = x.f;
+                        let known = vm.jit.known.iter().find(|k| k.0 == id.0);
+                        let known = known.map(|k| k.1);
+                        if let Some(Known::Call | Known::Apply) = known {
+                            let list = known == Some(Known::Apply);
+                            if let Some((f, argc)) = vm.pass_on(at, n as usize, list) {
+                                vm.frames.top().pc = pc as u32 + 1;
+                                vm.pc = pc;
+                                vm.sp = at + 1 + argc;
+                                let frames = vm.frames.len();
+                                let mut r = Ok(());
+                                if !vm.begin(f, at, argc, d, None) {
+                                    r = vm.enter(f, at, argc, None, d, 0);
+                                }
+                                let r = r.and_then(|_| vm.step()).map(|_| Flow::Reload);
+                                return vm.done(r, false, frames, back);
+                            }
+                        }
+                        let argc = n as usize;
                         #[cfg(feature = "stats")]
                         crate::stats::asked("native", &vm.frames.top().code, pc);
                         let f = vm.frames.top();
@@ -1117,39 +1489,22 @@ native! {
             let m = c.made;
             let known = m.of == x.shape
                 && m.room != Made::NOT_MADE
-                && at + n as usize + 2 * WINDOW < vm.stack.len()
-                && vm.frames.len() < vm.limits.frames
                 && matches!(x.slots[m.slot as usize], Value::Obj(p) if p.0 == m.proto);
             if !known {
                 return vm.long(pc, back);
             }
             #[cfg(feature = "stats")]
             crate::stats::asked("new", &vm.frames.top().code, pc);
-            let env = c.env.0;
-            let next = c.proto.code.get().expect("code that ran already").clone();
             let o = vm.heap.alloc_with(m.shape, 0, Kind::Ordinary);
             if m.room > 0 {
                 vm.heap.objs[o.0 as usize].slots.reserve_exact(m.room as usize);
             }
             vm.stack[at] = Value::Obj(o);
-            let (argc, params) = (n as usize, next.params as usize);
-            if argc < params {
-                vm.stack[at + 1 + argc..=at + params].fill(Value::Undefined);
-            }
-            vm.frames.top().pc = pc as u32 + 1;
             let frames = vm.frames.len();
-            let f = vm.frames.one_more();
-            if !Rc::ptr_eq(&f.code, &next) {
-                f.code = next;
+            vm.frames.top().pc = pc as u32 + 1;
+            if !vm.begin(id, at, n as usize, d, Some(id)) {
+                return vm.long(pc, back);
             }
-            f.pc = 0;
-            f.base = at as u32;
-            f.env = env;
-            f.func = id.0;
-            f.target = Some(id);
-            f.argc = n as u32;
-            f.ret = d;
-            f.flags = CONSTRUCT;
             let r = vm.step().map(|_| Flow::Reload);
             vm.done(r, false, frames, back)
         })
@@ -1171,6 +1526,16 @@ native! {
     /// 0 if it could be done.
     fn light(vm: *mut Vm, pc: usize) -> u32 {
         (*vm).light(pc).is_none() as u32
+    }
+
+    /// More room for an object's properties.
+    fn grow(o: *mut Obj) {
+        (*o).slots.reserve(4);
+    }
+
+    /// What a function that is done had besides the usual.
+    fn drop_more(f: *mut Frame) {
+        (*f).more = None;
     }
 
     /// Nobody uses what is there any more.
@@ -1244,6 +1609,8 @@ addresses! {
     pause_address pause
     light_address light
     drop_address drop_value
+    grow_address grow
+    more_address drop_more
     truthy_address truthy
     same_address same
     to_int_address to_int
