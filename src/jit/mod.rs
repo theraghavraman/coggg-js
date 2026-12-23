@@ -379,7 +379,7 @@ impl Known {
     fn arguments(self) -> usize {
         match self {
             Known::Pop => 0,
-            Known::Call | Known::Apply | Known::Array => usize::MAX,
+            Known::Math(_) | Known::Call | Known::Apply | Known::Array => usize::MAX,
             _ => 1,
         }
     }
@@ -1104,10 +1104,18 @@ impl Vm {
         }
     }
 
-    /// Short ways for some of the engine's own functions. The arguments are
-    /// after `this`, which is at `at`.
-    fn known_call(&mut self, id: u32, at: usize, n: usize) -> Option<Value> {
-        let k = self.jit.known.iter().find(|k| k.0 == id)?.1;
+    /// Short ways for some of the engine's own functions.
+    #[inline(always)]
+    fn known_call(&mut self, k: Known, pc: usize) -> Option<()> {
+        #[cfg(feature = "stats")]
+        crate::stats::asked("known", &self.frames.top().code, pc);
+        let f = self.frames.top();
+        let base = f.base as usize;
+        let Op::Call { d, base: b, n } = f.code.ops[pc] else {
+            return None;
+        };
+        // The arguments are after `this`.
+        let at = base + b as usize + 1;
         let this = &self.stack[at];
         let index = |s: &crate::string::JsStr, v: &Value| match v {
             Value::Num(i) if (*i as usize) as f64 == *i && (*i as usize) < s.len() => {
@@ -1115,7 +1123,7 @@ impl Vm {
             }
             _ => None,
         };
-        Some(match (k, this) {
+        let v = match (k, this) {
             (Known::Push, Value::Obj(o)) if n == 1 => {
                 let odd = flag::ARRAY
                     | flag::EXOTIC
@@ -1173,7 +1181,26 @@ impl Vm {
                 Value::Str(self.char_str(c as u8))
             }
             _ => return None,
-        })
+        };
+        self.stack[base + d as usize] = v;
+        Some(())
+    }
+
+    /// Call a function from Rust whose arguments are on the stack, if it has
+    /// machine code.
+    #[inline]
+    pub(crate) fn call_quick(&mut self, f: ObjId, at: usize, argc: usize) -> Option<Res<Value>> {
+        let Kind::Function(c) = &self.heap.obj(f).kind else {
+            return None;
+        };
+        let to = c.proto.code.get()?.jit.entry.get();
+        if to == 0 || crate::stack::low() || !self.begin(f, at, argc, 0, None) {
+            return None;
+        }
+        let top = self.frames.top();
+        top.flags = ENTRY;
+        top.back = self.jit.land;
+        Some(self.run_from(to))
     }
 
     /// An instruction is done, one way or another. 0: go on after it. 1: it
@@ -1266,11 +1293,6 @@ impl Vm {
                     return None;
                 };
                 r!(d) = Value::Obj(self.make_closure(p.clone(), EnvId(env)));
-            }
-            Call { d, base: b, n } => {
-                let Value::Obj(id) = r!(b) else { return None };
-                let v = self.known_call(id.0, base + b as usize + 1, n as usize)?;
-                r!(d) = v;
             }
             Args { d, mapped } => {
                 r!(d) = Value::Obj(self.make_arguments(mapped));
@@ -1771,6 +1793,29 @@ math! {
     m_imul Imul |x, y| {
         crate::conv::to_int32(x).wrapping_mul(crate::conv::to_int32(y)) as f64
     };
+}
+
+macro_rules! known {
+    ($($n:ident $k:ident)*) => {
+        native! {$(
+            fn $n(vm: *mut Vm, pc: usize) -> u32 {
+                (*vm).known_call(Known::$k, pc).is_none() as u32
+            }
+        )*}
+        fn known_address(k: Known) -> u64 {
+            match k {
+                $(Known::$k => $n as *const () as u64,)*
+                _ => unreachable!("not one that is called this way"),
+            }
+        }
+    };
+}
+known! {
+    k_push Push
+    k_pop Pop
+    k_char_code_at CharCodeAt
+    k_char_at CharAt
+    k_from_char_code FromCharCode
 }
 
 macro_rules! addresses {

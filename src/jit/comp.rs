@@ -209,6 +209,7 @@ enum Aid {
     ToInt,
     Rest,
     Math(MathFn),
+    Known(Known),
 }
 
 pub struct Comp<'a> {
@@ -1224,6 +1225,7 @@ impl<'a> Comp<'a> {
                 Aid::Same => same_address(),
                 Aid::Rest => rest_address(),
                 Aid::Math(f) => math_address(f),
+                Aid::Known(k) => known_address(k),
             };
             self.a.save(&gs, &fs);
             self.a.call_address(address);
@@ -1283,6 +1285,9 @@ impl<'a> Comp<'a> {
     /// program's or collect memory. It works on the stack; what it reads must
     /// be there.
     fn light(&mut self, pc: usize) {
+        self.light_with(pc, Aid::Light);
+    }
+    fn light_with(&mut self, pc: usize, aid: Aid) {
         let e = flow::effect(self.code.ops[pc]);
         for r in 0..self.st.regs.len().min(256) {
             if e.reads.has(r as R) {
@@ -1292,7 +1297,7 @@ impl<'a> Comp<'a> {
         let l = self.leave(What::Op);
         self.a.imm(ARGS[1], pc as u64);
         self.a.mov(ARGS[0], VM);
-        self.aid(Aid::Light);
+        self.aid(aid);
         self.a.cmp32_imm(S0, 0);
         self.a.jump_if(Cond::Ne, l);
         for (i, s) in self.st.regs.iter_mut().enumerate() {
@@ -1739,7 +1744,7 @@ impl<'a> Comp<'a> {
     }
 
     fn get(&mut self, pc: usize, d: R, o: R, ic: u32) {
-        let text = self.hint(pc, TEXT);
+        let text = self.is_text(pc, o);
         let seen = self.seen(ic);
         if self.hint(pc, LONG) || !(text || self.maybe(o, Ty::Obj)) {
             // It may have a getter, whose registers are behind all others.
@@ -2711,11 +2716,18 @@ impl Comp<'_> {
         self.a.store(Width::W64, S1, REGS, slot(d) + 8);
     }
 
+    /// Whether it is probably a string that something is asked of.
+    fn is_text(&self, pc: usize, o: R) -> bool {
+        self.hint(pc, TEXT)
+            || self.ty(o) == Ty::Str
+            || (self.ty(o) == Ty::Any && matches!(self.guess(o), Some(Value::Str(_))))
+    }
+
     fn length(&mut self, pc: usize, d: R, o: R) {
         if self.hint(pc, LONG) {
             return self.heavy(pc);
         }
-        if self.hint(pc, TEXT) && self.maybe(o, Ty::Str) {
+        if self.is_text(pc, o) && self.maybe(o, Ty::Str) {
             if self.ty(o) != Ty::Str {
                 let l = self.leave(What::Op);
                 self.guard(o, Ty::Str, l);
@@ -3213,7 +3225,7 @@ impl Comp<'_> {
                 }
                 Some(k) if k.arguments() == n as usize => {
                     self.is_function(base, id.0);
-                    self.light(pc);
+                    self.light_with(pc, Aid::Known(k));
                     if let Some(ty) = k.gives() {
                         self.have(d, ty);
                     }

@@ -30,17 +30,28 @@ enum Unwound {
 impl Vm {
     /// Run the function that was entered last until it returns.
     pub fn run(&mut self) -> Res<Value> {
-        self.run_with(None)
+        match self.quick_entry() {
+            Some(to) => self.run_from(to),
+            None => self.run_with(None),
+        }
     }
 
-    /// The same, straight in machine code if there is some.
-    fn exec_first(&mut self) -> Res<Value> {
-        if let Some(to) = self.quick_entry() {
-            if let Flow::Return(v) = self.run_native(to)? {
-                return Ok(v);
-            }
-        }
-        self.exec()
+    /// The same, in machine code from this place on.
+    pub(crate) fn run_from(&mut self, to: usize) -> Res<Value> {
+        let entry = self.frames.len();
+        let pc = self.pc;
+        let native = std::mem::replace(&mut self.in_native, false);
+        let temps = std::mem::replace(&mut self.temps_from, self.temps.len());
+        let r = match self.run_native(to) {
+            Ok(Flow::Return(v)) => Ok(v),
+            Ok(_) => self.run_on(entry, None),
+            Err(h) => self.run_on(entry, Some(h)),
+        };
+        self.pc = pc;
+        self.in_native = native;
+        self.temps.truncate(self.temps_from);
+        self.temps_from = temps;
+        r
     }
 
     fn run_with(&mut self, first: Option<Halt>) -> Res<Value> {
@@ -48,28 +59,33 @@ impl Vm {
         let pc = self.pc;
         let native = std::mem::replace(&mut self.in_native, false);
         let temps = std::mem::replace(&mut self.temps_from, self.temps.len());
-        let mut error = first;
-        if error.is_some() {
+        if first.is_some() {
             self.pc = self.frames[entry - 1].pc.saturating_sub(1) as usize;
         }
-        let r = loop {
-            if let Some(h) = error.take() {
-                match self.unwind(h, entry) {
-                    Unwound::Go => {}
-                    Unwound::Return(v) => break Ok(v),
-                    Unwound::Fail(h) => break Err(h),
-                }
-            }
-            match self.exec_first() {
-                Ok(v) => break Ok(v),
-                Err(h) => error = Some(h),
-            }
-        };
+        let r = self.run_on(entry, first);
         self.pc = pc;
         self.in_native = native;
         self.temps.truncate(self.temps_from);
         self.temps_from = temps;
         r
+    }
+
+    /// Run until the function that is the `entry`th is done, after an error if
+    /// there is one.
+    fn run_on(&mut self, entry: usize, mut error: Option<Halt>) -> Res<Value> {
+        loop {
+            if let Some(h) = error.take() {
+                match self.unwind(h, entry) {
+                    Unwound::Go => {}
+                    Unwound::Return(v) => return Ok(v),
+                    Unwound::Fail(h) => return Err(h),
+                }
+            }
+            match self.exec() {
+                Ok(v) => return Ok(v),
+                Err(h) => error = Some(h),
+            }
+        }
     }
 
     fn unwind(&mut self, h: Halt, entry: usize) -> Unwound {

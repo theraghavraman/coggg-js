@@ -16,6 +16,7 @@ const HELP: &str = "Cognet JS
 
   --module   the file is a module, whatever its name
   --time     say how long it took
+  --no-jit   interpret everything: no machine code
 ";
 
 fn main() {
@@ -39,6 +40,7 @@ fn run() -> i32 {
             .position(|a| a == name);
         i.map(|i| args.remove(i)).is_some()
     };
+    let interpret = flag("--no-jit");
     if flag("--help") {
         print!("{HELP}");
         return 0;
@@ -51,6 +53,9 @@ fn run() -> i32 {
     let start = std::time::Instant::now();
     let mut vm = Vm::new();
     vm.set_host(Box::new(Files::default()));
+    if interpret {
+        vm.jit.turn_off();
+    }
     let code = match args.first().map(String::as_str) {
         None => talk(&mut vm),
         Some("-e") => {

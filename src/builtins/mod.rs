@@ -24,6 +24,7 @@ use crate::vm::*;
 use std::rc::Rc;
 
 pub use map_set::group_by;
+#[cfg(feature = "jit")]
 pub use math_number::{larger, round as math_round};
 
 /// A list of methods: name, `length` and function.

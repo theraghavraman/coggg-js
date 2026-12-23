@@ -205,6 +205,18 @@ unsafe impl GlobalAlloc for Quick {
             .unwrap_or_else(|_| without_lists(kind, null_mut()))
     }
 
+    unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+        if !small(&l) {
+            // Fresh pages are zero already, which the system knows.
+            return System.alloc_zeroed(l);
+        }
+        let p = self.alloc(l);
+        if !p.is_null() {
+            std::ptr::write_bytes(p, 0, l.size());
+        }
+        p
+    }
+
     #[inline]
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
         if !small(&l) {

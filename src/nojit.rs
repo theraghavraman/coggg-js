@@ -3,6 +3,7 @@
 use crate::code::Cache;
 use crate::heap::Marker;
 use crate::run::Flow;
+use crate::value::{ObjId, Value};
 use crate::vm::{Res, Vm};
 
 #[derive(Debug, Default)]
@@ -48,6 +49,10 @@ impl Vm {
         Ok(Flow::Reload)
     }
     pub(crate) fn unpin(&mut self) {}
+    #[inline(always)]
+    pub(crate) fn call_quick(&mut self, _: ObjId, _: usize, _: usize) -> Option<Res<Value>> {
+        None
+    }
     #[inline(always)]
     pub(crate) fn quick_entry(&mut self) -> Option<usize> {
         None

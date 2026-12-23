@@ -131,6 +131,7 @@ impl Frames {
         self.len -= 1;
     }
     /// Have room for one more, so that machine code needn't ask for it.
+    #[cfg(feature = "jit")]
     pub(crate) fn room(&mut self, nothing: &Rc<Code>, most: usize) {
         if self.all.len() <= self.len && self.len < most {
             for _ in 0..32 {
@@ -165,6 +166,7 @@ pub const RETURNED: u8 = 16;
 pub const LEARN: u8 = 32;
 
 impl Frame {
+    #[cfg(feature = "jit")]
     fn blank(code: &Rc<Code>) -> Frame {
         Frame {
             code: code.clone(),
@@ -928,9 +930,12 @@ impl Vm {
         let old = self.sp;
         self.sp = at + 1 + argc;
         let r = match &self.heap.obj(id).kind {
-            Kind::Function(_) => self
-                .enter(id, at, argc, None, 0, ENTRY)
-                .and_then(|_| self.run()),
+            Kind::Function(_) => match self.call_quick(id, at, argc) {
+                Some(r) => r,
+                None => self
+                    .enter(id, at, argc, None, 0, ENTRY)
+                    .and_then(|_| self.run()),
+            },
             Kind::Native(f) => {
                 let f = f.f;
                 self.call_native(
