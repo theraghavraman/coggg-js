@@ -123,6 +123,9 @@ impl Vm {
             Err(e) => return self.type_error(&format!("Cannot read '{path}': {e}")),
         };
         let ends = |s: &str| path.ends_with(s);
+        if ends(".wasm") || bytes.starts_with(b"\0asm") {
+            return self.run_wasm(path, &bytes);
+        }
         let text = String::from_utf8_lossy(&bytes);
         if !(module || ends(".mjs") || ends(".mts") || ends(".ts")) {
             return self.run_script(&text, path).map(|_| ());
@@ -142,6 +145,36 @@ impl Vm {
         }
         self.link_module(m)?;
         self.evaluate_module(m)
+    }
+
+    /// Run a WebAssembly program. Its arguments are in `scriptArgs`.
+    fn run_wasm(&mut self, path: &str, bytes: &[u8]) -> Res<()> {
+        let f = self.run_script(include_str!("wasi.js"), "wasi.js")?;
+        self.keep(&f);
+        let bytes = self.bytes_value(bytes)?;
+        self.keep(&bytes);
+        let (g, k) = (self.global, self.atom("scriptArgs"));
+        let mut args = vec![Value::from(path)];
+        if let Value::Obj(given) = self.get(g, k)? {
+            args.extend(self.list_from_like(&Value::Obj(given))?);
+        }
+        let args = self.new_array(args);
+        let env = std::env::vars().map(|(k, v)| Value::from(format!("{k}={v}")));
+        let env = self.new_array(env.collect());
+        let sys = self.new_object();
+        for (name, f) in [
+            ("write", sys_write as NativeFn),
+            ("read", sys_read),
+            ("exit", sys_exit),
+            ("sleep", sys_sleep),
+            ("random", sys_random),
+        ] {
+            self.add_fn(sys, name, 1, f);
+        }
+        let all = [bytes, args.into(), env.into(), sys.into()];
+        self.call(&f, &Value::Undefined, &all)?;
+        self.temps.clear();
+        Ok(())
     }
 
     fn add_timers(&mut self) {
@@ -280,5 +313,57 @@ fn queue(vm: &mut Vm, a: Args) -> Res<Value> {
     let f = vm.arg(a, 0);
     vm.need_fn(&f)?;
     vm.jobs.push_back(Job::Call(f, Vec::new()));
+    Ok(Value::Undefined)
+}
+
+// ---- what WebAssembly programs ask the system for ----
+
+fn sys_write(vm: &mut Vm, a: Args) -> Res<Value> {
+    use std::io::Write;
+    let bytes = vm.arg(a, 1);
+    let bytes = vm.source_bytes(&bytes).unwrap_or_default();
+    let _ = if vm.arg(a, 0).num() == Some(2.0) {
+        std::io::stderr().write_all(&bytes)
+    } else {
+        std::io::stdout().write_all(&bytes)
+    };
+    Ok(Value::Undefined)
+}
+
+fn sys_read(vm: &mut Vm, a: Args) -> Res<Value> {
+    use std::io::Read;
+    let n = vm.arg(a, 0).num().unwrap_or(0.0).clamp(0.0, 1e6) as usize;
+    let mut b = vec![0; n];
+    let got = std::io::stdin().read(&mut b).unwrap_or(0);
+    vm.bytes_value(&b[..got])
+}
+
+fn sys_exit(vm: &mut Vm, a: Args) -> Res<Value> {
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+    std::process::exit(vm.arg(a, 0).num().unwrap_or(0.0) as i32)
+}
+
+fn sys_sleep(vm: &mut Vm, a: Args) -> Res<Value> {
+    let ms = vm.arg(a, 0).num().unwrap_or(0.0).clamp(0.0, 1e9);
+    std::thread::sleep(std::time::Duration::from_secs_f64(ms / 1000.0));
+    Ok(Value::Undefined)
+}
+
+/// Fill a `Uint8Array` with random numbers.
+fn sys_random(vm: &mut Vm, a: Args) -> Res<Value> {
+    use std::hash::{BuildHasher, Hasher};
+    let Value::Obj(o) = vm.arg(a, 0) else {
+        return Ok(Value::Undefined);
+    };
+    let len = vm.length_of(o)?;
+    let mut part = [0; 8];
+    for i in 0..len {
+        if i % 8 == 0 {
+            let r = std::collections::hash_map::RandomState::new();
+            part = r.build_hasher().finish().to_le_bytes();
+        }
+        vm.put(o, i as u32, Value::Num(part[i % 8] as f64))?;
+    }
     Ok(Value::Undefined)
 }
