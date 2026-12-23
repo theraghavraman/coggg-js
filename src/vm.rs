@@ -1366,10 +1366,16 @@ impl Vm {
 
     /// Rejected promises that nothing has caught, once the jobs are done.
     pub fn take_unhandled(&mut self) -> Vec<Value> {
+        let all = self.take_unhandled_promises();
+        all.into_iter().map(|p| p.1).collect()
+    }
+
+    /// The same with the promises themselves.
+    pub fn take_unhandled_promises(&mut self) -> Vec<(ObjId, Value)> {
         let all = std::mem::take(&mut self.unhandled);
         all.into_iter()
             .filter_map(|p| match &self.heap.obj(p).kind {
-                Kind::Promise(x) if !x.handled => Some(x.value.clone()),
+                Kind::Promise(x) if !x.handled => Some((p, x.value.clone())),
                 _ => None,
             })
             .collect()
