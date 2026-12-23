@@ -15,9 +15,6 @@ impl Set {
     pub fn add(&mut self, r: R) {
         self.0[r as usize / 64] |= 1 << (r % 64);
     }
-    pub fn remove(&mut self, r: R) {
-        self.0[r as usize / 64] &= !(1 << (r % 64));
-    }
     pub fn range(&mut self, from: usize, to: usize) {
         for r in from..to.min(256) {
             self.add(r as R);
@@ -200,6 +197,7 @@ pub fn effect(op: Op) -> Effect {
             rw!([it, it + 1, it + 2] [it + 1, it + 2, d]);
             e.maybe = true;
         }
+        Close { it, .. } => rw!([it, it + 1, it + 2] []),
         ForIn { d, s } => rw!([s] [d]),
         ForInNext { it, d, .. } => {
             rw!([it] [d]);

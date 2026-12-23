@@ -12,10 +12,11 @@ pub const S4: G = 7; // rdi
 pub const VM: G = 3; // rbx
 pub const REGS: G = 5; // rbp
 pub const FRAME: G = 15;
-/// Those that hold a program's whole numbers and objects.
-pub const G_HOMES: &[G] = &[8, 9, 10, 11, 12, 13, 14];
-/// How many of them a call may change.
-pub const G_VOLATILE: usize = 4;
+/// Those that hold a program's whole numbers and objects. The ones that a call
+/// leaves alone come first.
+pub const G_HOMES: &[G] = &[12, 13, 14, 8, 9, 10, 11];
+/// And those it may change.
+pub const G_VOLATILE: &[G] = &[8, 9, 10, 11];
 pub const X0: F = 0;
 pub const X1: F = 1;
 pub const F_HOMES: &[F] = &[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
@@ -100,9 +101,6 @@ impl Asm {
     /// The upper half becomes 0.
     pub fn mov32(&mut self, d: G, s: G) {
         self.rr(0, false, &[0x89], s, d, false);
-    }
-    pub fn sext32(&mut self, d: G, s: G) {
-        self.rr(0, true, &[0x63], d, s, false);
     }
     pub fn load(&mut self, w: Width, d: G, b: G, off: i32) {
         match w {
@@ -274,9 +272,6 @@ impl Asm {
     pub fn cmp32(&mut self, a: G, b: G) {
         self.rr(0, false, &[0x3B], a, b, false);
     }
-    pub fn cmp64(&mut self, a: G, b: G) {
-        self.rr(0, true, &[0x3B], a, b, false);
-    }
     pub fn cmp32_imm(&mut self, a: G, v: i32) {
         if v == 0 {
             self.rr(0, false, &[0x85], a, a, false);
@@ -316,7 +311,6 @@ impl Asm {
             Cond::Gt => 15,
             Cond::Below => 2,
             Cond::AboveEq => 3,
-            Cond::BelowEq => 6,
             Cond::Above => 7,
         }
     }
@@ -343,8 +337,10 @@ impl Asm {
         self.u8(0xE8);
         self.fix(t);
     }
-    pub fn call_to(&mut self, g: G) {
-        self.rr(0, false, &[0xFF], 2, g, false);
+    /// Call a function of the engine; uses S0.
+    pub fn call_address(&mut self, at: u64) {
+        self.imm(S0, at);
+        self.rr(0, false, &[0xFF], 2, S0, false);
     }
     pub fn ret(&mut self) {
         self.u8(0xC3);

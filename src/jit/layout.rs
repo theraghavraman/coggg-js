@@ -223,16 +223,13 @@ places! {
     frame_target = offset_of!(Frame, target);
     frame_argc = offset_of!(Frame, argc);
     frame_ret = offset_of!(Frame, ret);
-    frame_flags = offset_of!(Frame, flags);
     vm_fuel = offset_of!(Vm, fuel);
     vm_bytes = offset_of!(Vm, heap) + offset_of!(Heap, bytes);
-    vm_collect_at = offset_of!(Vm, heap) + offset_of!(Heap, collect_at);
     vm_epoch = offset_of!(Vm, heap) + offset_of!(Heap, epoch);
     vm_objs = (offset_of!(Vm, heap) + offset_of!(Heap, objs)) as i32 + list().ptr;
     vm_envs = (offset_of!(Vm, heap) + offset_of!(Heap, envs)) as i32 + list().ptr;
     vm_lexical = offset_of!(Vm, lexical) as i32 + list().ptr;
     vm_lexical_len = offset_of!(Vm, lexical) as i32 + list().len;
-    vm_stack = offset_of!(Vm, stack) as i32 + list().ptr;
     vm_frames_len = offset_of!(Vm, frames) + Frames::LEN_AT;
     jit_regs = offset_of!(Vm, jit) + offset_of!(Jit, regs);
     jit_frame = offset_of!(Vm, jit) + offset_of!(Jit, frame);

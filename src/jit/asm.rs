@@ -61,7 +61,6 @@ pub enum Cond {
     Gt,
     Ge,
     Below,
-    BelowEq,
     Above,
     AboveEq,
 }

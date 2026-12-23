@@ -840,7 +840,14 @@ impl<'a> Comp<'a> {
                     }
                 }
             }
-            if want.clean && !self.st.regs[r as usize].clean {
+            let has = self.st.regs[r as usize];
+            if want.clean && !has.clean && has.m {
+                // The value itself must be none that is counted.
+                let l = self.leave_at(t, why.at(t, r));
+                self.a.cmp_mem_imm(REGS, slot(r), tag::STR);
+                self.a.jump_if(Cond::AboveEq, l);
+                self.st.regs[r as usize].clean = true;
+            } else if want.clean && !has.clean {
                 // Nothing may be left that looks as if it were counted.
                 self.scrub(r);
                 self.a.store_imm(tag::UNDEFINED, REGS, slot(r));
@@ -1031,8 +1038,7 @@ impl<'a> Comp<'a> {
                 self.spill_all(pc);
                 self.a.imm(ARGS[1], pc as u64);
                 self.a.mov(ARGS[0], VM);
-                self.a.imm(S0, pause_address());
-                self.a.call_to(S0);
+                self.a.call_address(pause_address());
                 self.a.cmp32_imm(S0, 0);
                 self.a.jump_if(Cond::Ne, self.out_label);
                 for r in 0..st.regs.len() {
@@ -1111,7 +1117,7 @@ impl<'a> Comp<'a> {
     /// in homes that a call may change.
     fn write_aids(&mut self) {
         let mut gs: Vec<G> = Vec::new();
-        for h in &G_HOMES[..G_VOLATILE] {
+        for h in G_VOLATILE {
             if self.gh.contains(h) {
                 gs.push(*h);
             }
@@ -1143,8 +1149,7 @@ impl<'a> Comp<'a> {
                         Aid::Grow => grow_address(),
                         _ => more_address(),
                     };
-                    self.a.imm(S0, to);
-                    self.a.call_to(S0);
+                    self.a.call_address(to);
                     self.a.unsave(&gs, &fs);
                     continue;
                 }
@@ -1160,8 +1165,7 @@ impl<'a> Comp<'a> {
                 Aid::Math(f) => math_address(f),
             };
             self.a.save(&gs, &fs);
-            self.a.imm(S0, address);
-            self.a.call_to(S0);
+            self.a.call_address(address);
             self.a.unsave(&gs, &fs);
         }
     }
@@ -1184,8 +1188,7 @@ impl<'a> Comp<'a> {
         }
         self.a.imm(ARGS[1], pc as u64);
         self.a.mov(ARGS[0], VM);
-        self.a.imm(S0, address);
-        self.a.call_to(S0);
+        self.a.call_address(address);
         self.a.cmp32_imm(S0, 1);
         self.a.jump_if(Cond::Above, self.out_label);
         self.refresh();
