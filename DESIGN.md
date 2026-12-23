@@ -22,7 +22,7 @@ For those who want to work on it. Sizes and names are of version 0.1.
 ## Code
 
 An instruction is 8 bytes. It names up to four registers, one byte each, or
-fewer and a number. There are about 250; many exist because two steps often
+fewer and a number. There are some 190; many exist because two steps often
 come together (`a < b` and a jump, `x + 1`, `this.name(…)`).
 
 Registers are 250 at most. Two things keep functions of any size within that:
@@ -94,8 +94,8 @@ and a host may say `Later` and bring the text when it has it.
 `wasm/module.rs` reads a module and `wasm/compile.rs` checks each function and
 translates it in the same pass to instructions for registers: a value on
 WebAssembly's stack has a register it belongs to, but constants and variables
-stay where they are until something needs them there. That leaves about a third
-of the instructions. `wasm/run.rs` runs them.
+stay where they are until something needs them there, which saves most of the
+moving about. `wasm/run.rs` runs the result.
 
 - A memory is the `Vec` of its `ArrayBuffer`. While a function runs, it is lent
   to the loop, so that a load is one bounds check and one read.
