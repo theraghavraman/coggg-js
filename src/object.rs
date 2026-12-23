@@ -497,6 +497,7 @@ impl Vm {
                         }
                     }
                     Kind::Namespace(_) => return Ok(false),
+                    Kind::Wasm(_) => return self.type_error("WebAssembly objects are opaque"),
                     _ => {}
                 }
             }
@@ -867,6 +868,9 @@ impl Vm {
                 return Ok(false);
             }
         }
+        if self.is_opaque(o) {
+            return self.type_error("WebAssembly objects are opaque");
+        }
         let Some(p) = self.get_own(o, k)? else {
             return Ok(true);
         };
@@ -975,6 +979,13 @@ impl Vm {
         Ok(out)
     }
 
+    /// A struct or array of WebAssembly's, which has no properties and never
+    /// will.
+    fn is_opaque(&self, o: ObjId) -> bool {
+        let x = self.heap.obj(o);
+        x.flags & flag::EXOTIC != 0 && matches!(x.kind, Kind::Wasm(_))
+    }
+
     pub fn is_proxy(&self, o: ObjId) -> bool {
         matches!(self.heap.obj(o).kind, Kind::Proxy(_))
     }
@@ -1022,6 +1033,9 @@ impl Vm {
     pub fn prevent_extensions(&mut self, o: ObjId) -> Res<bool> {
         if self.is_proxy(o) {
             return self.proxy_prevent_extensions(o);
+        }
+        if self.is_opaque(o) {
+            return Ok(false);
         }
         if let Kind::Typed(t) = &self.heap.obj(o).kind {
             let growing = match &self.heap.obj(t.buffer).kind {

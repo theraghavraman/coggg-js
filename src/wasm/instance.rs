@@ -12,6 +12,7 @@ use crate::value::Value;
 use crate::vm::*;
 
 /// What was given for an import.
+#[derive(Clone, Debug)]
 pub enum Found {
     /// An object of the engine's: a function, memory, table, global or tag.
     Object(ObjId),
@@ -39,8 +40,12 @@ impl Vm {
     /// something without properties.
     pub(super) fn wasm_object(&mut self, w: WasmObj) -> ObjId {
         self.heap.bytes += w.weight();
+        let flags = match w {
+            WasmObj::Struct(..) | WasmObj::Array(..) => flag::FIXED | flag::EXOTIC,
+            _ => flag::FIXED,
+        };
         let o = self.alloc(None, Kind::Wasm(Box::new(w)));
-        self.heap.obj_mut(o).flags |= flag::FIXED;
+        self.heap.obj_mut(o).flags |= flags;
         o
     }
 
@@ -158,15 +163,28 @@ impl Vm {
     /// Whether what a reference (that isn't null) refers to is of a type.
     pub fn ref_is(&self, bits: u64, h: HeapType) -> bool {
         if refs::as_i31(bits).is_some() {
-            return matches!(h, HeapType::Any | HeapType::Eq | HeapType::I31 | HeapType::Extern);
+            return matches!(
+                h,
+                HeapType::Any | HeapType::Eq | HeapType::I31 | HeapType::Extern
+            );
         }
         let Some(o) = refs::as_object(bits) else {
             return false;
         };
         let below = |ty: &u32| matches!(h, HeapType::Type(t) if self.wasm.types.below(*ty, t));
         match self.wasm(o) {
-            Some(WasmObj::Struct(t, _)) => matches!(h, HeapType::Struct | HeapType::Eq | HeapType::Any | HeapType::Extern) || below(t),
-            Some(WasmObj::Array(t, _)) => matches!(h, HeapType::Array | HeapType::Eq | HeapType::Any | HeapType::Extern) || below(t),
+            Some(WasmObj::Struct(t, _)) => {
+                matches!(
+                    h,
+                    HeapType::Struct | HeapType::Eq | HeapType::Any | HeapType::Extern
+                ) || below(t)
+            }
+            Some(WasmObj::Array(t, _)) => {
+                matches!(
+                    h,
+                    HeapType::Array | HeapType::Eq | HeapType::Any | HeapType::Extern
+                ) || below(t)
+            }
             Some(WasmObj::Func(f)) => h == HeapType::Func || below(&f.sig),
             Some(WasmObj::Exn(_)) => matches!(h, HeapType::Exn | HeapType::Any | HeapType::Extern),
             _ => matches!(h, HeapType::Any | HeapType::Extern),
@@ -242,10 +260,7 @@ impl Vm {
 
     /// What a table holds for a reference.
     pub fn element(&self, r: u64) -> Element {
-        let null = Element {
-            r,
-            ..Element::NULL
-        };
+        let null = Element { r, ..Element::NULL };
         let Some(WasmObj::Func(f)) = refs::as_object(r).and_then(|o| self.wasm(o)) else {
             return null;
         };
@@ -268,9 +283,7 @@ impl Vm {
         };
         let sig = x.sig;
         match x.what.clone() {
-            Target::Own(inst, i) => {
-                self.wasm_run(&inst, i - inst.module.imported_funcs, base)
-            }
+            Target::Own(inst, i) => self.wasm_run(&inst, i - inst.module.imported_funcs, base),
             Target::Builtin(b) => {
                 let mut r = [0; 3];
                 r.copy_from_slice(&self.wasm.stack[base..base + 3]);
@@ -335,7 +348,9 @@ impl Vm {
     // ---- memories and tables ----
 
     pub fn new_memory(&mut self, l: &super::module::Limits) -> Res<ObjId> {
-        let size = usize::try_from(l.min).ok().and_then(|n| n.checked_mul(PAGE));
+        let size = usize::try_from(l.min)
+            .ok()
+            .and_then(|n| n.checked_mul(PAGE));
         let Some(size) = size.filter(|n| *n <= MOST_BYTES) else {
             return self.range_error("WebAssembly.Memory(): could not allocate memory");
         };
@@ -603,7 +618,11 @@ impl Vm {
                 }
                 Extern::Memory(want) => {
                     let Found::Object(o) = f else {
-                        return self.no_link(m, i, "memory import must be a WebAssembly.Memory object");
+                        return self.no_link(
+                            m,
+                            i,
+                            "memory import must be a WebAssembly.Memory object",
+                        );
                     };
                     let pages = (self.memory_len(o) / PAGE) as u64;
                     let Some(WasmObj::Memory(x)) = self.wasm(o) else {
@@ -611,7 +630,11 @@ impl Vm {
                     };
                     let same = x.wide == want.wide && x.shared == want.shared;
                     if !same || !Self::within(pages, x.max, &want) {
-                        return self.no_link(m, i, "memory import has an incompatible type or size");
+                        return self.no_link(
+                            m,
+                            i,
+                            "memory import has an incompatible type or size",
+                        );
                     }
                     inst.memories.borrow_mut().push(o);
                 }
@@ -629,7 +652,11 @@ impl Vm {
                         && t.is(ty, want.ty)
                         && (!want.mutable || t.is(want.ty, ty));
                     if !fits {
-                        return self.no_link(m, i, "imported global does not match the expected type");
+                        return self.no_link(
+                            m,
+                            i,
+                            "imported global does not match the expected type",
+                        );
                     }
                     self.place_global(&inst, globals, o, bits, want.ty);
                     if !want.mutable {
@@ -656,7 +683,12 @@ impl Vm {
             let o = self.new_memory(l)?;
             inst.memories.borrow_mut().push(o);
         }
-        for (i, (g, init)) in m.globals.iter().enumerate().skip(m.imported_globals as usize) {
+        for (i, (g, init)) in m
+            .globals
+            .iter()
+            .enumerate()
+            .skip(m.imported_globals as usize)
+        {
             let bits = self.initial(&inst, *init)?;
             let o = if m.places[i] & SHARED != 0 {
                 self.keep_ref(bits[0]);
@@ -725,7 +757,11 @@ impl Vm {
                     return self.no_link(m, i, "function import requires a callable");
                 };
                 if !self.wasm.types.below(x.sig, sig) {
-                    return self.no_link(m, i, "imported function does not match the expected type");
+                    return self.no_link(
+                        m,
+                        i,
+                        "imported function does not match the expected type",
+                    );
                 }
                 inst.funcs.borrow_mut()[at as usize] = Some(o);
                 return Ok(());
@@ -747,7 +783,11 @@ impl Vm {
     /// A global made for a plain value that was given for one.
     fn import_value(&mut self, m: &Module, i: usize, want: GlobalType, v: &Value) -> Res<ObjId> {
         if want.mutable {
-            return self.no_link(m, i, "imported mutable global must be a WebAssembly.Global object");
+            return self.no_link(
+                m,
+                i,
+                "imported mutable global must be a WebAssembly.Global object",
+            );
         }
         let fits = match (want.ty, v) {
             (Ty::I32 | Ty::F32 | Ty::F64, Value::Num(_)) | (Ty::I64, Value::Big(_)) => true,
@@ -972,4 +1012,3 @@ pub fn call_export(vm: &mut Vm, a: Args) -> Res<Value> {
         }
     }
 }
-

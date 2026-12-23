@@ -52,10 +52,7 @@ pub fn fits(which: u8, sig: u32, types: &mut Types) -> bool {
         10 => (&[s, i, i], text),
         _ => (&[s, s], i),
     };
-    let Some(t) = types.as_func(sig) else {
-        return false;
-    };
-    types.are(&t.params, params) && types.are(&[result], &t.results)
+    types.func(params, &[result]) == sig
 }
 
 /// Run one of them on its registers.
@@ -153,7 +150,7 @@ pub fn run(vm: &mut Vm, which: u8, regs: &mut [u64]) -> Res<()> {
             // Null is allowed here, and equal to itself.
             out = match (args[0] == refs::NULL, args[1] == refs::NULL) {
                 (true, true) => 1,
-                (false, false) => text(vm, 0)?.same(&text(vm, 1)?) as u32,
+                (false, false) => (text(vm, 0)? == text(vm, 1)?) as u32,
                 (a, _) => {
                     text(vm, a as usize)?;
                     0

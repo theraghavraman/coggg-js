@@ -247,14 +247,30 @@ fn invert(o: Op) -> Option<Op> {
         Op::NeI32 { d, a, v } => Op::EqI32 { d, a, v },
         Op::LtSI32 { d, a, v } => Op::GtSI32 { d, a, v: less(v)? },
         Op::GtSI32 { d, a, v } => Op::LtSI32 { d, a, v: more(v)? },
-        Op::LtUI32 { d, a, v } => Op::GtUI32 { d, a, v: less_u(v)? },
-        Op::GtUI32 { d, a, v } => Op::LtUI32 { d, a, v: more_u(v)? },
+        Op::LtUI32 { d, a, v } => Op::GtUI32 {
+            d,
+            a,
+            v: less_u(v)?,
+        },
+        Op::GtUI32 { d, a, v } => Op::LtUI32 {
+            d,
+            a,
+            v: more_u(v)?,
+        },
         Op::EqI64 { d, a, v } => Op::NeI64 { d, a, v },
         Op::NeI64 { d, a, v } => Op::EqI64 { d, a, v },
         Op::LtSI64 { d, a, v } => Op::GtSI64 { d, a, v: less(v)? },
         Op::GtSI64 { d, a, v } => Op::LtSI64 { d, a, v: more(v)? },
-        Op::LtUI64 { d, a, v } => Op::GtUI64 { d, a, v: less_u(v)? },
-        Op::GtUI64 { d, a, v } => Op::LtUI64 { d, a, v: more_u(v)? },
+        Op::LtUI64 { d, a, v } => Op::GtUI64 {
+            d,
+            a,
+            v: less_u(v)?,
+        },
+        Op::GtUI64 { d, a, v } => Op::LtUI64 {
+            d,
+            a,
+            v: more_u(v)?,
+        },
         _ => return None,
     })
 }
@@ -877,7 +893,9 @@ impl<'a, 'b> Compiler<'a, 'b> {
         let (results, height) = (c.results.clone(), c.height);
         self.expect(&results)?;
         if self.stack.len() != height + results.len() {
-            return self.r.bad("type mismatch: values remaining on the stack at the end of a block");
+            return self
+                .r
+                .bad("type mismatch: values remaining on the stack at the end of a block");
         }
         Ok(())
     }
@@ -996,7 +1014,9 @@ impl<'a, 'b> Compiler<'a, 'b> {
         let c = self.ctl.last().expect("a block");
         let (kind, base) = (c.kind, c.base);
         if kind == Kind::If && !self.types.are(&c.params.clone(), &c.results.clone()) {
-            return self.r.bad("type mismatch: an if without else must keep its values");
+            return self
+                .r
+                .bad("type mismatch: an if without else must keep its values");
         }
         if self.ctl.len() == 1 {
             self.give_back(n);
@@ -1661,7 +1681,9 @@ impl<'a, 'b> Compiler<'a, 'b> {
         if tail {
             let want = self.label_types(0);
             if !self.types.are(&t.results, &want) {
-                return self.r.bad("type mismatch: a tail call must return the same");
+                return self
+                    .r
+                    .bad("type mismatch: a tail call must return the same");
             }
             // If it had to be called the usual way.
             self.pop_all(&t.params)?;
@@ -2174,7 +2196,9 @@ impl<'a, 'b> Compiler<'a, 'b> {
                     return Ok(());
                 }
                 if f.ty.packed() != (op != 2) {
-                    return self.r.bad("type mismatch: packed fields are read with a sign or none");
+                    return self
+                        .r
+                        .bad("type mismatch: packed fields are read with a sign or none");
                 }
                 let e = self.pop(null(t))?;
                 let s = self.reg(&e);
@@ -2191,7 +2215,9 @@ impl<'a, 'b> Compiler<'a, 'b> {
                 let (t, f) = self.array_index()?;
                 let ty = f.ty.unpacked();
                 if op == 7 && !ty.has_default() {
-                    return self.r.bad("type mismatch: the elements have no default value");
+                    return self
+                        .r
+                        .bad("type mismatch: the elements have no default value");
                 }
                 let want = if op == 6 {
                     vec![ty, Ty::I32]
@@ -2229,7 +2255,9 @@ impl<'a, 'b> Compiler<'a, 'b> {
             11..=13 => {
                 let (t, f) = self.array_index()?;
                 if f.ty.packed() != (op != 11) {
-                    return self.r.bad("type mismatch: packed elements are read with a sign or none");
+                    return self
+                        .r
+                        .bad("type mismatch: packed elements are read with a sign or none");
                 }
                 let i = self.pop(Ty::I32)?;
                 let e = self.pop(null(t))?;
@@ -2574,14 +2602,32 @@ impl<'a, 'b> Compiler<'a, 'b> {
                     let d = self.push(V128);
                     let more = Op::More { x: v, v: 0 };
                     let b = lane as S;
-                    self.made(d, Op::VLane { op: op as u8, d, a, b }, Some(more));
+                    self.made(
+                        d,
+                        Op::VLane {
+                            op: op as u8,
+                            d,
+                            a,
+                            b,
+                        },
+                        Some(more),
+                    );
                 } else {
                     let e = self.pop(V128)?;
                     let a = self.reg(&e);
                     let d = self.push(t);
                     let more = Op::More { x: 0, v: 0 };
                     let b = lane as S;
-                    self.made(d, Op::VLane { op: op as u8, d, a, b }, Some(more));
+                    self.made(
+                        d,
+                        Op::VLane {
+                            op: op as u8,
+                            d,
+                            a,
+                            b,
+                        },
+                        Some(more),
+                    );
                 }
             }
             // To a number: is any, are all, a bit of each.
@@ -2594,14 +2640,28 @@ impl<'a, 'b> Compiler<'a, 'b> {
             107..=109 | 139..=141 | 171..=173 | 203..=205 => {
                 let (n, e) = (self.pop(I32)?, self.pop(V128)?);
                 let (b, a) = (self.reg(&n), self.reg(&e));
-                self.make(V128, |d| Op::V2 { op: op as u8, d, a, b });
+                self.make(V128, |d| Op::V2 {
+                    op: op as u8,
+                    d,
+                    a,
+                    b,
+                });
             }
             82 => {
                 let (c, b, a) = (self.pop(V128)?, self.pop(V128)?, self.pop(V128)?);
                 let (a, b, c) = (self.reg(&a), self.reg(&b), self.reg(&c));
                 let d = self.push(V128);
                 let more = Op::More { x: c, v: 0 };
-                self.made(d, Op::V3 { op: op as u8, d, a, b }, Some(more));
+                self.made(
+                    d,
+                    Op::V3 {
+                        op: op as u8,
+                        d,
+                        a,
+                        b,
+                    },
+                    Some(more),
+                );
             }
             // On one vector.
             77
@@ -2659,7 +2719,12 @@ impl<'a, 'b> Compiler<'a, 'b> {
             | 240..=247 => {
                 let (b, a) = (self.pop(V128)?, self.pop(V128)?);
                 let (a, b) = (self.reg(&a), self.reg(&b));
-                self.make(V128, |d| Op::V2 { op: op as u8, d, a, b });
+                self.make(V128, |d| Op::V2 {
+                    op: op as u8,
+                    d,
+                    a,
+                    b,
+                });
             }
             // The relaxed ones.
             0x101..=0x104 => {

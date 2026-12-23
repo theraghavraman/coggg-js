@@ -125,12 +125,14 @@ fn listed(vm: &mut Vm, o: ObjId) {
         let slot = vm.heap.find(o, k).map(|f| f.0 as usize);
         let method = slot.is_some_and(|s| {
             let v = &vm.heap.obj(o).slots[s];
-            v.obj().is_some_and(|f| matches!(vm.heap.obj(f).kind, Kind::Native(_)))
+            v.obj()
+                .is_some_and(|f| matches!(vm.heap.obj(f).kind, Kind::Native(_)))
         });
         let own = matches!(k, Key::Str(k) if k == n::CONSTRUCTOR || k == n::PROTOTYPE);
         let class = slot.is_some_and(|s| {
             let v = &vm.heap.obj(o).slots[s];
-            v.obj().is_some_and(|f| vm.heap.has_flag(f, flag::CONSTRUCTOR))
+            v.obj()
+                .is_some_and(|f| vm.heap.has_flag(f, flag::CONSTRUCTOR))
         });
         if method && !own && !class && a & E == 0 {
             enumerable(vm, o, k);
@@ -289,9 +291,8 @@ impl Vm {
         }
     }
 
-    /// Find what a module imports in an object, and make an instance: that
-    /// and the object with its exports.
-    pub fn link_wasm(&mut self, m: &Rc<Module>, imports: &Value) -> Res<(ObjId, ObjId)> {
+    /// Find what a module imports in an object.
+    pub fn wasm_imports(&mut self, m: &Rc<Module>, imports: &Value) -> Res<Vec<Found>> {
         let mut found = Vec::with_capacity(m.imports.len());
         let mut funcs = 0;
         for (i, x) in m.imports.iter().enumerate() {
@@ -323,6 +324,11 @@ impl Vm {
             self.keep(&v);
             found.push(self.find_import(m, i, v)?);
         }
+        Ok(found)
+    }
+
+    /// Make an instance: that and the object with its exports.
+    pub fn link_wasm(&mut self, m: &Rc<Module>, found: Vec<Found>) -> Res<(ObjId, ObjId)> {
         let inst = self.instantiate(m, found)?;
         let e = self.exports_object(&inst)?;
         Ok((inst.me, e))
@@ -371,8 +377,8 @@ impl Vm {
 
     /// Run a program that is a WebAssembly module: an instance and its
     /// exports.
-    fn instance_object(&mut self, m: &Rc<Module>, imports: &Value) -> Res<ObjId> {
-        let (me, e) = self.link_wasm(m, imports)?;
+    fn instance_object(&mut self, m: &Rc<Module>, found: Vec<Found>) -> Res<ObjId> {
+        let (me, e) = self.link_wasm(m, found)?;
         let o = self.wasm_object(WasmObj::Shown(me, e));
         self.heap.obj_mut(o).flags &= !flag::FIXED;
         let p = self.heap.proto(P::WasmInstance);
@@ -453,21 +459,31 @@ fn instantiate(vm: &mut Vm, a: Args) -> Res<Value> {
             }
         };
         need_imports(vm, &m, &imports, "WebAssembly.instantiate()")?;
-        // The program sees the rest happen later.
-        let module = vm.module_object(m);
-        let data = vec![Value::Obj(module), imports, both.into()];
+        // The program sees the rest happen later; but for a module that is
+        // there already, only making the instance.
+        let data = if both {
+            let module = vm.module_object(m);
+            vec![Value::Obj(module), imports]
+        } else {
+            let found = vm.wasm_imports(&m, &imports)?;
+            let ready = vm.wasm_object(WasmObj::Ready(m, found));
+            vec![Value::Obj(ready)]
+        };
         let f = vm.native(n::EMPTY, 0, finish, data);
         let p = vm.settled(Value::Undefined);
         let next = vm.new_promise();
-        vm.on_settled(p, Reaction::Then {
-            ok: Value::Obj(f),
-            err: Value::Undefined,
-            next: Some(Capability {
-                promise: Value::Obj(next),
-                resolve: Value::Undefined,
-                reject: Value::Undefined,
-            }),
-        });
+        vm.on_settled(
+            p,
+            Reaction::Then {
+                ok: Value::Obj(f),
+                err: Value::Undefined,
+                next: Some(Capability {
+                    promise: Value::Obj(next),
+                    resolve: Value::Undefined,
+                    reject: Value::Undefined,
+                }),
+            },
+        );
         Ok(Value::Obj(next))
     })
 }
@@ -476,12 +492,14 @@ fn finish(vm: &mut Vm, a: Args) -> Res<Value> {
     let (module, imports) = (vm.data(a, 0), vm.data(a, 1));
     let m = match module.obj().and_then(|o| vm.wasm(o)) {
         Some(WasmObj::Module(m)) => m.clone(),
+        Some(WasmObj::Ready(m, found)) => {
+            let (m, found) = (m.clone(), found.clone());
+            return Ok(Value::Obj(vm.instance_object(&m, found)?));
+        }
         _ => return Ok(Value::Undefined),
     };
-    let o = vm.instance_object(&m, &imports)?;
-    if !vm.data(a, 2).truthy() {
-        return Ok(Value::Obj(o));
-    }
+    let found = vm.wasm_imports(&m, &imports)?;
+    let o = vm.instance_object(&m, found)?;
     let both = vm.new_object();
     let k = vm.atom("module");
     vm.def(both, k, module, WEC);
@@ -497,7 +515,9 @@ fn need_imports(vm: &mut Vm, m: &Module, imports: &Value, who: &str) -> Res<()> 
         _ => m.texts.as_ref() != Some(&x.module),
     });
     if needed && imports.is_undefined() {
-        return vm.type_error(&format!("{who}: Imports argument must be present and must be an object"));
+        return vm.type_error(&format!(
+            "{who}: Imports argument must be present and must be an object"
+        ));
     }
     Ok(())
 }
@@ -512,7 +532,8 @@ fn new_instance(vm: &mut Vm, a: Args) -> Res<Value> {
         return vm.type_error("WebAssembly.Instance(): Argument 1 must be an object");
     }
     need_imports(vm, &m, &imports, "WebAssembly.Instance()")?;
-    let o = vm.instance_object(&m, &imports)?;
+    let found = vm.wasm_imports(&m, &imports)?;
+    let o = vm.instance_object(&m, found)?;
     as_class(vm, a, o, P::WasmInstance)
 }
 
@@ -579,10 +600,10 @@ fn custom_sections(vm: &mut Vm, a: Args) -> Res<Value> {
     if name.is_undefined() {
         return vm.type_error("WebAssembly.Module.customSections(): Argument 1 is required");
     }
-    let name = vm.to_str(&name)?.to_rust();
+    let name = vm.to_str(&name)?;
     let mut all = Vec::new();
     for (k, from, to) in &m.customs {
-        if *k == name {
+        if name == k.as_str().into() {
             let b = vm.new_buffer(m.bytes[*from..*to].to_vec());
             all.push(Value::Obj(b));
         }
@@ -616,7 +637,12 @@ fn limits(vm: &mut Vm, o: ObjId, who: &str) -> Res<Limits> {
     let max = if v.is_undefined() {
         None
     } else {
-        Some(to_address(vm, &v, wide, &format!("{who}: Property 'maximum'"))?)
+        Some(to_address(
+            vm,
+            &v,
+            wide,
+            &format!("{who}: Property 'maximum'"),
+        )?)
     };
     if max.is_some_and(|m| m < min) {
         return vm.range_error(&format!(
@@ -642,7 +668,9 @@ fn new_memory(vm: &mut Vm, a: Args) -> Res<Value> {
     let k = vm.atom("shared");
     l.shared = vm.get(o, k)?.truthy();
     if l.shared && l.max.is_none() {
-        return vm.type_error("WebAssembly.Memory(): If shared is true, maximum property must be specified.");
+        return vm.type_error(
+            "WebAssembly.Memory(): If shared is true, maximum property must be specified.",
+        );
     }
     let most = if l.wide { 1 << 48 } else { MOST_PAGES };
     if l.min > most || l.max.is_some_and(|m| m > most) {
@@ -735,12 +763,26 @@ fn type_named(vm: &mut Vm, v: &Value, table: bool) -> Res<Ty> {
 }
 
 /// What a variable of a type is if nothing is given.
-fn default_ref(vm: &mut Vm, ty: Ref) -> u64 {
+fn default_ref(vm: &mut Vm, ty: Ref) -> Res<u64> {
     if ty.heap == HeapType::Extern {
-        vm.js_to_ref(&Value::Undefined)
+        Ok(vm.js_to_ref(&Value::Undefined))
+    } else if ty.null {
+        Ok(refs::NULL)
     } else {
-        refs::NULL
+        vm.type_error("WebAssembly: a value is needed: this type has no null")
     }
+}
+
+/// A reference in an argument, which may be missing.
+fn ref_arg(vm: &mut Vm, a: Args, i: usize, ty: Ref) -> Res<u64> {
+    let v = vm.arg(a, i);
+    let r = if v.is_undefined() {
+        default_ref(vm, ty)?
+    } else {
+        vm.js_to_wasm(&v, Ty::Ref(ty))?
+    };
+    vm.keep_ref(r);
+    Ok(r)
 }
 
 fn new_table(vm: &mut Vm, a: Args) -> Res<Value> {
@@ -760,19 +802,11 @@ fn new_table(vm: &mut Vm, a: Args) -> Res<Value> {
     };
     let limits = limits(vm, o, "WebAssembly.Table()")?;
     if limits.min > MOST_ELEMENTS {
-        return vm.range_error("WebAssembly.Table(): Property 'initial': value is above the upper bound");
+        return vm.range_error(
+            "WebAssembly.Table(): Property 'initial': value is above the upper bound",
+        );
     }
-    let with = if a.n > 1 {
-        let v = vm.arg(a, 1);
-        if v.is_undefined() && ty.heap != HeapType::Extern {
-            refs::NULL
-        } else {
-            vm.js_to_wasm(&v, Ty::Ref(ty))?
-        }
-    } else {
-        default_ref(vm, ty)
-    };
-    vm.keep_ref(with);
+    let with = ref_arg(vm, a, 1, ty)?;
     let t = vm.new_table(&TableType { ty, limits }, with)?;
     as_class(vm, a, t, P::WasmTable)
 }
@@ -781,7 +815,12 @@ fn table_place(vm: &mut Vm, a: Args, method: &str) -> Res<(ObjId, usize)> {
     let t = this_table(vm, a, method)?;
     let wide = vm.wasm_table(t).wide;
     let v = vm.arg(a, 0);
-    let i = to_address(vm, &v, wide, &format!("WebAssembly.Table.{method}(): Argument 0"))?;
+    let i = to_address(
+        vm,
+        &v,
+        wide,
+        &format!("WebAssembly.Table.{method}(): Argument 0"),
+    )?;
     if vm.wasm_table(t).ty.heap == HeapType::Exn {
         return vm.type_error("WebAssembly.Table: exnref can't be seen by JavaScript");
     }
@@ -803,12 +842,7 @@ fn table_get(vm: &mut Vm, a: Args) -> Res<Value> {
 fn table_set(vm: &mut Vm, a: Args) -> Res<Value> {
     let (t, i) = table_place(vm, a, "set")?;
     let ty = vm.wasm_table(t).ty;
-    let r = if a.n > 1 {
-        let v = vm.arg(a, 1);
-        vm.js_to_wasm(&v, Ty::Ref(ty))?
-    } else {
-        default_ref(vm, ty)
-    };
+    let r = ref_arg(vm, a, 1, ty)?;
     let e = vm.element(r);
     vm.wasm_table_mut(t).elems[i] = e;
     Ok(Value::Undefined)
@@ -819,12 +853,7 @@ fn table_grow(vm: &mut Vm, a: Args) -> Res<Value> {
     let (ty, wide) = (vm.wasm_table(t).ty, vm.wasm_table(t).wide);
     let v = vm.arg(a, 0);
     let by = to_address(vm, &v, wide, "WebAssembly.Table.grow(): Argument 0")?;
-    let r = if a.n > 1 {
-        let v = vm.arg(a, 1);
-        vm.js_to_wasm(&v, Ty::Ref(ty))?
-    } else {
-        default_ref(vm, ty)
-    };
+    let r = ref_arg(vm, a, 1, ty)?;
     match vm.grow_table(t, by, r) {
         Some(old) => Ok(address(old, wide)),
         None => vm.range_error("WebAssembly.Table.grow(): failed to grow table"),
@@ -847,9 +876,8 @@ fn new_global(vm: &mut Vm, a: Args) -> Res<Value> {
     let ty = type_named(vm, &v, false)?;
     let v = vm.arg(a, 1);
     let bits = match ty {
-        Ty::Ref(r) if a.n < 2 => default_ref(vm, r),
         Ty::V128 => return vm.type_error("WebAssembly.Global(): v128 can't come from JavaScript"),
-        Ty::Ref(_) => vm.js_to_wasm(&v, ty)?,
+        Ty::Ref(r) => ref_arg(vm, a, 1, r)?,
         _ if v.is_undefined() => 0,
         _ => vm.js_to_wasm(&v, ty)?,
     };
@@ -865,7 +893,8 @@ fn global_get(vm: &mut Vm, a: Args) -> Res<Value> {
         _ => return Ok(Value::Undefined),
     };
     if ty == Ty::V128 || ty == Ty::EXN {
-        return vm.type_error("get WebAssembly.Global.value: this type can't be seen by JavaScript");
+        return vm
+            .type_error("get WebAssembly.Global.value: this type can't be seen by JavaScript");
     }
     Ok(vm.wasm_to_js(ty, bits[0]))
 }
@@ -876,14 +905,13 @@ fn global_set(vm: &mut Vm, a: Args) -> Res<Value> {
         Some(WasmObj::Global(g)) => (g.ty, g.mutable),
         _ => return Ok(Value::Undefined),
     };
-    if a.n == 0 {
-        return vm.type_error("set WebAssembly.Global.value: Argument 0 is required");
-    }
     if ty == Ty::V128 || ty == Ty::EXN {
         return vm.type_error("set WebAssembly.Global.value: this type can't come from JavaScript");
     }
     if !mutable {
-        return vm.type_error("set WebAssembly.Global.value: Can't set the value of an immutable global.");
+        return vm.type_error(
+            "set WebAssembly.Global.value: Can't set the value of an immutable global.",
+        );
     }
     let v = vm.arg(a, 0);
     let bits = vm.js_to_wasm(&v, ty)?;
@@ -950,7 +978,9 @@ fn new_exception(vm: &mut Vm, a: Args) -> Res<Value> {
         Ok(())
     })?;
     if all.len() != types.len() {
-        return vm.type_error("WebAssembly.Exception(): Number of exception values does not match signature length");
+        return vm.type_error(
+            "WebAssembly.Exception(): Number of exception values does not match signature length",
+        );
     }
     let mut values = Vec::new();
     for (v, t) in all.iter().zip(types.iter()) {
@@ -985,17 +1015,21 @@ fn get_arg(vm: &mut Vm, a: Args) -> Res<Value> {
     let (tag, types) = tag_arg(vm, a, 0)?;
     let v = vm.arg(a, 1);
     let i = to_address(vm, &v, false, "WebAssembly.Exception.getArg(): Index")? as usize;
-    let values = match vm.wasm(e) {
-        Some(WasmObj::Exn(x)) if x.tag == tag => x.values.clone(),
-        _ => {
-            return vm.type_error("WebAssembly.Exception.getArg(): First argument does not match the exception tag")
-        }
-    };
+    let values =
+        match vm.wasm(e) {
+            Some(WasmObj::Exn(x)) if x.tag == tag => x.values.clone(),
+            _ => return vm.type_error(
+                "WebAssembly.Exception.getArg(): First argument does not match the exception tag",
+            ),
+        };
     let Some(ty) = types.get(i) else {
-        return vm.range_error("WebAssembly.Exception.getArg(): Index must be convertible to a valid number");
+        return vm.range_error(
+            "WebAssembly.Exception.getArg(): Index must be convertible to a valid number",
+        );
     };
     if matches!(ty, Ty::V128) || *ty == Ty::EXN {
-        return vm.type_error("WebAssembly.Exception.getArg(): this type can't be seen by JavaScript");
+        return vm
+            .type_error("WebAssembly.Exception.getArg(): this type can't be seen by JavaScript");
     }
     let at = types::slots(&types[..i]) as usize;
     Ok(vm.wasm_to_js(*ty, values[at]))

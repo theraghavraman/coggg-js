@@ -309,7 +309,14 @@ impl Vm {
                     }
                     Op::SelectV { d, a, b } => {
                         let (c, _) = more!();
-                        put_wide!(d, if r!(c) as u32 != 0 { wide!(a) } else { wide!(b) })
+                        put_wide!(
+                            d,
+                            if r!(c) as u32 != 0 {
+                                wide!(a)
+                            } else {
+                                wide!(b)
+                            }
+                        )
                     }
 
                     Op::Jump { t } => go!(t),
@@ -387,23 +394,74 @@ impl Vm {
                     Op::Throw { base: b, tag } => break Why::Throw(tag, b),
                     Op::ThrowRef { s } => break Why::ThrowRef(r!(s)),
 
-                    Op::And { d, a, b } => put!(d, { let (x, y) = (r!(a), r!(b)); x & y }),
-                    Op::Or { d, a, b } => put!(d, { let (x, y) = (r!(a), r!(b)); x | y }),
-                    Op::Xor { d, a, b } => put!(d, { let (x, y) = (r!(a), r!(b)); x ^ y }),
-                    Op::Eq { d, a, b } => put!(d, { let (x, y) = (r!(a), r!(b)); (x == y) as u64 }),
-                    Op::Ne { d, a, b } => put!(d, { let (x, y) = (r!(a), r!(b)); (x != y) as u64 }),
-                    Op::LtU { d, a, b } => put!(d, { let (x, y) = (r!(a), r!(b)); (x < y) as u64 }),
-                    Op::LeU { d, a, b } => put!(d, { let (x, y) = (r!(a), r!(b)); (x <= y) as u64 }),
-                    Op::Add32 { d, a, b } => put32!(d, { let (x, y) = (r!(a) as u32, r!(b) as u32); x.wrapping_add(y) }),
-                    Op::Sub32 { d, a, b } => put32!(d, { let (x, y) = (r!(a) as u32, r!(b) as u32); x.wrapping_sub(y) }),
-                    Op::Mul32 { d, a, b } => put32!(d, { let (x, y) = (r!(a) as u32, r!(b) as u32); x.wrapping_mul(y) }),
-                    Op::Shl32 { d, a, b } => put32!(d, { let (x, y) = (r!(a) as u32, r!(b) as u32); x.wrapping_shl(y as u32) }),
-                    Op::ShrS32 { d, a, b } => put32!(d, { let (x, y) = (r!(a) as u32, r!(b) as u32); (x as i32).wrapping_shr(y as u32) as u32 }),
-                    Op::ShrU32 { d, a, b } => put32!(d, { let (x, y) = (r!(a) as u32, r!(b) as u32); x.wrapping_shr(y as u32) }),
-                    Op::Rotl32 { d, a, b } => put32!(d, { let (x, y) = (r!(a) as u32, r!(b) as u32); x.rotate_left(y as u32 & 31) }),
-                    Op::Rotr32 { d, a, b } => put32!(d, { let (x, y) = (r!(a) as u32, r!(b) as u32); x.rotate_right(y as u32 & 31) }),
-                    Op::LtS32 { d, a, b } => put32!(d, { let (x, y) = (r!(a) as u32, r!(b) as u32); ((x as i32) < (y as i32)) as u32 }),
-                    Op::LeS32 { d, a, b } => put32!(d, { let (x, y) = (r!(a) as u32, r!(b) as u32); ((x as i32) <= (y as i32)) as u32 }),
+                    Op::And { d, a, b } => put!(d, {
+                        let (x, y) = (r!(a), r!(b));
+                        x & y
+                    }),
+                    Op::Or { d, a, b } => put!(d, {
+                        let (x, y) = (r!(a), r!(b));
+                        x | y
+                    }),
+                    Op::Xor { d, a, b } => put!(d, {
+                        let (x, y) = (r!(a), r!(b));
+                        x ^ y
+                    }),
+                    Op::Eq { d, a, b } => put!(d, {
+                        let (x, y) = (r!(a), r!(b));
+                        (x == y) as u64
+                    }),
+                    Op::Ne { d, a, b } => put!(d, {
+                        let (x, y) = (r!(a), r!(b));
+                        (x != y) as u64
+                    }),
+                    Op::LtU { d, a, b } => put!(d, {
+                        let (x, y) = (r!(a), r!(b));
+                        (x < y) as u64
+                    }),
+                    Op::LeU { d, a, b } => put!(d, {
+                        let (x, y) = (r!(a), r!(b));
+                        (x <= y) as u64
+                    }),
+                    Op::Add32 { d, a, b } => put32!(d, {
+                        let (x, y) = (r!(a) as u32, r!(b) as u32);
+                        x.wrapping_add(y)
+                    }),
+                    Op::Sub32 { d, a, b } => put32!(d, {
+                        let (x, y) = (r!(a) as u32, r!(b) as u32);
+                        x.wrapping_sub(y)
+                    }),
+                    Op::Mul32 { d, a, b } => put32!(d, {
+                        let (x, y) = (r!(a) as u32, r!(b) as u32);
+                        x.wrapping_mul(y)
+                    }),
+                    Op::Shl32 { d, a, b } => put32!(d, {
+                        let (x, y) = (r!(a) as u32, r!(b) as u32);
+                        x.wrapping_shl(y as u32)
+                    }),
+                    Op::ShrS32 { d, a, b } => put32!(d, {
+                        let (x, y) = (r!(a) as u32, r!(b) as u32);
+                        (x as i32).wrapping_shr(y as u32) as u32
+                    }),
+                    Op::ShrU32 { d, a, b } => put32!(d, {
+                        let (x, y) = (r!(a) as u32, r!(b) as u32);
+                        x.wrapping_shr(y as u32)
+                    }),
+                    Op::Rotl32 { d, a, b } => put32!(d, {
+                        let (x, y) = (r!(a) as u32, r!(b) as u32);
+                        x.rotate_left(y as u32 & 31)
+                    }),
+                    Op::Rotr32 { d, a, b } => put32!(d, {
+                        let (x, y) = (r!(a) as u32, r!(b) as u32);
+                        x.rotate_right(y as u32 & 31)
+                    }),
+                    Op::LtS32 { d, a, b } => put32!(d, {
+                        let (x, y) = (r!(a) as u32, r!(b) as u32);
+                        ((x as i32) < (y as i32)) as u32
+                    }),
+                    Op::LeS32 { d, a, b } => put32!(d, {
+                        let (x, y) = (r!(a) as u32, r!(b) as u32);
+                        ((x as i32) <= (y as i32)) as u32
+                    }),
                     Op::DivS32 { d, a, b } => {
                         let (x, y) = (r!(a) as i32, r!(b) as i32);
                         if y == 0 {
@@ -429,39 +487,132 @@ impl Vm {
                         Some(v) => put32!(d, v),
                         None => break Why::Trap(Trap::Divide),
                     },
-                    Op::AddI32 { d, a, v } => put32!(d, { let (x, v) = (r!(a) as u32, v as i32 as u32); x.wrapping_add(v) }),
-                    Op::MulI32 { d, a, v } => put32!(d, { let (x, v) = (r!(a) as u32, v as i32 as u32); x.wrapping_mul(v) }),
-                    Op::AndI32 { d, a, v } => put32!(d, { let (x, v) = (r!(a) as u32, v as i32 as u32); x & v }),
-                    Op::OrI32 { d, a, v } => put32!(d, { let (x, v) = (r!(a) as u32, v as i32 as u32); x | v }),
-                    Op::XorI32 { d, a, v } => put32!(d, { let (x, v) = (r!(a) as u32, v as i32 as u32); x ^ v }),
-                    Op::ShlI32 { d, a, v } => put32!(d, { let (x, v) = (r!(a) as u32, v as i32 as u32); x.wrapping_shl(v as u32) }),
-                    Op::ShrSI32 { d, a, v } => put32!(d, { let (x, v) = (r!(a) as u32, v as i32 as u32); (x as i32).wrapping_shr(v as u32) as u32 }),
-                    Op::ShrUI32 { d, a, v } => put32!(d, { let (x, v) = (r!(a) as u32, v as i32 as u32); x.wrapping_shr(v as u32) }),
-                    Op::RotlI32 { d, a, v } => put32!(d, { let (x, v) = (r!(a) as u32, v as i32 as u32); x.rotate_left(v as u32) }),
-                    Op::EqI32 { d, a, v } => put32!(d, { let (x, v) = (r!(a) as u32, v as i32 as u32); (x == v) as u32 }),
-                    Op::NeI32 { d, a, v } => put32!(d, { let (x, v) = (r!(a) as u32, v as i32 as u32); (x != v) as u32 }),
-                    Op::LtSI32 { d, a, v } => put32!(d, { let (x, v) = (r!(a) as u32, v as i32 as u32); ((x as i32) < v as i32) as u32 }),
-                    Op::GtSI32 { d, a, v } => put32!(d, { let (x, v) = (r!(a) as u32, v as i32 as u32); (x as i32 > v as i32) as u32 }),
-                    Op::LtUI32 { d, a, v } => put32!(d, { let (x, v) = (r!(a) as u32, v as i32 as u32); (x < v) as u32 }),
-                    Op::GtUI32 { d, a, v } => put32!(d, { let (x, v) = (r!(a) as u32, v as i32 as u32); (x > v) as u32 }),
-                    Op::BrEqI32 { a, v, t } => { let (x, v) = (r!(a) as u32, v as i32 as u32); go_if!(x == v, t) }
-                    Op::BrNeI32 { a, v, t } => { let (x, v) = (r!(a) as u32, v as i32 as u32); go_if!(x != v, t) }
-                    Op::BrLtSI32 { a, v, t } => { let (x, v) = (r!(a) as u32, v as i32 as u32); go_if!((x as i32) < v as i32, t) }
-                    Op::BrGtSI32 { a, v, t } => { let (x, v) = (r!(a) as u32, v as i32 as u32); go_if!(x as i32 > v as i32, t) }
-                    Op::BrLtUI32 { a, v, t } => { let (x, v) = (r!(a) as u32, v as i32 as u32); go_if!(x < v, t) }
-                    Op::BrGtUI32 { a, v, t } => { let (x, v) = (r!(a) as u32, v as i32 as u32); go_if!(x > v, t) }
+                    Op::AddI32 { d, a, v } => put32!(d, {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        x.wrapping_add(v)
+                    }),
+                    Op::MulI32 { d, a, v } => put32!(d, {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        x.wrapping_mul(v)
+                    }),
+                    Op::AndI32 { d, a, v } => put32!(d, {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        x & v
+                    }),
+                    Op::OrI32 { d, a, v } => put32!(d, {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        x | v
+                    }),
+                    Op::XorI32 { d, a, v } => put32!(d, {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        x ^ v
+                    }),
+                    Op::ShlI32 { d, a, v } => put32!(d, {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        x.wrapping_shl(v as u32)
+                    }),
+                    Op::ShrSI32 { d, a, v } => put32!(d, {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        (x as i32).wrapping_shr(v as u32) as u32
+                    }),
+                    Op::ShrUI32 { d, a, v } => put32!(d, {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        x.wrapping_shr(v as u32)
+                    }),
+                    Op::RotlI32 { d, a, v } => put32!(d, {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        x.rotate_left(v as u32)
+                    }),
+                    Op::EqI32 { d, a, v } => put32!(d, {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        (x == v) as u32
+                    }),
+                    Op::NeI32 { d, a, v } => put32!(d, {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        (x != v) as u32
+                    }),
+                    Op::LtSI32 { d, a, v } => put32!(d, {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        ((x as i32) < v as i32) as u32
+                    }),
+                    Op::GtSI32 { d, a, v } => put32!(d, {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        (x as i32 > v as i32) as u32
+                    }),
+                    Op::LtUI32 { d, a, v } => put32!(d, {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        (x < v) as u32
+                    }),
+                    Op::GtUI32 { d, a, v } => put32!(d, {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        (x > v) as u32
+                    }),
+                    Op::BrEqI32 { a, v, t } => {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        go_if!(x == v, t)
+                    }
+                    Op::BrNeI32 { a, v, t } => {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        go_if!(x != v, t)
+                    }
+                    Op::BrLtSI32 { a, v, t } => {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        go_if!((x as i32) < v as i32, t)
+                    }
+                    Op::BrGtSI32 { a, v, t } => {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        go_if!(x as i32 > v as i32, t)
+                    }
+                    Op::BrLtUI32 { a, v, t } => {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        go_if!(x < v, t)
+                    }
+                    Op::BrGtUI32 { a, v, t } => {
+                        let (x, v) = (r!(a) as u32, v as i32 as u32);
+                        go_if!(x > v, t)
+                    }
                     Op::BrLtS32 { a, b, t } => go_if!((r!(a) as i32) < r!(b) as i32, t),
                     Op::BrLeS32 { a, b, t } => go_if!((r!(a) as i32) <= r!(b) as i32, t),
-                    Op::Add64 { d, a, b } => put!(d, { let (x, y) = (r!(a), r!(b)); x.wrapping_add(y) }),
-                    Op::Sub64 { d, a, b } => put!(d, { let (x, y) = (r!(a), r!(b)); x.wrapping_sub(y) }),
-                    Op::Mul64 { d, a, b } => put!(d, { let (x, y) = (r!(a), r!(b)); x.wrapping_mul(y) }),
-                    Op::Shl64 { d, a, b } => put!(d, { let (x, y) = (r!(a), r!(b)); x.wrapping_shl(y as u32) }),
-                    Op::ShrS64 { d, a, b } => put!(d, { let (x, y) = (r!(a), r!(b)); (x as i64).wrapping_shr(y as u32) as u64 }),
-                    Op::ShrU64 { d, a, b } => put!(d, { let (x, y) = (r!(a), r!(b)); x.wrapping_shr(y as u32) }),
-                    Op::Rotl64 { d, a, b } => put!(d, { let (x, y) = (r!(a), r!(b)); x.rotate_left(y as u32 & 63) }),
-                    Op::Rotr64 { d, a, b } => put!(d, { let (x, y) = (r!(a), r!(b)); x.rotate_right(y as u32 & 63) }),
-                    Op::LtS64 { d, a, b } => put!(d, { let (x, y) = (r!(a), r!(b)); ((x as i64) < (y as i64)) as u64 }),
-                    Op::LeS64 { d, a, b } => put!(d, { let (x, y) = (r!(a), r!(b)); ((x as i64) <= (y as i64)) as u64 }),
+                    Op::Add64 { d, a, b } => put!(d, {
+                        let (x, y) = (r!(a), r!(b));
+                        x.wrapping_add(y)
+                    }),
+                    Op::Sub64 { d, a, b } => put!(d, {
+                        let (x, y) = (r!(a), r!(b));
+                        x.wrapping_sub(y)
+                    }),
+                    Op::Mul64 { d, a, b } => put!(d, {
+                        let (x, y) = (r!(a), r!(b));
+                        x.wrapping_mul(y)
+                    }),
+                    Op::Shl64 { d, a, b } => put!(d, {
+                        let (x, y) = (r!(a), r!(b));
+                        x.wrapping_shl(y as u32)
+                    }),
+                    Op::ShrS64 { d, a, b } => put!(d, {
+                        let (x, y) = (r!(a), r!(b));
+                        (x as i64).wrapping_shr(y as u32) as u64
+                    }),
+                    Op::ShrU64 { d, a, b } => put!(d, {
+                        let (x, y) = (r!(a), r!(b));
+                        x.wrapping_shr(y as u32)
+                    }),
+                    Op::Rotl64 { d, a, b } => put!(d, {
+                        let (x, y) = (r!(a), r!(b));
+                        x.rotate_left(y as u32 & 63)
+                    }),
+                    Op::Rotr64 { d, a, b } => put!(d, {
+                        let (x, y) = (r!(a), r!(b));
+                        x.rotate_right(y as u32 & 63)
+                    }),
+                    Op::LtS64 { d, a, b } => put!(d, {
+                        let (x, y) = (r!(a), r!(b));
+                        ((x as i64) < (y as i64)) as u64
+                    }),
+                    Op::LeS64 { d, a, b } => put!(d, {
+                        let (x, y) = (r!(a), r!(b));
+                        ((x as i64) <= (y as i64)) as u64
+                    }),
                     Op::DivS64 { d, a, b } => {
                         let (x, y) = (r!(a) as i64, r!(b) as i64);
                         if y == 0 {
@@ -487,40 +638,124 @@ impl Vm {
                         Some(v) => put!(d, v),
                         None => break Why::Trap(Trap::Divide),
                     },
-                    Op::AddI64 { d, a, v } => put!(d, { let (x, v) = (r!(a) as u64, v as i64 as u64); x.wrapping_add(v) }),
-                    Op::MulI64 { d, a, v } => put!(d, { let (x, v) = (r!(a) as u64, v as i64 as u64); x.wrapping_mul(v) }),
-                    Op::AndI64 { d, a, v } => put!(d, { let (x, v) = (r!(a) as u64, v as i64 as u64); x & v }),
-                    Op::OrI64 { d, a, v } => put!(d, { let (x, v) = (r!(a) as u64, v as i64 as u64); x | v }),
-                    Op::XorI64 { d, a, v } => put!(d, { let (x, v) = (r!(a) as u64, v as i64 as u64); x ^ v }),
-                    Op::ShlI64 { d, a, v } => put!(d, { let (x, v) = (r!(a) as u64, v as i64 as u64); x.wrapping_shl(v as u32) }),
-                    Op::ShrSI64 { d, a, v } => put!(d, { let (x, v) = (r!(a) as u64, v as i64 as u64); (x as i64).wrapping_shr(v as u32) as u64 }),
-                    Op::ShrUI64 { d, a, v } => put!(d, { let (x, v) = (r!(a) as u64, v as i64 as u64); x.wrapping_shr(v as u32) }),
-                    Op::RotlI64 { d, a, v } => put!(d, { let (x, v) = (r!(a) as u64, v as i64 as u64); x.rotate_left(v as u32) }),
-                    Op::EqI64 { d, a, v } => put!(d, { let (x, v) = (r!(a) as u64, v as i64 as u64); (x == v) as u64 }),
-                    Op::NeI64 { d, a, v } => put!(d, { let (x, v) = (r!(a) as u64, v as i64 as u64); (x != v) as u64 }),
-                    Op::LtSI64 { d, a, v } => put!(d, { let (x, v) = (r!(a) as u64, v as i64 as u64); ((x as i64) < v as i64) as u64 }),
-                    Op::GtSI64 { d, a, v } => put!(d, { let (x, v) = (r!(a) as u64, v as i64 as u64); (x as i64 > v as i64) as u64 }),
-                    Op::LtUI64 { d, a, v } => put!(d, { let (x, v) = (r!(a) as u64, v as i64 as u64); (x < v) as u64 }),
-                    Op::GtUI64 { d, a, v } => put!(d, { let (x, v) = (r!(a) as u64, v as i64 as u64); (x > v) as u64 }),
-                    Op::BrEqI64 { a, v, t } => { let (x, v) = (r!(a) as u64, v as i64 as u64); go_if!(x == v, t) }
-                    Op::BrNeI64 { a, v, t } => { let (x, v) = (r!(a) as u64, v as i64 as u64); go_if!(x != v, t) }
-                    Op::BrLtSI64 { a, v, t } => { let (x, v) = (r!(a) as u64, v as i64 as u64); go_if!((x as i64) < v as i64, t) }
-                    Op::BrGtSI64 { a, v, t } => { let (x, v) = (r!(a) as u64, v as i64 as u64); go_if!(x as i64 > v as i64, t) }
-                    Op::BrLtUI64 { a, v, t } => { let (x, v) = (r!(a) as u64, v as i64 as u64); go_if!(x < v, t) }
-                    Op::BrGtUI64 { a, v, t } => { let (x, v) = (r!(a) as u64, v as i64 as u64); go_if!(x > v, t) }
+                    Op::AddI64 { d, a, v } => put!(d, {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        x.wrapping_add(v)
+                    }),
+                    Op::MulI64 { d, a, v } => put!(d, {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        x.wrapping_mul(v)
+                    }),
+                    Op::AndI64 { d, a, v } => put!(d, {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        x & v
+                    }),
+                    Op::OrI64 { d, a, v } => put!(d, {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        x | v
+                    }),
+                    Op::XorI64 { d, a, v } => put!(d, {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        x ^ v
+                    }),
+                    Op::ShlI64 { d, a, v } => put!(d, {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        x.wrapping_shl(v as u32)
+                    }),
+                    Op::ShrSI64 { d, a, v } => put!(d, {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        (x as i64).wrapping_shr(v as u32) as u64
+                    }),
+                    Op::ShrUI64 { d, a, v } => put!(d, {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        x.wrapping_shr(v as u32)
+                    }),
+                    Op::RotlI64 { d, a, v } => put!(d, {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        x.rotate_left(v as u32)
+                    }),
+                    Op::EqI64 { d, a, v } => put!(d, {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        (x == v) as u64
+                    }),
+                    Op::NeI64 { d, a, v } => put!(d, {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        (x != v) as u64
+                    }),
+                    Op::LtSI64 { d, a, v } => put!(d, {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        ((x as i64) < v as i64) as u64
+                    }),
+                    Op::GtSI64 { d, a, v } => put!(d, {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        (x as i64 > v as i64) as u64
+                    }),
+                    Op::LtUI64 { d, a, v } => put!(d, {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        (x < v) as u64
+                    }),
+                    Op::GtUI64 { d, a, v } => put!(d, {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        (x > v) as u64
+                    }),
+                    Op::BrEqI64 { a, v, t } => {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        go_if!(x == v, t)
+                    }
+                    Op::BrNeI64 { a, v, t } => {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        go_if!(x != v, t)
+                    }
+                    Op::BrLtSI64 { a, v, t } => {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        go_if!((x as i64) < v as i64, t)
+                    }
+                    Op::BrGtSI64 { a, v, t } => {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        go_if!(x as i64 > v as i64, t)
+                    }
+                    Op::BrLtUI64 { a, v, t } => {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        go_if!(x < v, t)
+                    }
+                    Op::BrGtUI64 { a, v, t } => {
+                        let (x, v) = (r!(a) as u64, v as i64 as u64);
+                        go_if!(x > v, t)
+                    }
                     Op::BrLtS64 { a, b, t } => go_if!((r!(a) as i64) < r!(b) as i64, t),
                     Op::BrLeS64 { a, b, t } => go_if!((r!(a) as i64) <= r!(b) as i64, t),
                     Op::BrEq { a, b, t } => go_if!(r!(a) == r!(b), t),
                     Op::BrNe { a, b, t } => go_if!(r!(a) != r!(b), t),
                     Op::BrLtU { a, b, t } => go_if!(r!(a) < r!(b), t),
                     Op::BrLeU { a, b, t } => go_if!(r!(a) <= r!(b), t),
-                    Op::AddF32 { d, a, b } => put_f32!(d, { let (x, y) = (f32!(a), f32!(b)); x + y }),
-                    Op::SubF32 { d, a, b } => put_f32!(d, { let (x, y) = (f32!(a), f32!(b)); x - y }),
-                    Op::MulF32 { d, a, b } => put_f32!(d, { let (x, y) = (f32!(a), f32!(b)); x * y }),
-                    Op::DivF32 { d, a, b } => put_f32!(d, { let (x, y) = (f32!(a), f32!(b)); x / y }),
-                    Op::MinF32 { d, a, b } => put_f32!(d, { let (x, y) = (f32!(a), f32!(b)); min32(x, y) }),
-                    Op::MaxF32 { d, a, b } => put_f32!(d, { let (x, y) = (f32!(a), f32!(b)); max32(x, y) }),
-                    Op::CopysignF32 { d, a, b } => put_f32!(d, { let (x, y) = (f32!(a), f32!(b)); x.copysign(y) }),
+                    Op::AddF32 { d, a, b } => put_f32!(d, {
+                        let (x, y) = (f32!(a), f32!(b));
+                        x + y
+                    }),
+                    Op::SubF32 { d, a, b } => put_f32!(d, {
+                        let (x, y) = (f32!(a), f32!(b));
+                        x - y
+                    }),
+                    Op::MulF32 { d, a, b } => put_f32!(d, {
+                        let (x, y) = (f32!(a), f32!(b));
+                        x * y
+                    }),
+                    Op::DivF32 { d, a, b } => put_f32!(d, {
+                        let (x, y) = (f32!(a), f32!(b));
+                        x / y
+                    }),
+                    Op::MinF32 { d, a, b } => put_f32!(d, {
+                        let (x, y) = (f32!(a), f32!(b));
+                        min32(x, y)
+                    }),
+                    Op::MaxF32 { d, a, b } => put_f32!(d, {
+                        let (x, y) = (f32!(a), f32!(b));
+                        max32(x, y)
+                    }),
+                    Op::CopysignF32 { d, a, b } => put_f32!(d, {
+                        let (x, y) = (f32!(a), f32!(b));
+                        x.copysign(y)
+                    }),
                     Op::EqF32 { d, a, b } => put!(d, (f32!(a) == f32!(b)) as u64),
                     Op::NeF32 { d, a, b } => put!(d, (f32!(a) != f32!(b)) as u64),
                     Op::LtF32 { d, a, b } => put!(d, (f32!(a) < f32!(b)) as u64),
@@ -528,13 +763,34 @@ impl Vm {
                     Op::AbsF32 { d, s } => put_f32!(d, f32!(s).abs()),
                     Op::NegF32 { d, s } => put_f32!(d, -f32!(s)),
                     Op::SqrtF32 { d, s } => put_f32!(d, f32!(s).sqrt()),
-                    Op::AddF64 { d, a, b } => put_f64!(d, { let (x, y) = (f64!(a), f64!(b)); x + y }),
-                    Op::SubF64 { d, a, b } => put_f64!(d, { let (x, y) = (f64!(a), f64!(b)); x - y }),
-                    Op::MulF64 { d, a, b } => put_f64!(d, { let (x, y) = (f64!(a), f64!(b)); x * y }),
-                    Op::DivF64 { d, a, b } => put_f64!(d, { let (x, y) = (f64!(a), f64!(b)); x / y }),
-                    Op::MinF64 { d, a, b } => put_f64!(d, { let (x, y) = (f64!(a), f64!(b)); min64(x, y) }),
-                    Op::MaxF64 { d, a, b } => put_f64!(d, { let (x, y) = (f64!(a), f64!(b)); max64(x, y) }),
-                    Op::CopysignF64 { d, a, b } => put_f64!(d, { let (x, y) = (f64!(a), f64!(b)); x.copysign(y) }),
+                    Op::AddF64 { d, a, b } => put_f64!(d, {
+                        let (x, y) = (f64!(a), f64!(b));
+                        x + y
+                    }),
+                    Op::SubF64 { d, a, b } => put_f64!(d, {
+                        let (x, y) = (f64!(a), f64!(b));
+                        x - y
+                    }),
+                    Op::MulF64 { d, a, b } => put_f64!(d, {
+                        let (x, y) = (f64!(a), f64!(b));
+                        x * y
+                    }),
+                    Op::DivF64 { d, a, b } => put_f64!(d, {
+                        let (x, y) = (f64!(a), f64!(b));
+                        x / y
+                    }),
+                    Op::MinF64 { d, a, b } => put_f64!(d, {
+                        let (x, y) = (f64!(a), f64!(b));
+                        min64(x, y)
+                    }),
+                    Op::MaxF64 { d, a, b } => put_f64!(d, {
+                        let (x, y) = (f64!(a), f64!(b));
+                        max64(x, y)
+                    }),
+                    Op::CopysignF64 { d, a, b } => put_f64!(d, {
+                        let (x, y) = (f64!(a), f64!(b));
+                        x.copysign(y)
+                    }),
                     Op::EqF64 { d, a, b } => put!(d, (f64!(a) == f64!(b)) as u64),
                     Op::NeF64 { d, a, b } => put!(d, (f64!(a) != f64!(b)) as u64),
                     Op::LtF64 { d, a, b } => put!(d, (f64!(a) < f64!(b)) as u64),
@@ -542,22 +798,70 @@ impl Vm {
                     Op::AbsF64 { d, s } => put_f64!(d, f64!(s).abs()),
                     Op::NegF64 { d, s } => put_f64!(d, -f64!(s)),
                     Op::SqrtF64 { d, s } => put_f64!(d, f64!(s).sqrt()),
-                    Op::Load8U { d, a, off } => load!(u8, r!(a) as usize + off as usize, |x| put!(d, x as u64)),
-                    Op::Load16U { d, a, off } => load!(u16, r!(a) as usize + off as usize, |x| put!(d, x as u64)),
-                    Op::Load32 { d, a, off } => load!(u32, r!(a) as usize + off as usize, |x| put!(d, x as u64)),
-                    Op::Load64 { d, a, off } => load!(u64, r!(a) as usize + off as usize, |x| put!(d, x)),
-                    Op::Load8S32 { d, a, off } => load!(i8, r!(a) as usize + off as usize, |x| put!(d, x as i32 as u32 as u64)),
-                    Op::Load16S32 { d, a, off } => load!(i16, r!(a) as usize + off as usize, |x| put!(d, x as i32 as u32 as u64)),
-                    Op::Load8S64 { d, a, off } => load!(i8, r!(a) as usize + off as usize, |x| put!(d, x as i64 as u64)),
-                    Op::Load16S64 { d, a, off } => load!(i16, r!(a) as usize + off as usize, |x| put!(d, x as i64 as u64)),
-                    Op::Load32S64 { d, a, off } => load!(i32, r!(a) as usize + off as usize, |x| put!(d, x as i64 as u64)),
-                    Op::Load8UAt { d, a, b } => load!(u8, (r!(a) as u32).wrapping_add(r!(b) as u32) as usize, |x| put!(d, x as u64)),
-                    Op::Load32At { d, a, b } => load!(u32, (r!(a) as u32).wrapping_add(r!(b) as u32) as usize, |x| put!(d, x as u64)),
-                    Op::Load64At { d, a, b } => load!(u64, (r!(a) as u32).wrapping_add(r!(b) as u32) as usize, |x| put!(d, x)),
-                    Op::Store8 { a, s, off } => store!(u8, r!(a) as usize + off as usize, r!(s) as u8),
-                    Op::Store16 { a, s, off } => store!(u16, r!(a) as usize + off as usize, r!(s) as u16),
-                    Op::Store32 { a, s, off } => store!(u32, r!(a) as usize + off as usize, r!(s) as u32),
-                    Op::Store64 { a, s, off } => store!(u64, r!(a) as usize + off as usize, r!(s) as u64),
+                    Op::Load8U { d, a, off } => {
+                        load!(u8, r!(a) as usize + off as usize, |x| put!(d, x as u64))
+                    }
+                    Op::Load16U { d, a, off } => {
+                        load!(u16, r!(a) as usize + off as usize, |x| put!(d, x as u64))
+                    }
+                    Op::Load32 { d, a, off } => {
+                        load!(u32, r!(a) as usize + off as usize, |x| put!(d, x as u64))
+                    }
+                    Op::Load64 { d, a, off } => {
+                        load!(u64, r!(a) as usize + off as usize, |x| put!(d, x))
+                    }
+                    Op::Load8S32 { d, a, off } => load!(
+                        i8,
+                        r!(a) as usize + off as usize,
+                        |x| put!(d, x as i32 as u32 as u64)
+                    ),
+                    Op::Load16S32 { d, a, off } => load!(
+                        i16,
+                        r!(a) as usize + off as usize,
+                        |x| put!(d, x as i32 as u32 as u64)
+                    ),
+                    Op::Load8S64 { d, a, off } => load!(
+                        i8,
+                        r!(a) as usize + off as usize,
+                        |x| put!(d, x as i64 as u64)
+                    ),
+                    Op::Load16S64 { d, a, off } => load!(
+                        i16,
+                        r!(a) as usize + off as usize,
+                        |x| put!(d, x as i64 as u64)
+                    ),
+                    Op::Load32S64 { d, a, off } => load!(
+                        i32,
+                        r!(a) as usize + off as usize,
+                        |x| put!(d, x as i64 as u64)
+                    ),
+                    Op::Load8UAt { d, a, b } => load!(
+                        u8,
+                        (r!(a) as u32).wrapping_add(r!(b) as u32) as usize,
+                        |x| put!(d, x as u64)
+                    ),
+                    Op::Load32At { d, a, b } => load!(
+                        u32,
+                        (r!(a) as u32).wrapping_add(r!(b) as u32) as usize,
+                        |x| put!(d, x as u64)
+                    ),
+                    Op::Load64At { d, a, b } => load!(
+                        u64,
+                        (r!(a) as u32).wrapping_add(r!(b) as u32) as usize,
+                        |x| put!(d, x)
+                    ),
+                    Op::Store8 { a, s, off } => {
+                        store!(u8, r!(a) as usize + off as usize, r!(s) as u8)
+                    }
+                    Op::Store16 { a, s, off } => {
+                        store!(u16, r!(a) as usize + off as usize, r!(s) as u16)
+                    }
+                    Op::Store32 { a, s, off } => {
+                        store!(u32, r!(a) as usize + off as usize, r!(s) as u32)
+                    }
+                    Op::Store64 { a, s, off } => {
+                        store!(u64, r!(a) as usize + off as usize, r!(s) as u64)
+                    }
                     Op::Clz32 { d, s } => put!(d, (r!(s) as u32).leading_zeros() as u64),
                     Op::Ctz32 { d, s } => put!(d, (r!(s) as u32).trailing_zeros() as u64),
                     Op::Popcnt { d, s } => put!(d, r!(s).count_ones() as u64),
@@ -1095,13 +1399,7 @@ impl Vm {
     }
 
     /// Part of a memory, or a trap if there is no such part.
-    fn memory_part(
-        &mut self,
-        inst: &Instance,
-        x: S,
-        at: Option<u64>,
-        n: usize,
-    ) -> Res<&mut [u8]> {
+    fn memory_part(&mut self, inst: &Instance, x: S, at: Option<u64>, n: usize) -> Res<&mut [u8]> {
         let m = inst.memories.borrow()[x as usize];
         let len = self.memory_len(m) as u64;
         let at = match at {
@@ -1263,7 +1561,9 @@ impl Vm {
                 let from = s(self, 0) as u32 as usize;
                 let n = count(self, s(self, 1))?;
                 let mut items = Items::new(size, n, 0);
-                self.load_items(inst, op == 9, k, from, n, size, |bytes| items.load(0, bytes))?;
+                self.load_items(inst, op == 9, k, from, n, size, |bytes| {
+                    items.load(0, bytes)
+                })?;
                 if op == 10 {
                     let e = inst.elems.borrow()[k as usize].clone();
                     match e.get(from..from + n) {
@@ -1342,6 +1642,11 @@ impl Vm {
         Ok(())
     }
 
+    fn is_shared(&self, inst: &Instance, x: S) -> bool {
+        let m = inst.memories.borrow()[x as usize];
+        matches!(self.wasm(m), Some(WasmObj::Memory(m)) if m.shared)
+    }
+
     fn array_at(&mut self, r: u64) -> Option<&mut Items> {
         match self.wasm_mut(refs::as_object(r)?)? {
             WasmObj::Array(_, a) => Some(a),
@@ -1404,7 +1709,10 @@ impl Vm {
         let mask = if size == 8 { !0 } else { (1 << (size * 8)) - 1 };
         let new = match op {
             0 => return Ok(0),
-            // Nobody else could wake it.
+            // Nobody else could wake it, so it can only not begin to wait.
+            1 | 2 if !self.is_shared(inst, x) => return self.wasm_trap(Trap::NotShared),
+            1 | 2 if old != p => return Ok(1),
+            1 | 2 if q == 0 => return Ok(2),
             1 | 2 => return self.wasm_trap(Trap::NotShared),
             0x10..=0x16 => return Ok(old),
             0x17..=0x1d => p,

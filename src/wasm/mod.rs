@@ -103,6 +103,8 @@ pub enum WasmObj {
     Outside(Value),
     /// `WebAssembly.Instance`: the instance and its exports.
     Shown(ObjId, ObjId),
+    /// A module and what was found for its imports, until it is their turn.
+    Ready(Rc<Module>, Vec<Found>),
 }
 
 impl WasmObj {
@@ -130,6 +132,10 @@ impl WasmObj {
             WasmObj::Array(..) => {}
             WasmObj::Outside(v) => m.value(v),
             WasmObj::Shown(a, b) => m.objs.extend([*a, *b]),
+            WasmObj::Ready(_, all) => all.iter().for_each(|f| match f {
+                Found::Object(o) => m.objs.push(*o),
+                Found::Js(v) => m.value(v),
+            }),
         }
     }
 

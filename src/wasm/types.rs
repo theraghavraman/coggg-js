@@ -338,23 +338,25 @@ impl Types {
     }
 
     pub fn show(&self, t: Ty) -> String {
-        let name = |h: Heap| match h {
-            Heap::Type(n) => return format!("(type {n})"),
-            Heap::Func => "func",
-            Heap::NoFunc => "nofunc",
-            Heap::Extern => "extern",
-            Heap::NoExtern => "noextern",
-            Heap::Any => "any",
-            Heap::Eq => "eq",
-            Heap::I31 => "i31",
-            Heap::Struct => "struct",
-            Heap::Array => "array",
-            Heap::None => "none",
-            Heap::Exn => "exn",
-            Heap::NoExn => "noexn",
-            Heap::Bottom => "anything",
-        }
-        .to_string();
+        let name = |h: Heap| {
+            match h {
+                Heap::Type(n) => return format!("(type {n})"),
+                Heap::Func => "func",
+                Heap::NoFunc => "nofunc",
+                Heap::Extern => "extern",
+                Heap::NoExtern => "noextern",
+                Heap::Any => "any",
+                Heap::Eq => "eq",
+                Heap::I31 => "i31",
+                Heap::Struct => "struct",
+                Heap::Array => "array",
+                Heap::None => "none",
+                Heap::Exn => "exn",
+                Heap::NoExn => "noexn",
+                Heap::Bottom => "anything",
+            }
+            .to_string()
+        };
         match t {
             Ty::I32 => "i32".into(),
             Ty::I64 => "i64".into(),
@@ -366,7 +368,11 @@ impl Types {
                 null: true,
                 heap: h @ (Heap::Func | Heap::Extern | Heap::Any | Heap::Eq | Heap::Exn),
             }) => name(h) + "ref",
-            Ty::Ref(r) => format!("(ref {}{})", if r.null { "null " } else { "" }, name(r.heap)),
+            Ty::Ref(r) => format!(
+                "(ref {}{})",
+                if r.null { "null " } else { "" },
+                name(r.heap)
+            ),
         }
     }
 }

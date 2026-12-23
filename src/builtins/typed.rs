@@ -242,7 +242,9 @@ impl Vm {
             Kind::View(t) => {
                 let b = self.buffer(t.buffer)?;
                 let from = t.offset.min(b.data.len());
-                let to = t.length.map_or(b.data.len(), |n| (from + n).min(b.data.len()));
+                let to = t
+                    .length
+                    .map_or(b.data.len(), |n| (from + n).min(b.data.len()));
                 Some(b.data[from..to].to_vec())
             }
             _ => None,
@@ -468,7 +470,9 @@ fn transfer(vm: &mut Vm, a: Args, fixed: bool) -> Res<Value> {
         return detached(vm);
     }
     if b.memory {
-        return vm.type_error("Cannot perform ArrayBuffer.prototype.transfer on a WebAssembly.Memory's buffer");
+        return vm.type_error(
+            "Cannot perform ArrayBuffer.prototype.transfer on a WebAssembly.Memory's buffer",
+        );
     }
     let (now, max) = (b.data.len(), if fixed { None } else { b.max });
     if size > max.unwrap_or(MOST) {

@@ -131,7 +131,10 @@ fn parse(b: &[u8], i: &mut usize) -> Json {
 fn whole(s: &str) -> Result<u64, String> {
     match s.parse::<u64>() {
         Ok(v) => Ok(v),
-        Err(_) => s.parse::<i64>().map(|v| v as u64).map_err(|e| e.to_string()),
+        Err(_) => s
+            .parse::<i64>()
+            .map(|v| v as u64)
+            .map_err(|e| e.to_string()),
     }
 }
 
@@ -155,7 +158,12 @@ impl Run {
             vm.heap.collect_every(n);
         }
         let mut spectest = HashMap::new();
-        let nothing = vm.native(cognet_js::names::EMPTY, 0, |_, _| Ok(Value::Undefined), vec![]);
+        let nothing = vm.native(
+            cognet_js::names::EMPTY,
+            0,
+            |_, _| Ok(Value::Undefined),
+            vec![],
+        );
         let mut keep = vec![nothing];
         use Ty::{F32, F64, I32, I64};
         let funcs: [(&str, &[Ty]); 7] = [
@@ -289,7 +297,11 @@ impl Run {
                 let bits = 128 / lanes.len() as u32;
                 let mut all = 0u128;
                 for (i, l) in lanes.iter().enumerate() {
-                    let mask = if bits == 64 { u64::MAX } else { (1 << bits) - 1 };
+                    let mask = if bits == 64 {
+                        u64::MAX
+                    } else {
+                        (1 << bits) - 1
+                    };
                     let l = whole(l.str())? & mask;
                     all |= (l as u128) << (i as u32 * bits);
                 }
@@ -369,7 +381,11 @@ impl Run {
                 let lanes = v.get("value").list();
                 let bits = 128 / lanes.len() as u32;
                 lanes.iter().enumerate().all(|(i, l)| {
-                    let mask = if bits == 64 { u64::MAX } else { (1 << bits) - 1 };
+                    let mask = if bits == 64 {
+                        u64::MAX
+                    } else {
+                        (1 << bits) - 1
+                    };
                     let lane = (all >> (i as u32 * bits)) as u64 & mask;
                     float(l.str(), lane, mask)
                 })
@@ -489,7 +505,10 @@ fn main() {
         std::process::exit(2);
     };
     let mut names: Vec<String> = std::fs::read_dir(&root)
-        .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()))
+        .map(|d| {
+            d.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+        })
         .map(Iterator::collect)
         .unwrap_or_default();
     names.sort();

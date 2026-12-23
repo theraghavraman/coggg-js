@@ -609,7 +609,10 @@ fn type_section(r: &mut Reader, m: &mut Module, types: &mut Types) -> Read<()> {
         let base = types.group(defs);
         for i in 0..n {
             if !types.keeps(base + i) {
-                return r.bad(format!("sub type {} does not match its super type", start + i));
+                return r.bad(format!(
+                    "sub type {} does not match its super type",
+                    start + i
+                ));
             }
             m.types.push(base + i);
         }
@@ -755,9 +758,8 @@ fn imports(r: &mut Reader, m: &mut Module, types: &mut Types, provide: &Provide)
                 if provide.strings.contains(&module) {
                     if let Some(b) = super::strings::named(&name) {
                         if !super::strings::fits(b, t, types) {
-                            return r.bad(format!(
-                                "import {module} {name}: wrong type for a builtin"
-                            ));
+                            return r
+                                .bad(format!("import {module} {name}: wrong type for a builtin"));
                         }
                         m.builtins.insert(m.func_types.len() as u32, b);
                     }
