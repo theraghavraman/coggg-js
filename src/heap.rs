@@ -167,15 +167,20 @@ pub struct Made {
     /// The shape the objects begin with, and how many properties they get.
     pub shape: u32,
     pub room: u32,
+    /// `instanceof` has nothing to ask but the prototype.
+    pub direct: bool,
 }
 
 impl Made {
+    /// The room of what was only seen by `instanceof`.
+    pub const NOT_MADE: u32 = u32::MAX;
     pub const UNKNOWN: Made = Made {
         of: u32::MAX,
         slot: 0,
         proto: 0,
         shape: 0,
         room: 0,
+        direct: false,
     };
 }
 
@@ -628,6 +633,9 @@ impl Default for Heap {
     }
 }
 
+/// How many values' room a freed object keeps.
+const KEPT_ROOM: usize = 8;
+/// How much is allocated before the first collection.
 const FIRST_COLLECTION: usize = 24 << 20;
 
 impl Heap {
@@ -862,21 +870,24 @@ impl Heap {
     pub fn alloc_with(&mut self, shape: u32, flags: u16, kind: Kind) -> ObjId {
         self.bytes += std::mem::size_of::<Obj>() + 32;
         self.live += 1;
-        let o = Obj {
-            shape,
-            flags,
-            slots: Vec::new(),
-            elems: Vec::new(),
-            kind,
-            ext: None,
-        };
         match self.free.pop() {
             Some(i) => {
-                self.objs[i as usize] = o;
+                // It may have kept some room for its properties.
+                let o = &mut self.objs[i as usize];
+                o.shape = shape;
+                o.flags = flags;
+                o.kind = kind;
                 ObjId(i)
             }
             None => {
-                self.objs.push(o);
+                self.objs.push(Obj {
+                    shape,
+                    flags,
+                    slots: Vec::new(),
+                    elems: Vec::new(),
+                    kind,
+                    ext: None,
+                });
                 ObjId(self.objs.len() as u32 - 1)
             }
         }
@@ -899,6 +910,26 @@ impl Heap {
         let shape = self.root(p, true);
         self.bytes += 64;
         self.alloc_with(shape, flags | flag::CALLABLE | flag::LAZY, kind)
+    }
+
+    /// A scope with `vars` undefined variables, and then ones that may not be
+    /// used yet.
+    pub fn alloc_scope(&mut self, parent: EnvId, vars: usize, total: usize) -> EnvId {
+        self.bytes += std::mem::size_of::<Env>() + total * 16;
+        let i = match self.env_free.pop() {
+            Some(i) => i as usize,
+            None => {
+                self.envs.push(Env::default());
+                self.envs.len() - 1
+            }
+        };
+        let e = &mut self.envs[i];
+        e.parent = parent.0;
+        e.free = false;
+        e.vals.reserve_exact(total);
+        e.vals.resize(vars, Value::Undefined);
+        e.vals.resize(total, Value::Empty);
+        EnvId(i as u32)
     }
 
     pub fn alloc_env(&mut self, parent: EnvId, vals: Vec<Value>) -> EnvId {
@@ -1449,6 +1480,7 @@ impl Heap {
         due
     }
 
+    /// Free every object and scope that wasn't marked.
     fn sweep(&mut self) {
         let mut bytes = 0;
         let mut proto_gone = false;
@@ -1464,10 +1496,17 @@ impl Heap {
                 }
             } else if o.flags & flag::FREE == 0 {
                 proto_gone |= o.flags & flag::PROTO != 0;
-                *o = Obj {
-                    flags: flag::FREE,
-                    ..Default::default()
-                };
+                o.flags = flag::FREE;
+                o.shape = 0;
+                // A little room is kept for the next object.
+                if o.slots.capacity() <= KEPT_ROOM {
+                    o.slots.clear();
+                } else {
+                    o.slots = Vec::new();
+                }
+                o.elems = Vec::new();
+                o.kind = Kind::Ordinary;
+                o.ext = None;
                 self.free.push(i as u32);
                 self.live -= 1;
             }
@@ -1478,10 +1517,12 @@ impl Heap {
                 e.mark = false;
                 bytes += std::mem::size_of::<Env>() + e.vals.capacity() * 16;
             } else if !e.free {
-                *e = Env {
-                    free: true,
-                    ..Default::default()
-                };
+                e.free = true;
+                if e.vals.capacity() <= KEPT_ROOM {
+                    e.vals.clear();
+                } else {
+                    e.vals = Vec::new();
+                }
                 self.env_free.push(i as u32);
             }
         }

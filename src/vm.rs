@@ -291,6 +291,9 @@ pub struct Vm {
     /// `Symbol.for`
     pub symbol_registry: QuickMap<JsStr, SymId>,
     pub templates: Vec<ObjId>,
+    /// The shape of an `arguments` object, and its last property if that is
+    /// always the same: for strict functions and for old ones.
+    pub arguments_shapes: [Option<(u32, Value)>; 2],
     /// Values the host keeps.
     kept: Vec<Option<Value>>,
     /// Rejected promises nobody has looked after.
@@ -358,6 +361,7 @@ impl Vm {
             waiting_imports: Vec::new(),
             symbol_registry: Default::default(),
             templates: Vec::new(),
+            arguments_shapes: [None, None],
             kept: Vec::new(),
             unhandled: Vec::new(),
             chars: [const { None }; 256],
@@ -1067,7 +1071,7 @@ impl Vm {
 
     /// A constructor is done for the first time: remember what its objects
     /// are like, so that others can be made quickly.
-    pub fn learn(&mut self, f: ObjId, made: ObjId) {
+    pub fn learn(&mut self, f: ObjId, made: Option<ObjId>) {
         let Some((slot, a)) = self.heap.find(f, Key::Str(n::PROTOTYPE)) else {
             return;
         };
@@ -1077,7 +1081,14 @@ impl Vm {
             return;
         };
         let shape = self.heap.root_shape(Some(p));
-        let room = self.heap.obj(made).slots.len() as u32;
+        let room = match made {
+            Some(o) => self.heap.obj(o).slots.len() as u32,
+            None => Made::NOT_MADE,
+        };
+        // The usual `Symbol.hasInstance` is one that nobody can change.
+        let direct = self.heap.proto_of(f) == Some(self.heap.proto(P::Function))
+            && !self.heap.has_flag(f, flag::DICT)
+            && self.heap.find(f, Key::Sym(sym::HAS_INSTANCE)).is_none();
         if let Kind::Function(c) = &mut self.heap.obj_mut(f).kind {
             c.made = Made {
                 of,
@@ -1085,6 +1096,7 @@ impl Vm {
                 proto: p.0,
                 shape,
                 room,
+                direct,
             };
         }
     }

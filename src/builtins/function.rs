@@ -175,6 +175,14 @@ impl Vm {
         {
             return Ok(x.elems.clone());
         }
+        if matches!(x.kind, Kind::Arguments) && !x.elems.iter().any(Value::is_empty) {
+            let at = self.heap.find(*o, Key::Str(n::LENGTH));
+            let x = self.heap.obj(*o);
+            let len = at.and_then(|(slot, _)| x.slots[slot as usize].num());
+            if len == Some(x.elems.len() as f64) {
+                return Ok(x.elems.clone());
+            }
+        }
         let len = self.length_of(*o)?;
         if len > 4_000_000 {
             return self.range_error("Maximum call stack size exceeded");

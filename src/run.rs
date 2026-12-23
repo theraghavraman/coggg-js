@@ -564,6 +564,7 @@ impl Vm {
                             let room = at + argc + 2 * WINDOW < stack.len()
                                 && self.frames.len() < self.limits.frames;
                             let known = m.of == x.shape
+                                && m.room != Made::NOT_MADE
                                 && matches!(x.slots[m.slot as usize],
                                     Value::Obj(p) if p.0 == m.proto);
                             if known && room {
@@ -1005,11 +1006,11 @@ impl Vm {
 
             // Variables in memory.
             Op::PushEnv { vars, total } => {
-                let mut v = Vec::with_capacity(total as usize);
-                v.resize(vars as usize, Value::Undefined);
-                v.resize(total as usize, Value::Empty);
                 let f = self.frames.last_mut().expect("a frame");
-                f.env = self.heap.alloc_env(EnvId(f.env), v).0;
+                f.env = self
+                    .heap
+                    .alloc_scope(EnvId(f.env), vars as usize, total as usize)
+                    .0;
             }
             Op::PopEnv { n } => {
                 let f = self.frames.last_mut().expect("a frame");
@@ -1930,8 +1931,19 @@ impl Vm {
             Op::SNe { d, a, b } => r!(d) = Value::Bool(!r!(a).same(&r!(b))),
             Op::InstanceOf { d, a, b } => {
                 save!();
+                if let (Value::Obj(x), Value::Obj(y)) = (&r!(a), &r!(b)) {
+                    if let Some(yes) = self.quick_instance(*x, *y) {
+                        r!(d) = Value::Bool(yes);
+                        return Ok(Flow::Next);
+                    }
+                }
                 let (x, y) = (r!(a).clone(), r!(b).clone());
                 r!(d) = Value::Bool(self.instance_of(&x, &y)?);
+                if let Value::Obj(f) = y {
+                    if matches!(self.heap.obj(f).kind, Kind::Function(_)) {
+                        self.learn(f, None);
+                    }
+                }
             }
             Op::In { d, a, b } => {
                 save!();
@@ -2480,7 +2492,7 @@ impl Vm {
         }
         if f.flags & LEARN != 0 {
             if let Value::Obj(o) = self.stack[f.base as usize] {
-                self.learn(ObjId(f.func), o);
+                self.learn(ObjId(f.func), Some(o));
             }
         }
         if f.flags & ASYNC != 0 {
@@ -3192,6 +3204,14 @@ impl Vm {
         if mapped {
             x.flags |= flag::EXOTIC;
         }
+        if let Some((shape, last)) = &self.arguments_shapes[old as usize] {
+            let last = if old { Value::Obj(ObjId(func)) } else { last.clone() };
+            let values = Value::Obj(self.intr.array_values);
+            let x = self.heap.obj_mut(o);
+            x.shape = *shape;
+            x.slots = vec![Value::Num(len as f64), values, last];
+            return o;
+        }
         self.def(o, n::LENGTH, len, WC);
         let values = self.intr.array_values;
         self.def(o, sym::ITERATOR, values, WC);
@@ -3201,6 +3221,11 @@ impl Vm {
             let t = Some(self.intr.thrower);
             let a = Value::Accessor(Rc::new(Accessor { get: t, set: t }));
             self.def(o, n::CALLEE, a, ACC);
+        }
+        let x = self.heap.obj(o);
+        if x.flags & flag::DICT == 0 && x.slots.len() == 3 {
+            let last = if old { Value::Undefined } else { x.slots[2].clone() };
+            self.arguments_shapes[old as usize] = Some((x.shape, last));
         }
         o
     }

@@ -527,6 +527,31 @@ impl Vm {
         self.has_instance(class, v)
     }
 
+    /// `instanceof` for a function whose prototype is known already.
+    pub fn quick_instance(&self, o: ObjId, class: ObjId) -> Option<bool> {
+        let x = self.heap.obj(class);
+        let Kind::Function(c) = &x.kind else { return None };
+        let m = &c.made;
+        if m.of != x.shape || !m.direct {
+            return None;
+        }
+        if !matches!(x.slots.get(m.slot as usize), Some(Value::Obj(p)) if p.0 == m.proto) {
+            return None;
+        }
+        let mut at = o;
+        for _ in 0..64 {
+            if matches!(self.heap.obj(at).kind, Kind::Proxy(_)) {
+                return None;
+            }
+            match self.heap.proto_of(at) {
+                None => return Some(false),
+                Some(p) if p.0 == m.proto => return Some(true),
+                Some(p) => at = p,
+            }
+        }
+        None
+    }
+
     pub fn has_instance(&mut self, class: &Value, v: &Value) -> Res<bool> {
         let Value::Obj(c) = class else {
             return Ok(false);
