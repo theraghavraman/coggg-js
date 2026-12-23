@@ -48,6 +48,7 @@ impl Asm {
         self.buf.extend(op);
         self.u8(0xC0 | (reg & 7) << 3 | (rm & 7));
     }
+    #[allow(clippy::too_many_arguments)]
     fn rm(&mut self, pre: u8, w: bool, op: &[u8], reg: u8, b: G, off: i32, byte: bool) {
         if pre != 0 {
             self.u8(pre);

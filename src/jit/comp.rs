@@ -578,7 +578,7 @@ impl<'a> Comp<'a> {
     fn note_guess(&mut self, op: Op) {
         match op {
             Op::PushEnv { .. } => self.scopes = self.scopes.map(|n| n + 1),
-            Op::PopEnv { n } => self.scopes = self.scopes.and_then(|x| x.checked_sub(n as u16)),
+            Op::PopEnv { n } => self.scopes = self.scopes.and_then(|x| x.checked_sub(n)),
             Op::RestoreEnv { .. } => self.scopes = None,
             _ => {}
         }

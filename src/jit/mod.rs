@@ -170,7 +170,9 @@ struct Learned {
     odd: HashSet<(u32, u8)>,
     /// Loops that are only reached after an error.
     roots: Vec<usize>,
-    /// Older ones may still be under way somewhere.
+    /// Older ones may still be under way somewhere. Machine code has the
+    /// addresses of these.
+    #[allow(clippy::vec_box)]
     versions: Vec<Box<Version>>,
 }
 
