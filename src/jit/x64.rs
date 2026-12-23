@@ -564,6 +564,14 @@ impl Asm {
         self.ret();
         out
     }
+    /// A function that Rust called is done: put what it gives away, and go
+    /// back with this number.
+    pub fn land(&mut self, off: i32, how: u64, out: Label) {
+        self.store(Width::W64, S0, VM, off);
+        self.store(Width::W64, S1, VM, off + 8);
+        self.imm(S0, how);
+        self.jump(out);
+    }
     /// Around a call that must leave these alone.
     pub fn save(&mut self, gs: &[G], fs: &[F]) {
         // The return address makes it odd.

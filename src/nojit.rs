@@ -49,5 +49,9 @@ impl Vm {
     }
     pub(crate) fn unpin(&mut self) {}
     #[inline(always)]
+    pub(crate) fn quick_entry(&mut self) -> Option<usize> {
+        None
+    }
+    #[inline(always)]
     pub(crate) fn odd(&mut self, _: usize) {}
 }

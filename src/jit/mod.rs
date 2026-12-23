@@ -77,6 +77,8 @@ const RETURNED: u32 = 5;
 const PANIC: u32 = 6;
 /// A guess was wrong; which one is in the other bytes.
 const LEFT: u32 = 7;
+/// The function that Rust called is done; what it gives is in `jit.spare`.
+const LANDED: u32 = 8;
 
 // What was found out about an instruction.
 /// The result doesn't fit a whole number of 32 bits.
@@ -266,6 +268,8 @@ pub struct Jit {
     gate: Option<Gate>,
     /// Where machine code goes to come back.
     out: usize,
+    /// Where a function goes that Rust called.
+    land: usize,
     /// The function that returned last was called from here; see `Vm::exec`.
     pub back: usize,
     _gate: Option<mem::Piece>,
@@ -295,6 +299,7 @@ impl Default for Jit {
             pool: Default::default(),
             gate: None,
             out: 0,
+            land: 0,
             back: 0,
             _gate: None,
             known: Vec::new(),
@@ -324,11 +329,15 @@ impl Jit {
         layout::known()?;
         let mut a = asm::Asm::default();
         let out = a.gate();
+        let land = a.label();
+        a.bind(land);
+        a.land(jit_spare(), LANDED as u64, out);
         if !a.finish() {
             return None;
         }
         let piece = self.pool.add(&a.buf)?;
         self.out = piece.at(a.place(out));
+        self.land = piece.at(a.place(land));
         // SAFETY: `gate` wrote a function that takes these arguments.
         self.gate = Some(unsafe { std::mem::transmute::<usize, Gate>(piece.at(0)) });
         self._gate = Some(piece);
@@ -360,13 +369,15 @@ enum Known {
     /// `f.call` and `f.apply`: these go on to another function.
     Call,
     Apply,
+    /// `new Array()`
+    Array,
 }
 
 impl Known {
     fn arguments(self) -> usize {
         match self {
             Known::Pop => 0,
-            Known::Call | Known::Apply => usize::MAX,
+            Known::Call | Known::Apply | Known::Array => usize::MAX,
             _ => 1,
         }
     }
@@ -443,12 +454,13 @@ impl Vm {
             ("String.prototype", "charCodeAt", Known::CharCodeAt),
             ("String.prototype", "charAt", Known::CharAt),
             ("String", "fromCharCode", Known::FromCharCode),
+            ("", "Array", Known::Array),
             ("Function.prototype", "call", Known::Call),
             ("Function.prototype", "apply", Known::Apply),
         ]);
         for (path, name, f) in all {
             let mut at = Some(self.global);
-            for k in path.split('.').chain([name]) {
+            for k in path.split('.').filter(|p| !p.is_empty()).chain([name]) {
                 let k = Key::Str(self.atom(k));
                 at = at.and_then(|o| {
                     let (slot, _) = self.heap.find(o, k)?;
@@ -620,6 +632,19 @@ impl Vm {
                     }
                 }
                 FAILED => return Err(self.jit.halt.take().expect("an error")),
+                LANDED => {
+                    // SAFETY: machine code has just put the two words of a
+                    // value there, which nobody else has.
+                    let mut v = unsafe { std::ptr::read(self.jit.spare.as_ptr().cast::<Value>()) };
+                    let f = self.frames.top();
+                    if f.flags & CONSTRUCT != 0 && !matches!(v, Value::Obj(_)) {
+                        v = self.stack[f.base as usize].clone();
+                    }
+                    f.more = None;
+                    self.frames.leave();
+                    self.signal = Signal::Done;
+                    return Ok(Flow::Return(v));
+                }
                 RETURNED => return Ok(Flow::Return(std::mem::take(&mut self.jit.value))),
                 LEFT => {
                     self.left(how >> 8);
@@ -631,6 +656,23 @@ impl Vm {
                 },
             }
         }
+    }
+
+    /// Where the function that Rust has just entered begins in machine code,
+    /// if it has some and is a usual one.
+    #[inline]
+    pub(crate) fn quick_entry(&mut self) -> Option<usize> {
+        let land = self.jit.land;
+        let f = self.frames.top();
+        let to = f.code.jit.entry.get();
+        let usual = f.flags & !CONSTRUCT == ENTRY
+            && f.pc == 0
+            && (f.more.as_ref()).is_none_or(|m| m.co.is_none() && m.promise.is_none());
+        if to == 0 || !usual {
+            return None;
+        }
+        f.back = land;
+        Some(to)
     }
 
     /// The function that machine code called is done, and the caller has its
@@ -988,6 +1030,71 @@ impl Vm {
         true
     }
 
+    /// Call a getter or setter, whose arguments are in place already.
+    fn accessor(&mut self, f: ObjId, at: usize, n: usize, d: u8, pc: usize, back: usize) -> u32 {
+        let base = self.frames.top().base as usize;
+        self.frames.top().pc = pc as u32 + 1;
+        self.sp = at + 1 + n;
+        if let Kind::Native(x) = &self.heap.obj(f).kind {
+            let x = x.f;
+            self.stack[at - 1] = Value::Obj(f);
+            let args = Args {
+                at,
+                n,
+                target: None,
+            };
+            let r = self.call_native(x, args).and_then(|v| {
+                self.stack[base + d as usize] = v;
+                self.sp = base + self.frames.top().code.registers as usize;
+                self.step()?;
+                Ok(Flow::Next)
+            });
+            return self.done(r, false, 0, 0);
+        }
+        let frames = self.frames.len();
+        if !self.begin(f, at, n, d, None) {
+            return self.long(pc, back);
+        }
+        let r = self.step().map(|_| Flow::Reload);
+        self.done(r, false, frames, back)
+    }
+
+    /// A property's value, or its getter. Nothing if it isn't as simple as
+    /// that.
+    fn getter(&mut self, v: &Value, k: Key) -> Result<Value, Option<ObjId>> {
+        let start = match v {
+            Value::Undefined | Value::Null => return Err(None),
+            v => self.proto_for(v).ok_or(None)?,
+        };
+        if !matches!(v, Value::Obj(_)) && k == Key::Str(crate::names::LENGTH) {
+            return Err(None);
+        }
+        match self.look_up(start, k) {
+            Some(v) => Ok(v),
+            None => Err(self.accessor_of(start, k).and_then(|a| a.get)),
+        }
+    }
+    fn setter(&mut self, o: ObjId, k: Key) -> Option<ObjId> {
+        self.accessor_of(o, k)?.set
+    }
+    /// The accessor that a property is, wherever it is inherited from.
+    fn accessor_of(&mut self, start: ObjId, k: Key) -> Option<Accessor> {
+        let mut at = start;
+        loop {
+            let x = self.heap.obj(at);
+            if x.flags & (flag::EXOTIC | flag::LAZY) != 0 {
+                return None;
+            }
+            if let Some((slot, _)) = self.heap.find(at, k) {
+                return match &self.heap.obj(at).slots[slot as usize] {
+                    Value::Accessor(a) => Some(**a),
+                    _ => None,
+                };
+            }
+            at = self.heap.proto_of(at)?;
+        }
+    }
+
     /// Short ways for some of the engine's own functions. The arguments are
     /// after `this`, which is at `at`.
     fn known_call(&mut self, id: u32, at: usize, n: usize) -> Option<Value> {
@@ -1301,7 +1408,7 @@ impl Vm {
                 let (a, b) = (r!(a).clone(), r!(b).clone());
                 r!(d) = self.add_simple(&a, &b)?;
             }
-            AddI { d, a, v } => {
+            AddN { d, a, v } => {
                 let a = r!(a).clone();
                 r!(d) = self.add_simple(&a, &Value::Num(v as f64))?;
             }
@@ -1315,7 +1422,8 @@ impl Vm {
             Shl { d, a, b } => r!(d) = simple_math(Math::Shl, &r!(a), &r!(b))?,
             Shr { d, a, b } => r!(d) = simple_math(Math::Shr, &r!(a), &r!(b))?,
             UShr { d, a, b } => r!(d) = simple_math(Math::UShr, &r!(a), &r!(b))?,
-            AddN { d, a, v } => {
+            // `x - 1` rather than `x + 1`, which might be about text.
+            AddI { d, a, v } => {
                 r!(d) = Value::Num(simple_number(&r!(a))? + v as f64);
             }
             MulI { d, a, v } => {
@@ -1470,6 +1578,59 @@ native! {
         })
     }
 
+    /// Read a property that has no short way. If it has a getter, that is
+    /// called.
+    fn get(vm: *mut Vm, pc: usize, back: usize) -> u32 {
+        careful(vm, |vm| {
+            let f = vm.frames.top();
+            let (base, code) = (f.base as usize, &f.code);
+            let Op::Get { d, o, ic } = code.ops[pc] else {
+                return vm.long(pc, back);
+            };
+            let k = Key::Str(code.names[ic as usize]);
+            let at = base + code.registers as usize + 1;
+            let this = vm.stack[base + o as usize].clone();
+            match vm.getter(&this, k) {
+                Ok(v) => {
+                    vm.stack[base + d as usize] = v;
+                    vm.done(Ok(Flow::Next), false, 0, 0)
+                }
+                Err(Some(f)) => {
+                    vm.stack[at] = this;
+                    vm.pc = pc;
+                    vm.accessor(f, at, 0, d, pc, back)
+                }
+                Err(None) => vm.long(pc, back),
+            }
+        })
+    }
+
+    /// The same for writing one.
+    fn set(vm: *mut Vm, pc: usize, back: usize) -> u32 {
+        careful(vm, |vm| {
+            let f = vm.frames.top();
+            let (base, code) = (f.base as usize, &f.code);
+            let Op::Set { o, s, ic } = code.ops[pc] else {
+                return vm.long(pc, back);
+            };
+            let k = Key::Str(code.names[ic as usize]);
+            let registers = code.registers as u8;
+            let at = base + registers as usize + 1;
+            let Value::Obj(id) = vm.stack[base + o as usize] else {
+                return vm.long(pc, back);
+            };
+            match vm.setter(id, k) {
+                Some(f) => {
+                    vm.stack[at] = Value::Obj(id);
+                    vm.stack[at + 1] = vm.stack[base + s as usize].clone();
+                    vm.pc = pc;
+                    vm.accessor(f, at, 1, registers, pc, back)
+                }
+                None => vm.long(pc, back),
+            }
+        })
+    }
+
     /// `new`: usually a function that has made objects before.
     fn new(vm: *mut Vm, pc: usize, back: usize) -> u32 {
         careful(vm, |vm| {
@@ -1484,6 +1645,13 @@ native! {
             };
             let x = &vm.heap.objs[id.0 as usize];
             let Kind::Function(c) = &x.kind else {
+                let known = vm.jit.known.iter().find(|k| k.0 == id.0);
+                if n == 0 && known.is_some_and(|k| k.1 == Known::Array) {
+                    let a = vm.heap.alloc_array(Vec::new());
+                    vm.stack[base + d as usize] = Value::Obj(a);
+                    let r = vm.step().map(|_| Flow::Next);
+                    return vm.done(r, false, 0, 0);
+                }
                 return vm.long(pc, back);
             };
             let m = c.made;
@@ -1605,6 +1773,8 @@ macro_rules! addresses {
 addresses! {
     long_address long
     call_address call
+    get_address get
+    set_address set
     new_address new
     pause_address pause
     light_address light

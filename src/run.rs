@@ -33,6 +33,16 @@ impl Vm {
         self.run_with(None)
     }
 
+    /// The same, straight in machine code if there is some.
+    fn exec_first(&mut self) -> Res<Value> {
+        if let Some(to) = self.quick_entry() {
+            if let Flow::Return(v) = self.run_native(to)? {
+                return Ok(v);
+            }
+        }
+        self.exec()
+    }
+
     fn run_with(&mut self, first: Option<Halt>) -> Res<Value> {
         let entry = self.frames.len();
         let pc = self.pc;
@@ -50,7 +60,7 @@ impl Vm {
                     Unwound::Fail(h) => break Err(h),
                 }
             }
-            match self.exec() {
+            match self.exec_first() {
                 Ok(v) => break Ok(v),
                 Err(h) => error = Some(h),
             }
@@ -1811,6 +1821,15 @@ impl Vm {
                     let m =
                         format!("Super constructor {s} of anonymous class is not a constructor");
                     return self.type_error(&m);
+                }
+                if let (Value::Obj(f), Value::Obj(nt)) = (&f, &r!(nt)) {
+                    if matches!(self.heap.obj(*f).kind, Kind::Function(_)) {
+                        let (f, nt) = (*f, *nt);
+                        self.make_this(f, at, nt)?;
+                        self.enter(f, at, n as usize, Some(nt), d, CONSTRUCT)?;
+                        self.step()?;
+                        return Ok(Flow::Reload);
+                    }
                 }
                 let args = self.stack[at + 1..at + 1 + n as usize].to_vec();
                 if let (Value::Obj(f), Value::Obj(nt)) = (f, r!(nt).clone()) {

@@ -119,6 +119,14 @@ enum Stub {
     /// Count one more use of what `g` points to.
     Count { at: Label, back: Label, g: G },
     Leave { at: Label, info: u32, dirty: Vec<Dirty> },
+    /// Have the engine do the instruction, as [`Comp::light`] does.
+    Light {
+        at: Label,
+        back: Label,
+        pc: usize,
+        dirty: Vec<Dirty>,
+        leave: Label,
+    },
     Edge {
         at: Label,
         pc: usize,
@@ -920,18 +928,9 @@ impl<'a> Comp<'a> {
         if self.dry {
             return at;
         }
-        let mut dirty = Vec::new();
-        for (i, s) in self.st.regs.iter().enumerate() {
-            if !s.m && i < 256 && self.want[pc].has(i as R) {
-                dirty.push(Dirty {
-                    r: i as R,
-                    fp: s.hf,
-                    home: if s.hf { self.fh[i] } else { self.gh[i] },
-                    clean: s.clean,
-                    tagged: s.tagged,
-                });
-            }
-        }
+        let wanted = |r: &usize| self.want[pc].has(*r as R);
+        let all = (0..self.st.regs.len().min(256)).filter(wanted);
+        let dirty = all.filter_map(|r| self.dirty(r as R)).collect();
         self.exits.push(Exit {
             pc: pc as u32,
             what,
@@ -943,6 +942,19 @@ impl<'a> Comp<'a> {
             dirty,
         });
         at
+    }
+
+    /// What it takes to put a value back, if it is only in its home.
+    fn dirty(&self, r: R) -> Option<Dirty> {
+        let i = r as usize;
+        let s = self.st.regs[i];
+        (!s.m).then(|| Dirty {
+            r,
+            fp: s.hf,
+            home: if s.hf { self.fh[i] } else { self.gh[i] },
+            clean: s.clean,
+            tagged: s.tagged,
+        })
     }
 
     /// Put a value from its home back on the stack, whatever else is so.
@@ -962,22 +974,10 @@ impl<'a> Comp<'a> {
     }
 
     fn spill(&mut self, r: R) {
-        let s = self.st.regs[r as usize];
-        if s.m {
+        let Some(d) = self.dirty(r) else {
             return;
-        }
-        let home = if s.hf {
-            self.fh[r as usize]
-        } else {
-            self.gh[r as usize]
         };
-        self.put_back(&Dirty {
-            r,
-            fp: s.hf,
-            home,
-            clean: s.clean,
-            tagged: s.tagged,
-        });
+        self.put_back(&d);
         let s = &mut self.st.regs[r as usize];
         (s.m, s.clean, s.tagged) = (true, true, true);
     }
@@ -1021,6 +1021,24 @@ impl<'a> Comp<'a> {
                 self.a.store(Width::W64, S1, VM, jit_version());
                 self.a.imm(S0, (info << 8 | LEFT) as u64);
                 self.a.jump(self.out_label);
+            }
+            Stub::Light {
+                at,
+                back,
+                pc,
+                dirty,
+                leave,
+            } => {
+                self.a.bind(at);
+                for d in &dirty {
+                    self.put_back(d);
+                }
+                self.a.imm(ARGS[1], pc as u64);
+                self.a.mov(ARGS[0], VM);
+                self.aid(Aid::Light);
+                self.a.cmp32_imm(S0, 0);
+                self.a.jump_if(Cond::Ne, leave);
+                self.a.jump(back);
             }
             Stub::Edge { at, pc, to, st } => {
                 self.a.bind(at);
@@ -1498,19 +1516,7 @@ impl<'a> Comp<'a> {
     /// The value at an address goes to `d`, straight to its home if it will
     /// be used as a number. It looks whether it is of the kind it had before.
     fn fetch(&mut self, pc: usize, d: R, b: G, off: i32) {
-        let ty = if self.hint(pc, GENERAL) {
-            Ty::Any
-        } else {
-            match self.expected {
-                Some(Value::Num(_)) => Ty::Num,
-                Some(Value::Obj(_)) => Ty::Obj,
-                Some(Value::Str(_)) => Ty::Str,
-                None | Some(Value::Undefined | Value::Empty) if self.used_as_number(pc, d) => {
-                    Ty::Num
-                }
-                _ => Ty::Any,
-            }
-        };
+        let ty = self.probably(pc, d);
         if ty == Ty::Any {
             return self.copy_to(d, b, off);
         }
@@ -1529,6 +1535,20 @@ impl<'a> Comp<'a> {
         }
         self.have_tag(d, ty);
         self.a.store(Width::W64, S1, REGS, slot(d) + 8);
+    }
+
+    /// The kind of value that `d` is about to get, if there is one to expect.
+    fn probably(&self, pc: usize, d: R) -> Ty {
+        if self.hint(pc, GENERAL) {
+            return Ty::Any;
+        }
+        match self.expected {
+            Some(Value::Num(_)) => Ty::Num,
+            Some(Value::Obj(_)) => Ty::Obj,
+            Some(Value::Str(_)) => Ty::Str,
+            None | Some(Value::Undefined | Value::Empty) if self.used_as_number(pc, d) => Ty::Num,
+            _ => Ty::Any,
+        }
     }
 
     /// Whether the next thing done with `d` is to calculate.
@@ -1679,7 +1699,9 @@ impl<'a> Comp<'a> {
         let text = self.hint(pc, TEXT);
         let seen = self.seen(ic);
         if self.hint(pc, LONG) || !(text || self.maybe(o, Ty::Obj)) {
-            return self.heavy(pc);
+            // It may have a getter, whose registers are behind all others.
+            let base = self.code.registers as R;
+            return self.begin(pc, get_address(), d, base, false);
         }
         if self.hint(pc, MANY) {
             // Too many shapes: look it up, which leaves the homes alone.
@@ -1764,7 +1786,9 @@ impl<'a> Comp<'a> {
     fn set(&mut self, pc: usize, o: R, s: R, ic: u32) {
         let seen = self.seen(ic);
         if self.hint(pc, LONG | MANY) || !self.maybe(o, Ty::Obj) {
-            return self.heavy(pc);
+            // It may have a setter. What that gives goes where nobody looks.
+            let base = self.code.registers as R;
+            return self.begin(pc, set_address(), base, base, false);
         }
         if seen.is_empty() {
             return self.unknown();
@@ -1861,7 +1885,8 @@ impl<'a> Comp<'a> {
     }
 
     /// The address of element `k` of `o` in S2, if it is there.
-    fn element(&mut self, o: R, k: R, write: bool) {
+    /// Where it isn't, on to `other`, or it leaves.
+    fn element(&mut self, o: R, k: R, write: bool, other: Option<Label>) {
         // First the place, as it may change what is in S2.
         let i = self.place(k, S1);
         let g = self.object_of(o, S2);
@@ -1871,13 +1896,32 @@ impl<'a> Comp<'a> {
             self.look_plain(g, write, l);
             self.st.regs[o as usize].plain |= need;
         }
-        let l = self.leave(What::Element);
+        let l = other.unwrap_or_else(|| self.leave(What::Element));
         self.a.load(Width::W64, S0, g, obj_elems_len());
         // As numbers without a sign, one below 0 is very large.
         self.a.cmp32(i, S0);
         self.a.jump_if(Cond::AboveEq, l);
         self.a.load(Width::W64, S3, g, obj_elems());
         self.a.index(S2, S3, i, 4);
+        if other.is_some() || write {
+            self.a.cmp_mem_imm(S2, 0, tag::EMPTY);
+            self.a.jump_if(Cond::Eq, l);
+        }
+    }
+
+    /// Where a short way comes to an end: the engine does the instruction,
+    /// which reads these registers, without calling anything. After that it
+    /// goes on at `back`, as if the short way had done it.
+    fn aside(&mut self, at: Label, back: Label, pc: usize, reads: &[R]) {
+        let leave = self.leave(What::Op);
+        let dirty = reads.iter().filter_map(|r| self.dirty(*r)).collect();
+        self.stubs.push(Stub::Light {
+            at,
+            back,
+            pc,
+            dirty,
+            leave,
+        });
     }
 
     /// The same for typed arrays: the address, without the element's size
@@ -1937,11 +1981,26 @@ impl<'a> Comp<'a> {
     }
 
     fn get_at(&mut self, pc: usize, d: R, o: R, k: R) {
-        if self.hint(pc, TEXT) && !self.hint(pc, LONG) {
-            return self.light(pc);
-        }
-        if self.hint(pc, LONG) || !self.maybe(o, Ty::Obj) || !self.maybe(k, Ty::Num) {
+        let array = self.maybe(o, Ty::Obj) && self.maybe(k, Ty::Num);
+        let words = matches!(self.guess(o), Some(Value::Str(_)))
+            || matches!(self.guess(k), Some(Value::Str(_)));
+        if self.hint(pc, LONG) || !(array || self.hint(pc, TEXT)) {
             return self.heavy(pc);
+        }
+        if self.hint(pc, TEXT) {
+            if !array || words || !self.st.regs[o as usize].m {
+                return self.light(pc);
+            }
+            // Most often there is an element.
+            let (other, back) = (self.a.label(), self.a.label());
+            if self.ty(o) != Ty::Obj || !self.ty(k).numeric() {
+                return self.light(pc);
+            }
+            self.element(o, k, false, Some(other));
+            self.aside(other, back, pc, &[o, k]);
+            self.copy_to(d, S2, 0);
+            self.a.bind(back);
+            return;
         }
         if let Some(e) = self.typed_hint(pc, o) {
             self.typed_element(o, k, e);
@@ -1971,8 +2030,8 @@ impl<'a> Comp<'a> {
             self.have_float(d, f);
             return;
         }
-        self.element(o, k, false);
-        if !self.used_as_number(pc, d) {
+        self.element(o, k, false, None);
+        if self.probably(pc, d) == Ty::Any {
             let l = self.leave(What::Element);
             self.a.cmp_mem_imm(S2, 0, tag::EMPTY);
             self.a.jump_if(Cond::Eq, l);
@@ -2027,15 +2086,14 @@ impl<'a> Comp<'a> {
             return;
         }
         if self.hint(pc, APPEND) {
-            if !self.st.regs[o as usize].m {
-                return self.heavy(pc);
-            }
-            return self.light(pc);
+            let (other, back) = (self.a.label(), self.a.label());
+            self.element(o, k, true, Some(other));
+            self.aside(other, back, pc, &[o, k, s]);
+            self.store_to(s, S2, 0, true);
+            self.a.bind(back);
+            return;
         }
-        self.element(o, k, true);
-        let l = self.leave(What::Element);
-        self.a.cmp_mem_imm(S2, 0, tag::EMPTY);
-        self.a.jump_if(Cond::Eq, l);
+        self.element(o, k, true, None);
         self.store_to(s, S2, 0, true);
     }
 
@@ -2271,12 +2329,8 @@ impl Comp<'_> {
             }
 
             Call { d, base, n } => self.call(pc, d, base, n),
-            New { d, base, .. } => {
-                self.spill_all(pc);
-                let back = self.a.label();
-                self.long(pc, new_address(), Some(back));
-                self.called(pc, d, base, true, back);
-            }
+            New { d, base, .. } => self.begin(pc, new_address(), d, base, true),
+            Super { d, base, .. } => self.begin(pc, long_address(), d, base, true),
             Ret { s } => self.ret(Some(s)),
             RetUndef => self.ret(None),
 
@@ -3242,6 +3296,14 @@ impl Comp<'_> {
         self.a.bind(long);
         self.long(pc, call_address(), Some(back));
         self.called(pc, d, base, false, back);
+    }
+
+    /// Have the engine do something that may turn out to be a call.
+    fn begin(&mut self, pc: usize, address: u64, d: R, base: R, new: bool) {
+        self.spill_all(pc);
+        let back = self.a.label();
+        self.long(pc, address, Some(back));
+        self.called(pc, d, base, new, back);
     }
 
     /// Leave unless the register has this very object.

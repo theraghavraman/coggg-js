@@ -130,6 +130,12 @@ pub fn effect(op: Op) -> Effect {
             e.writes.range(base as usize + 1, 256);
             e.writes.add(d);
         }
+        Super { d, base, n, nt } => {
+            e.reads.range(base as usize, base as usize + 2 + n as usize);
+            e.reads.add(nt);
+            e.writes.range(base as usize + 1, 256);
+            e.writes.add(d);
+        }
         Add { d, a, b }
         | Sub { d, a, b }
         | Mul { d, a, b }
