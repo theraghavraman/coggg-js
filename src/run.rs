@@ -12,23 +12,20 @@ use crate::vm::*;
 use std::cmp::Ordering;
 use std::rc::Rc;
 
-/// What to do after an error went up through functions without a handler.
 /// How to go on after an instruction.
-enum Flow {
+pub(crate) enum Flow {
     Next,
     /// Another function is running now.
     Reload,
     Return(Value),
 }
 
+/// What to do after an error went up through functions without a handler.
 enum Unwound {
     Go,
     Return(Value),
     Fail(Halt),
 }
-
-/// A global `let` or `const` in a [`Cache`].
-const LEXICAL: u32 = u32::MAX - 2;
 
 impl Vm {
     /// Run the function that was entered last until it returns.
@@ -166,13 +163,40 @@ impl Vm {
                 continue;
             }};
         }
+        /// Go over to machine code at an address, or if that is 0, at the
+        /// beginning of the running function or the loop it is in.
+        macro_rules! native {
+            ($to:expr) => {{
+                let mut to: usize = $to;
+                self.stack = stack;
+                let f = self.frames.top();
+                f.pc = pc as u32;
+                std::mem::swap(&mut code, &mut f.code);
+                if to == 0 {
+                    to = self.hot(pc).unwrap_or(0);
+                }
+                if to != 0 {
+                    if let Flow::Return(v) = self.run_native(to)? {
+                        return Ok(v);
+                    }
+                }
+                stack = std::mem::take(&mut self.stack);
+                load!();
+            }};
+        }
         load!();
+        if pc == 0 && code.jit.called() {
+            native!(0);
+        }
         loop {
             let op = &ops[pc];
             #[cfg(feature = "stats")]
             stats::count(op);
             pc += 1;
             let mut safe = false;
+            // Whether to go on in machine code, and where if that is known.
+            let mut hot = false;
+            let mut to = 0;
             macro_rules! pause {
                 () => {{
                     self.fuel -= 1;
@@ -188,7 +212,11 @@ impl Vm {
                     let t = $t as usize;
                     if t < pc {
                         pc = t;
-                        pause!();
+                        if code.jit.round() {
+                            hot = true;
+                        } else {
+                            pause!();
+                        }
                     } else {
                         pc = t;
                         continue;
@@ -520,10 +548,15 @@ impl Vm {
                                     f.argc = n as u32;
                                     f.ret = d;
                                     f.flags = 0;
+                                    f.back = 0;
                                     (base, pc, env) = (at, 0, new);
                                     ops = &code.ops;
                                     regs = window!();
-                                    pause!();
+                                    if code.jit.called() {
+                                        hot = true;
+                                    } else {
+                                        pause!();
+                                    }
                                 }
                             }
                             Kind::Native(f) => {
@@ -595,10 +628,15 @@ impl Vm {
                                 f.argc = n as u32;
                                 f.ret = d;
                                 f.flags = CONSTRUCT;
+                                f.back = 0;
                                 (base, pc, env) = (at, 0, new);
                                 ops = &code.ops;
                                 regs = window!();
-                                pause!();
+                                if code.jit.called() {
+                                    hot = true;
+                                } else {
+                                    pause!();
+                                }
                             }
                         }
                     }
@@ -608,6 +646,7 @@ impl Vm {
                     let plain = f.flags & CONSTRUCT == 0 || matches!(r!(s), Value::Obj(_));
                     if f.flags & (ENTRY | ASYNC | LEARN) == 0 && plain {
                         let ret = f.ret;
+                        to = f.back;
                         let v = std::mem::take(&mut r!(s));
                         if f.more.is_some() {
                             f.more = None;
@@ -616,13 +655,16 @@ impl Vm {
                         self.frames.leave();
                         load!();
                         r!(ret) = v;
-                        continue;
+                        if to == 0 {
+                            continue;
+                        }
                     }
                 }
                 Op::RetUndef => {
                     let f = self.frames.top();
                     if f.flags & (ENTRY | ASYNC | LEARN) == 0 {
                         let ret = f.ret;
+                        to = f.back;
                         let v = if f.flags & CONSTRUCT != 0 {
                             std::mem::take(&mut r!(0))
                         } else {
@@ -635,7 +677,9 @@ impl Vm {
                         self.frames.leave();
                         load!();
                         r!(ret) = v;
-                        continue;
+                        if to == 0 {
+                            continue;
+                        }
                     }
                 }
 
@@ -893,11 +937,18 @@ impl Vm {
                 }
                 _ => {}
             }
+            if hot || to != 0 {
+                native!(to);
+                continue;
+            }
             self.pc = if safe { pc } else { pc - 1 };
             self.stack = stack;
             let mut at = pc;
             let op = if safe { Op::Safe } else { ops[pc - 1] };
             std::mem::swap(&mut code, &mut self.frames.top().code);
+            if !safe {
+                self.odd(pc - 1);
+            }
             let how = self.exec_slow(op, base, &mut at)?;
             pc = at;
             match how {
@@ -910,8 +961,18 @@ impl Vm {
                     regs = window!();
                 }
                 Flow::Reload => {
+                    // Whoever called may want to go on in machine code.
+                    let back = std::mem::take(&mut self.jit.back);
+                    if back != 0 {
+                        if let Flow::Return(v) = self.run_native(back)? {
+                            return Ok(v);
+                        }
+                    }
                     stack = std::mem::take(&mut self.stack);
                     load!();
+                    if pc == 0 && code.jit.called() {
+                        native!(0);
+                    }
                 }
                 Flow::Return(v) => return Ok(v),
             }
@@ -922,7 +983,7 @@ impl Vm {
     /// whatever it has no short way for.
     #[inline(never)]
     #[allow(clippy::cognitive_complexity)]
-    fn exec_slow(&mut self, op: Op, base: usize, pc: &mut usize) -> Res<Flow> {
+    pub(crate) fn exec_slow(&mut self, op: Op, base: usize, pc: &mut usize) -> Res<Flow> {
         let code = &self.frames.top().code.clone();
         self.sp = base + code.registers as usize;
         macro_rules! r {
@@ -953,6 +1014,7 @@ impl Vm {
                     return Ok(Flow::Return(v));
                 }
                 self.give(f.ret, v);
+                self.jit.back = f.back;
                 return Ok(Flow::Reload);
             }};
         }
@@ -2638,6 +2700,7 @@ impl Vm {
                 let own = at == start;
                 debug_assert!(attrs & ACC == 0);
                 if own || !self.heap.has_flag(start, flag::DICT) {
+                    code.jit.seen(ic, code.caches[ic as usize].get());
                     code.caches[ic as usize].set(Cache {
                         shape: self.heap.obj(start).shape,
                         epoch: self.heap.epoch,
@@ -2667,6 +2730,7 @@ impl Vm {
             let plain = x.flags & (flag::DICT | flag::PROTO | flag::FIXED | flag::LAZY) == 0;
             if let Some((slot, attrs)) = self.heap.find(id, k) {
                 if attrs & (ACC | W) == W {
+                    code.jit.seen(ic, code.caches[ic as usize].get());
                     code.caches[ic as usize].set(Cache {
                         shape: self.heap.obj(id).shape,
                         epoch: 0,
@@ -2687,6 +2751,7 @@ impl Vm {
                     });
                 // Only if this one property was all that changed.
                 if added && self.heap.follows(before, self.heap.obj(id).shape) {
+                    code.jit.seen(ic, code.caches[ic as usize].get());
                     code.caches[ic as usize].set(Cache {
                         shape: before,
                         epoch: self.heap.epoch,
@@ -3614,6 +3679,7 @@ impl Vm {
     /// Take the running function off the stack, to go on later.
     fn park(&mut self) -> ObjId {
         let mut f = self.frames.pop().expect("a frame");
+        f.back = 0;
         let size = f.code.registers as usize;
         let mut registers = Vec::with_capacity(size);
         let base = f.base as usize;
@@ -3644,7 +3710,7 @@ impl Vm {
     /// A generator's parameters are done: make the generator object.
     fn start(&mut self) -> Res<(Frame, Value)> {
         let f = self.frames.last().expect("a frame");
-        let (func, flags, ret) = (f.func, f.flags, f.ret);
+        let (func, flags, ret, back) = (f.func, f.flags, f.ret, f.back);
         let (proto, is_async) = if func == u32::MAX {
             (None, false)
         } else {
@@ -3676,6 +3742,7 @@ impl Vm {
         let f = Frame {
             flags,
             ret,
+            back,
             ..Default::default()
         };
         Ok((f, Value::Obj(o)))
@@ -3894,38 +3961,52 @@ pub mod stats {
     use std::cell::RefCell;
     use std::collections::HashMap;
 
+    #[derive(Default)]
+    struct All {
+        /// What the interpreter ran, by kind.
+        ops: HashMap<std::mem::Discriminant<Op>, (Op, u64)>,
+        /// What machine code asked the engine to do: how, in which line.
+        asked: HashMap<(&'static str, String, u32), u64>,
+    }
     thread_local! {
-        static ALL: RefCell<(HashMap<(String, String), u64>, String, u64)> = Default::default();
+        static ALL: RefCell<All> = Default::default();
+        static ON: bool = std::env::var_os("CJS_STATS").is_some();
     }
 
     pub fn count(op: &Op) {
-        let name = format!("{op:?}");
-        let name = name.split(' ').next().unwrap_or("").to_string();
-        ALL.with_borrow_mut(|a| {
-            let last = std::mem::replace(&mut a.1, name.clone());
-            *a.0.entry((last, name)).or_default() += 1;
-            a.2 += 1;
-        });
+        if ON.with(|x| *x) {
+            ALL.with_borrow_mut(|a| {
+                a.ops
+                    .entry(std::mem::discriminant(op))
+                    .or_insert((*op, 0))
+                    .1 += 1;
+            });
+        }
+    }
+    pub fn asked(how: &'static str, code: &crate::code::Code, pc: usize) {
+        if ON.with(|x| *x) {
+            let source = code.source.as_ref();
+            let line = source.map_or(0, |s| s.place(code.place(pc)).0);
+            let op = format!("{:?}", code.ops[pc]);
+            ALL.with_borrow_mut(|a| *a.asked.entry((how, op, line)).or_default() += 1);
+        }
     }
 
     pub fn show() {
         ALL.with_borrow(|a| {
-            let mut one: HashMap<&str, u64> = HashMap::new();
-            for (k, v) in &a.0 {
-                *one.entry(&k.1).or_default() += v;
+            let mut ops: Vec<_> = a.ops.values().collect();
+            ops.sort_by_key(|x| std::cmp::Reverse(x.1));
+            eprintln!("interpreted {}", ops.iter().map(|x| x.1).sum::<u64>());
+            for (op, n) in ops.iter().take(20) {
+                let name = format!("{op:?}");
+                eprintln!("{n:10} {}", name.split(' ').next().unwrap_or(""));
             }
-            let share = |v: u64| 100.0 * v as f64 / a.2 as f64;
-            let mut one: Vec<_> = one.into_iter().collect();
-            one.sort_by_key(|x| std::cmp::Reverse(x.1));
-            eprintln!("{} instructions", a.2);
-            one.iter()
-                .take(30)
-                .for_each(|x| eprintln!("{:5.1} {}", share(x.1), x.0));
-            let mut two: Vec<_> = a.0.iter().collect();
-            two.sort_by_key(|x| std::cmp::Reverse(x.1));
-            two.iter()
-                .take(40)
-                .for_each(|x| eprintln!("{:5.1} {} {}", share(*x.1), x.0 .0, x.0 .1));
+            let mut asked: Vec<_> = a.asked.iter().collect();
+            asked.sort_by_key(|x| std::cmp::Reverse(x.1));
+            eprintln!("asked {}", asked.iter().map(|x| x.1).sum::<u64>());
+            for ((how, op, line), n) in asked.iter().take(40) {
+                eprintln!("{n:10} {how} {op} line {line}");
+            }
         });
     }
 }

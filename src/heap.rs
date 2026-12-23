@@ -24,6 +24,10 @@ pub const WEC: u8 = W | E | C;
 pub const WC: u8 = W | C;
 
 /// What is special about an object.
+pub const KIND_FUNCTION: u8 = 8;
+pub const KIND_BUFFER: u8 = 64;
+pub const KIND_TYPED: u8 = 65;
+
 pub mod flag {
     pub const FIXED: u16 = 1; // nothing may be added
     pub const PROTO: u16 = 2; // used as a prototype
@@ -89,7 +93,9 @@ pub struct Obj {
     pub ext: Option<Box<Ext>>,
 }
 
+/// The first byte says which it is; machine code asks for the numbered ones.
 #[derive(Debug, Default)]
+#[repr(C, u8)]
 pub enum Kind {
     #[default]
     Ordinary,
@@ -97,7 +103,7 @@ pub enum Kind {
     Arguments,
     /// `arguments` that change with the parameters.
     Mapped(Box<Mapped>),
-    Function(Box<Closure>),
+    Function(Box<Closure>) = KIND_FUNCTION,
     Native(Box<Native>),
     Bound(Box<Bound>),
     Error,
@@ -123,8 +129,8 @@ pub enum Kind {
     Generator(Box<Coroutine>),
     AsyncGenerator(Box<AsyncGenerator>),
     Proxy(Box<Proxy>),
-    Buffer(Box<Buffer>),
-    Typed(Box<Typed>),
+    Buffer(Box<Buffer>) = KIND_BUFFER,
+    Typed(Box<Typed>) = KIND_TYPED,
     View(Box<Typed>),
     /// A module seen as an object.
     Namespace(u32),
@@ -352,6 +358,7 @@ pub struct Buffer {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 pub enum Elem {
     I8,
     U8,

@@ -992,6 +992,8 @@ pub struct Cache {
 }
 
 pub const OWN: u32 = u32::MAX;
+/// A global `let` or `const`; `slot` says which.
+pub const LEXICAL: u32 = u32::MAX - 2;
 /// The property isn't there: adding it leads to the shape in `epoch`'s place.
 pub const ADD: u32 = u32::MAX - 1;
 
@@ -1137,6 +1139,27 @@ pub struct Proto {
     pub code: OnceCell<Rc<Code>>,
 }
 
+impl Proto {
+    /// A function without anything in it.
+    #[cfg(feature = "jit")]
+    pub(crate) fn empty() -> Proto {
+        let nothing = JsStr::from("");
+        Proto {
+            name: crate::names::LENGTH,
+            kind: FnKind::Normal,
+            is_async: false,
+            is_gen: false,
+            strict: true,
+            length: 0,
+            start: 0,
+            end: 0,
+            source: Source::new(nothing.clone(), nothing),
+            pending: RefCell::default(),
+            code: OnceCell::new(),
+        }
+    }
+}
+
 /// A function's instructions and what belongs to them.
 #[derive(Debug, Default)]
 pub struct Code {
@@ -1164,6 +1187,8 @@ pub struct Code {
     pub source: Option<Rc<Source>>,
     /// Which slot of its memory each parameter has, for `arguments`.
     pub mapped: Vec<Option<u32>>,
+    /// Its machine code, if it runs often.
+    pub jit: crate::jit::CodeJit,
 }
 
 impl Code {
