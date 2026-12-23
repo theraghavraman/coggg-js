@@ -432,7 +432,7 @@ impl Vm {
                 x.done = true;
                 x.co = Coroutine::default();
             }
-            let delegates = |f: &Frame| matches!(f.code.ops[f.pc - 1], Op::YieldStar { .. });
+            let delegates = |f: &Frame| matches!(f.code.ops[f.pc as usize - 1], Op::YieldStar { .. });
             let inner = !x.done && how == 2 && x.co.frame.as_deref().is_some_and(delegates);
             if !x.done && !inner {
                 self.gen_go(g, how, v)?;

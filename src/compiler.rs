@@ -130,6 +130,10 @@ pub(crate) struct Comp<'a> {
     pub derived: bool,
     /// An arrow function or direct `eval`: `this` is that of the code around.
     allow: Allow,
+    /// Up to which register variables go.
+    room: R,
+    /// It ran out of registers.
+    full: bool,
         borrows_this: bool,
     scopes: Vec<LocalScope>,
     outer: Option<Rc<Chain>>,
@@ -157,7 +161,11 @@ pub(crate) enum How {
     Assign,
 }
 
-const MAX_REGISTERS: u16 = 60_000;
+const MAX_REGISTERS: R = 250;
+/// Most registers for variables; more of them go to memory.
+const FOR_VARIABLES: R = 190;
+/// The same for a function that needs many registers for other things.
+const FOR_FEW: R = 30;
 
 /// Make the code of a function when it is first needed.
 pub fn compile(p: &Pending, atoms: &mut Atoms) -> PResult<Code> {
@@ -169,9 +177,17 @@ pub fn compile(p: &Pending, atoms: &mut Atoms) -> PResult<Code> {
             chain,
             named,
         } => {
-            let mut c = Comp::new(atoms, unit.clone(), func, chain.clone());
-            c.function(func, *named)?;
-            c.finish()
+            let mut try_with = |room: R| {
+                let mut c = Comp::new(atoms, unit.clone(), func, chain.clone());
+                c.room = room;
+                let r = c.function(func, *named);
+                let full = c.full;
+                (r.and_then(|_| c.finish()), full)
+            };
+            match try_with(FOR_VARIABLES) {
+                (_, true) => try_with(FOR_FEW).0,
+                (r, _) => r,
+            }
         }
     }
 }
@@ -183,10 +199,18 @@ pub fn compile_program(
     chain: Option<Rc<Chain>>,
     atoms: &mut Atoms,
 ) -> PResult<Code> {
-    let mut c = Comp::new(atoms, unit.clone(), &prog.func, chain);
-    c.borrows_this = matches!(unit.mode, Mode::Eval { direct: true, .. });
-    c.program(prog)?;
-    c.finish()
+    let mut try_with = |room: R| {
+        let mut c = Comp::new(atoms, unit.clone(), &prog.func, chain.clone());
+        c.borrows_this = matches!(unit.mode, Mode::Eval { direct: true, .. });
+        c.room = room;
+        let r = c.program(prog);
+        let full = c.full;
+        (r.and_then(|_| c.finish()), full)
+    };
+    match try_with(FOR_VARIABLES) {
+        (_, true) => try_with(FOR_FEW).0,
+        (r, _) => r,
+    }
 }
 
 fn default_ctor(derived: bool, atoms: &mut Atoms) -> Code {
@@ -262,6 +286,8 @@ impl<'a> Comp<'a> {
             derived: false,
             borrows_this: false,
             allow: Allow::default(),
+            room: FOR_VARIABLES,
+            full: false,
             scopes: Vec::new(),
             outer,
             next: 0,
@@ -302,6 +328,7 @@ impl<'a> Comp<'a> {
     pub fn tmp(&mut self) -> R {
         let r = self.next;
         if r >= MAX_REGISTERS {
+            self.full = true;
             self.fail("The function is too large");
             return 0;
         }
@@ -392,37 +419,8 @@ impl<'a> Comp<'a> {
         let labels = &self.labels;
         let at = |t: &mut u32| *t = labels[*t as usize].unwrap_or(0);
         for o in &mut self.code.ops {
-            match o {
-                Op::Jump { t }
-                | Op::JTrue { t, .. }
-                | Op::JFalse { t, .. }
-                | Op::JNullish { t, .. }
-                | Op::JNotNullish { t, .. }
-                | Op::JUndef { t, .. }
-                | Op::JNotUndef { t, .. }
-                | Op::JLt { t, .. }
-                | Op::JLe { t, .. }
-                | Op::JGt { t, .. }
-                | Op::JGe { t, .. }
-                | Op::JNotLt { t, .. }
-                | Op::JNotLe { t, .. }
-                | Op::JNotGt { t, .. }
-                | Op::JNotGe { t, .. }
-                | Op::JSEq { t, .. }
-                | Op::JSNe { t, .. }
-                | Op::JEq { t, .. }
-                | Op::JNe { t, .. }
-                | Op::JLtI { t, .. }
-                | Op::JNotLtI { t, .. }
-                | Op::JSEqI { t, .. }
-                | Op::JSNeI { t, .. }
-                | Op::Step { t, .. }
-                | Op::AsyncStepDone { t, .. }
-                | Op::ForInNext { t, .. }
-                | Op::JResumed { t }
-                | Op::DelegateDone { t, .. }
-                | Op::Dispose { t, .. } => at(t),
-                _ => {}
+            if let Some(t) = o.target() {
+                at(t);
             }
         }
         for h in &mut self.code.handlers {
@@ -456,9 +454,19 @@ impl<'a> Comp<'a> {
         };
         let mut slots: QuickMap<Atom, (u32, VarKind)> = Default::default();
         let (mut slot, mut defined, mut imports) = (0, 0, 0);
+        // Those that find no register go to memory too.
+        let given = |a: Atom| fixed.iter().any(|f| f.0 == a);
+        let mut left = self.room.saturating_sub(self.next) as usize;
+        let mut in_memory: Vec<bool> = Vec::with_capacity(vars.len());
+        for v in vars {
+            let free = v.captured || (given(v.name) && !v.early);
+            in_memory.push(v.captured || (!free && left == 0));
+            left = left.saturating_sub(!free as usize);
+        }
         for unset in [false, true] {
-            for v in vars.iter().filter(|v| v.kind.unset_first() == unset) {
-                if !v.captured {
+            let all = vars.iter().zip(&in_memory);
+            for (v, there) in all.filter(|v| v.0.kind.unset_first() == unset) {
+                if !there {
                     continue;
                 }
                 let mut at = slot;
@@ -501,7 +509,8 @@ impl<'a> Comp<'a> {
         }
         let first = self.next;
         let mut unset = Vec::new();
-        for v in vars.iter().filter(|v| !v.captured) {
+        let in_registers = || vars.iter().zip(&in_memory).filter(|v| !v.1).map(|v| v.0);
+        for v in in_registers() {
             if v.kind == VarKind::FnName && !v.used {
                 continue;
             }
@@ -522,7 +531,7 @@ impl<'a> Comp<'a> {
         }
         // Registers hold old values: `var`s begin undefined.
         let plain = |k: VarKind| matches!(k, VarKind::Var | VarKind::Hidden);
-        if self.next > first && vars.iter().any(|v| !v.captured && plain(v.kind)) {
+        if self.next > first && in_registers().any(|v| plain(v.kind)) {
             self.op(Op::Clear {
                 a: first,
                 b: self.next,
@@ -727,13 +736,8 @@ impl<'a> Comp<'a> {
                 }
             }
             Place::Env { depth, slot } if f.check => {
-                let name = self.name(a);
-                self.op(Op::GetEnvChecked {
-                    d,
-                    depth,
-                    slot: slot as u16,
-                    name,
-                });
+                self.code.checked.push((self.here(), a));
+                self.op(Op::GetEnvChecked { d, depth, slot });
             }
             p => {
                 self.fetch(p, d);
@@ -931,15 +935,18 @@ impl<'a> Comp<'a> {
         if count > 60_000 {
             self.fail("Too many parameters");
         }
+        // Very many parameters are taken from a list instead.
+        let listed = count > 100;
+        let count = if listed { 0 } else { count };
         self.code.params = count as u32;
-        self.code.extra = self.info.args || f.rest.is_some();
+        self.code.extra = self.info.args || f.rest.is_some() || listed;
         self.next = 0;
         (0..=count).for_each(|_| {
             self.tmp();
         });
         self.place(f.start);
         if self.info.this && !f.strict && f.kind != FnKind::Arrow {
-            self.op(Op::CoerceThis);
+            self.code.old_this = true;
         }
         if f.kind == FnKind::Ctor {
             let d = self.tmp();
@@ -965,8 +972,8 @@ impl<'a> Comp<'a> {
         let split = f.scope != f.body_scope.id;
         let mut fixed = Vec::new();
         for (i, p) in f.params.iter().enumerate() {
-            if let Pat::Ident(a, _) = p.pat {
-                fixed.push((a, i as R + 1));
+            if let (Pat::Ident(a, _), false) = (&p.pat, listed) {
+                fixed.push((*a, i as R + 1));
             }
         }
         self.enter(f.scope, &fixed, false);
@@ -1004,8 +1011,21 @@ impl<'a> Comp<'a> {
                 }
             }
         }
+        let list = self.next;
+        if listed {
+            let d = self.tmp();
+            self.op(Op::RestArgs { d, from: 0 });
+            self.tmp();
+        }
         for (i, p) in f.params.iter().enumerate() {
-            let r = i as R + 1;
+            let r = if listed {
+                let k = list + 1;
+                self.op(Op::Int { d: k, v: i as i32 });
+                self.op(Op::GetAt { d: k, o: list, k });
+                k
+            } else {
+                i as R + 1
+            };
             if let Some(e) = &p.init {
                 let given = self.label();
                 self.op(Op::JNotUndef { s: r, t: given });
@@ -1020,7 +1040,7 @@ impl<'a> Comp<'a> {
                 Pat::Ident(a, _) => {
                     // A later parameter with the same name wins.
                     let last = fixed.iter().rev().find(|f| f.0 == *a);
-                    if last.is_some_and(|f| f.1 == r) {
+                    if listed || last.is_some_and(|f| f.1 == r) {
                         self.store(*a, u32::MAX, r, How::Init);
                     }
                 }
@@ -1029,8 +1049,13 @@ impl<'a> Comp<'a> {
         }
         if let Some(p) = &f.rest {
             let d = self.tmp();
-            let from = count as u16;
-            self.op(Op::RestArgs { d, from });
+            if listed {
+                // Without those that parameters took.
+                self.op(Op::Move { d, s: list });
+                self.op(Op::ListFrom { a: d, n: f.params.len() as u16 });
+            } else {
+                self.op(Op::RestArgs { d, from: count as u16 });
+            }
             self.bind(p, d, How::Init)?;
             self.next = d;
         }
@@ -1261,7 +1286,7 @@ impl<'a> Comp<'a> {
                 self.fetch(place, o);
                 let there = self.label();
                 self.op(Op::JNotUndef { s: o, t: there });
-                self.op(Op::NewObject { d: o });
+                self.op(Op::NewObject { d: o, room: 0 });
                 let v = self.tmp();
                 self.op(Op::Null { d: v });
                 self.op(Op::SetProto { o, s: v });
@@ -1672,11 +1697,15 @@ impl<'a> Comp<'a> {
                 self.store(n::STAR_DEFAULT, u32::MAX, d, How::Init);
             }
             S::Return(e) => {
-                let v = self.tmp();
-                match e {
-                    Some(e) => self.ex(e, v)?,
-                    None => self.op(Op::Undef { d: v }),
-                }
+                let v = match e {
+                    Some(e) if self.ctxs.is_empty() => self.any(e)?,
+                    Some(e) => self.kept(e)?,
+                    None => {
+                        let v = self.tmp();
+                        self.op(Op::Undef { d: v });
+                        v
+                    }
+                };
                 if self.is_async && self.is_gen && e.is_some() {
                     self.op(Op::Await { d: v, s: v });
                 }

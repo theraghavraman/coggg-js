@@ -60,6 +60,8 @@ fn run() -> i32 {
             finish(&mut vm, r)
         }
     };
+    #[cfg(feature = "stats")]
+    cognet_js::stats::show();
     if time {
         eprintln!("{:.1} ms", start.elapsed().as_secs_f64() * 1000.0);
     }

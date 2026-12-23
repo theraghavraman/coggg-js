@@ -78,6 +78,18 @@ impl Comp<'_> {
                 }
             }
             E::This => return Ok(self.this(e.pos)),
+            E::Update {
+                inc,
+                prefix: true,
+                target,
+            } => {
+                // The variable itself is the value.
+                if let Some(r) = self.own_register(target) {
+                    self.place(e.pos);
+                    self.op(if *inc { Op::Inc { d: r, s: r } } else { Op::Dec { d: r, s: r } });
+                    return Ok(r);
+                }
+            }
             _ => {}
         }
         let d = self.tmp();
@@ -87,7 +99,8 @@ impl Comp<'_> {
 
     /// The first of two operands: kept safe if the second changes variables.
     fn first(&mut self, a: &Expr, b: &Expr) -> PResult<R> {
-        if matches!(strip(a).e, E::Ident(_)) && changes(b, 4) {
+        let is_variable = matches!(strip(a).e, E::Ident(_) | E::Update { prefix: true, .. });
+        if is_variable && changes(b, 4) {
             let d = self.tmp();
             self.ex(a, d)?;
             return Ok(d);
@@ -188,6 +201,11 @@ impl Comp<'_> {
             BinOp::BitAnd => Op::BitAndI { d, a, v },
             BinOp::Shr => Op::ShrI { d, a, v: v & 31 },
             BinOp::BitOr if v == 0 => Op::ShrI { d, a, v: 0 },
+            BinOp::BitOr => Op::BitOrI { d, a, v },
+            BinOp::Shl => Op::ShlI { d, a, v: v & 31 },
+            BinOp::UShr => Op::UShrI { d, a, v: v & 31 },
+            BinOp::Add => Op::AddN { d, a, v },
+            BinOp::Mul => Op::MulI { d, a, v },
             _ => return false,
         });
         true
@@ -468,6 +486,12 @@ impl Comp<'_> {
     fn text(&mut self, q: &[Quasi], x: &[Expr], d: R) -> PResult<()> {
         let from = self.next;
         for (i, piece) in q.iter().enumerate() {
+            if self.next - from > 60 {
+                // Join what there is so far.
+                let n = self.next - from;
+                self.op(Op::Text { d: from, from, n });
+                self.next = from + 1;
+            }
             let s = piece.cooked.as_ref().expect("checked");
             if !s.is_empty() || (i == 0 && x.is_empty()) {
                 let t = self.tmp();
@@ -563,7 +587,8 @@ impl Comp<'_> {
     }
 
     fn object(&mut self, props: &[Prop], o: R) -> PResult<()> {
-        self.op(Op::NewObject { d: o });
+        let room = props.len().min(64) as u8;
+        self.op(Op::NewObject { d: o, room });
         for p in props {
             let mark = self.next;
             match p {
@@ -738,8 +763,8 @@ impl Comp<'_> {
 
     /// Arguments into the next registers: how many, or `None` if they are in
     /// one array.
-    fn args(&mut self, args: &[Item]) -> PResult<Option<u16>> {
-        if args.iter().any(|a| matches!(a, Item::Spread(_))) {
+    fn args(&mut self, args: &[Item]) -> PResult<Option<u8>> {
+        if args.len() > 60 || args.iter().any(|a| matches!(a, Item::Spread(_))) {
             let a = self.tmp();
             self.array(args, a)?;
             return Ok(None);
@@ -750,7 +775,7 @@ impl Comp<'_> {
                 self.ex(e, t)?;
             }
         }
-        Ok(Some(args.len() as u16))
+        Ok(Some(args.len() as u8))
     }
 
     /// The function to call into `base` and its `this` into the next one.
@@ -858,7 +883,10 @@ impl Comp<'_> {
                     self.ex(e, t)?;
                 }
                 self.place(e.pos);
-                let n = x.len() as u16 + 1;
+                if x.len() > 200 {
+                    self.fail("Too many values in a template");
+                }
+                let n = x.len() as u8 + 1;
                 self.op(Op::Call { d, base, n });
             }
             E::Call(f, args, opt) => {
@@ -953,10 +981,38 @@ impl Comp<'_> {
                         (Lt, false) => Some(Op::JNotLtI { a, v, t }),
                         (SEq, true) | (SNe, false) => Some(Op::JSEqI { a, v, t }),
                         (SNe, true) | (SEq, false) => Some(Op::JSNeI { a, v, t }),
+                        (Le, true) => Some(Op::JLeI { a, v, t }),
+                        (Le, false) => Some(Op::JNotLeI { a, v, t }),
+                        (Gt, true) => Some(Op::JGtI { a, v, t }),
+                        (Gt, false) => Some(Op::JNotGtI { a, v, t }),
+                        (Ge, true) => Some(Op::JGeI { a, v, t }),
+                        (Ge, false) => Some(Op::JNotGeI { a, v, t }),
+                        (Eq, true) | (Ne, false) => Some(Op::JEqI { a, v, t }),
+                        (Ne, true) | (Eq, false) => Some(Op::JNeI { a, v, t }),
                         _ => None,
                     };
                     if let Some(o) = o {
                         self.place(e.pos);
+                        self.op(o);
+                        self.next = mark;
+                        return Ok(());
+                    }
+                }
+                let is_null = matches!(strip(y).e, E::Null);
+                let is_undefined = matches!(strip(y).e, E::Ident(n::N_UNDEFINED))
+                    && matches!(self.find(n::N_UNDEFINED, 0).place, Place::Global);
+                if is_null || is_undefined {
+                    let s = a;
+                    let o = match (op, sense) {
+                        (Eq, true) | (Ne, false) => Some(Op::JNullish { s, t }),
+                        (Ne, true) | (Eq, false) => Some(Op::JNotNullish { s, t }),
+                        (SEq, true) | (SNe, false) if is_null => Some(Op::JNull { s, t }),
+                        (SNe, true) | (SEq, false) if is_null => Some(Op::JNotNull { s, t }),
+                        (SEq, true) | (SNe, false) => Some(Op::JUndef { s, t }),
+                        (SNe, true) | (SEq, false) => Some(Op::JNotUndef { s, t }),
+                        _ => None,
+                    };
+                    if let Some(o) = o {
                         self.op(o);
                         self.next = mark;
                         return Ok(());
@@ -1263,6 +1319,16 @@ impl Comp<'_> {
         Ok(())
     }
 
+    /// The register of a variable that may be changed right there.
+    fn own_register(&self, e: &Expr) -> Option<R> {
+        use crate::resolve::VarKind::*;
+        let E::Ident(a) = strip(e).e else { return None };
+        if matches!(self.find(a, e.pos).kind, Const | FnName) {
+            return None;
+        }
+        self.register_of(a, strip(e).pos)
+    }
+
     fn update(
         &mut self,
         inc: bool,
@@ -1296,10 +1362,15 @@ impl Comp<'_> {
                     }
                     Some(d) => {
                         // `x = x++` must end with the old value.
-                        let old = self.tmp();
-                        self.op(Op::ToNumeric { d: old, s: r });
-                        self.op(step(r, old));
-                        self.op(Op::Move { d, s: old });
+                        let old = if d == r { self.tmp() } else { d };
+                        self.op(if inc {
+                            Op::PostInc { d: old, s: r }
+                        } else {
+                            Op::PostDec { d: old, s: r }
+                        });
+                        if old != d {
+                            self.op(Op::Move { d, s: old });
+                        }
                     }
                 }
                 return Ok(());
@@ -1410,7 +1481,11 @@ impl Comp<'_> {
                 self.place(*pos);
                 self.op(Op::NeedObject { s: v });
                 let from = self.next;
-                if rest.is_some() {
+                let many = props.len() > 40;
+                if rest.is_some() && many {
+                    self.tmp();
+                    self.op(Op::NewArray { d: from, room: 0 });
+                } else if rest.is_some() {
                     // The names taken so far, side by side.
                     props.iter().for_each(|_| {
                         self.tmp();
@@ -1430,8 +1505,12 @@ impl Comp<'_> {
                     }
                     let (key, _) = self.key(k)?;
                     if rest.is_some() {
-                        let d = from + i as R;
-                        self.op(Op::Move { d, s: key });
+                        if many {
+                            self.op(Op::Push { a: from, s: key });
+                        } else {
+                            let d = from + i as R;
+                            self.op(Op::Move { d, s: key });
+                        }
                     }
                     let target = self.early_target(&e.pat, how)?;
                     let r = self.tmp();
@@ -1443,7 +1522,7 @@ impl Comp<'_> {
                 if let Some(p) = rest {
                     let target = self.early_target(p, how)?;
                     let d = self.tmp();
-                    let n = props.len() as u16;
+                    let n = if many { 255 } else { props.len() as u8 };
                     self.op(Op::Rest { d, s: v, from, n });
                     match target {
                         Some(t) => self.write(&t, d, *pos),

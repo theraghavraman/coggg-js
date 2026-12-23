@@ -22,6 +22,8 @@ pub mod parser;
 pub mod regexp;
 pub mod resolve;
 mod run;
+#[cfg(feature = "stats")]
+pub use run::stats;
 pub mod stack;
 pub mod string;
 pub mod unicode;

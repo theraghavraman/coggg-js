@@ -13,6 +13,10 @@ name = "cognet_js"
 name = "cjs"
 path = "src/bin/cjs.rs"
 
+[features]
+# Count which instructions run; for work on the engine itself.
+stats = []
+
 [dependencies]
 
 [profile.release]

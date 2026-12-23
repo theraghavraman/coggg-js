@@ -116,7 +116,7 @@ pub enum Kind {
     Registry(Box<Registry>),
     ArrayIter(Box<ArrayIter>),
     TableIter(Box<TableIter>),
-    StringIter(JsStr, usize),
+    StringIter(Box<(JsStr, usize)>),
     RegExpIter(Box<RegExpIter>),
     ForIn(Box<ForIn>),
     Promise(Box<Promise>),
@@ -130,8 +130,8 @@ pub enum Kind {
     Namespace(u32),
     Helper(Box<Helper>),
     /// An iterator wrapped to have the usual methods.
-    Wrapped(Value, Value),
-    AsyncFromSync(Value, Value),
+    Wrapped(Box<(Value, Value)>),
+    AsyncFromSync(Box<(Value, Value)>),
     /// Things to dispose of; the flag says `await`.
     Stack(Box<Disposables>),
     /// Something of the host's.
@@ -154,6 +154,29 @@ pub struct Closure {
     pub home: Option<ObjId>,
     /// For classes: sets the fields of new objects.
     pub fields: Option<ObjId>,
+    pub made: Made,
+}
+
+/// What is known about the objects `new` makes with a function.
+#[derive(Clone, Copy, Debug)]
+pub struct Made {
+    /// The function's own shape, and where its `prototype` is.
+    pub of: u32,
+    pub slot: u32,
+    pub proto: u32,
+    /// The shape the objects begin with, and how many properties they get.
+    pub shape: u32,
+    pub room: u32,
+}
+
+impl Made {
+    pub const UNKNOWN: Made = Made {
+        of: u32::MAX,
+        slot: 0,
+        proto: 0,
+        shape: 0,
+        room: 0,
+    };
 }
 
 /// Where a built-in function's arguments are: on the stack.
@@ -595,6 +618,8 @@ pub struct Heap {
     pub collect_at: usize,
     /// How many objects there are.
     pub live: usize,
+    plain_shape: u32,
+    array_shape: u32,
 }
 
 impl Default for Heap {
@@ -626,6 +651,8 @@ impl Heap {
             bytes: 0,
             collect_at: FIRST_COLLECTION,
             live: 0,
+            plain_shape: u32::MAX,
+            array_shape: u32::MAX,
         }
     }
 
@@ -679,6 +706,16 @@ impl Heap {
                 p.0
             }
         }
+    }
+
+    /// The shape of `{}`.
+    #[inline]
+    pub fn plain_shape(&mut self) -> u32 {
+        if self.plain_shape == u32::MAX {
+            let p = self.proto(P::Object);
+            self.plain_shape = self.root_shape(Some(p));
+        }
+        self.plain_shape
     }
 
     pub fn root_shape(&mut self, proto: Option<ObjId>) -> u32 {
@@ -846,7 +883,11 @@ impl Heap {
     }
 
     pub fn alloc_array(&mut self, elems: Vec<Value>) -> ObjId {
-        let shape = self.root_shape(Some(self.proto(P::Array)));
+        if self.array_shape == u32::MAX {
+            let p = self.proto(P::Array);
+            self.array_shape = self.root_shape(Some(p));
+        }
+        let shape = self.array_shape;
         self.bytes += elems.capacity() * 16;
         let id = self.alloc_with(shape, flag::ARRAY, Kind::Array);
         self.obj_mut(id).elems = elems;
@@ -1134,6 +1175,30 @@ impl Heap {
         self.bytes += n * 48;
     }
 
+    /// Back to a plain list once most places are filled.
+    fn make_dense(&mut self, id: ObjId) {
+        let o = self.obj_mut(id);
+        let Some(e) = &mut o.ext else { return };
+        if o.flags & (flag::LENGTH_FIXED | flag::FIXED) != 0
+            || e.sparse.values().any(|v| v.1 != WEC)
+        {
+            return;
+        }
+        let mut v = Vec::new();
+        let len = if o.flags & flag::ARRAY != 0 {
+            e.length as usize
+        } else {
+            e.sparse.last_key_value().map_or(0, |l| *l.0 as usize + 1)
+        };
+        v.resize(len, Value::Empty);
+        for (i, x) in std::mem::take(&mut e.sparse) {
+            v[i as usize] = x.0;
+        }
+        o.elems = v;
+        o.flags &= !flag::SPARSE;
+        self.bytes += len * 16;
+    }
+
     /// Put a value at a place, with attributes. Doesn't ask whether it may.
     pub fn put_elem(&mut self, id: ObjId, i: u32, v: Value, attrs: u8) {
         let o = self.obj_mut(id);
@@ -1162,8 +1227,13 @@ impl Heap {
         let o = self.obj_mut(id);
         let e = o.ext.get_or_insert_default();
         e.length = e.length.max(i.saturating_add(1));
-        if e.sparse.insert(i, (v, attrs)).is_none() {
+        let new = e.sparse.insert(i, (v, attrs)).is_none();
+        let (there, len) = (e.sparse.len(), e.length as usize);
+        if new {
             self.bytes += 48;
+            if there.is_power_of_two() && there >= 32 && there > len / 4 {
+                self.make_dense(id);
+            }
         }
         self.changed(id);
     }
@@ -1214,7 +1284,7 @@ impl Heap {
     pub fn set_array_len(&mut self, id: ObjId, len: u32) -> u32 {
         let old = self.array_len(id);
         let o = self.obj(id);
-        let far = len as usize > o.elems.len() + 4096;
+        let far = len as usize > o.elems.len() * 2 + (1 << 22);
         let stuck = o.flags & (flag::FROZEN | flag::SEALED) != 0 && len < old;
         if o.flags & flag::SPARSE == 0 && (far || stuck) {
             self.make_sparse(id);
@@ -1524,9 +1594,9 @@ impl Kind {
                     m.value(b);
                 }
             }
-            Kind::Wrapped(a, b) | Kind::AsyncFromSync(a, b) => {
-                m.value(a);
-                m.value(b);
+            Kind::Wrapped(x) | Kind::AsyncFromSync(x) => {
+                m.value(&x.0);
+                m.value(&x.1);
             }
             Kind::Stack(s) => {
                 for (a, b, _) in &s.list {

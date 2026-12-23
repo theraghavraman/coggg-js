@@ -19,24 +19,28 @@ pub struct EnvId(pub u32);
 
 pub const NO_ENV: EnvId = EnvId(u32::MAX);
 
-#[derive(Clone, Default)]
+/// Those that are more than a few bits come last: that makes them easy to
+/// tell from the others. With a wide tag, whatever a value holds is at the
+/// same place, which makes copies quick.
+#[derive(Default)]
+#[repr(u64)]
 pub enum Value {
     #[default]
     Undefined,
     Null,
     Bool(bool),
     Num(f64),
-    Str(JsStr),
-    Sym(SymId),
-    Big(Rc<BigInt>),
     Obj(ObjId),
+    Sym(SymId),
     /// Not a value of the language: a variable without one yet, or a gap in
     /// an array.
     Empty,
-    /// In a property's slot only: its getter and setter.
-    Accessor(Rc<Accessor>),
     /// In a register only: memory for variables.
     Env(EnvId),
+    Str(JsStr),
+    Big(Rc<BigInt>),
+    /// In a property's slot only: its getter and setter.
+    Accessor(Rc<Accessor>),
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -45,7 +49,36 @@ pub struct Accessor {
     pub set: Option<ObjId>,
 }
 
+impl Clone for Value {
+    /// Numbers and objects first, as most values are.
+    #[inline(always)]
+    fn clone(&self) -> Value {
+        match self {
+            Value::Num(n) => Value::Num(*n),
+            Value::Obj(o) => Value::Obj(*o),
+            v => v.clone_other(),
+        }
+    }
+}
+
 impl Value {
+    #[inline]
+    fn clone_other(&self) -> Value {
+        match self {
+            Value::Undefined => Value::Undefined,
+            Value::Null => Value::Null,
+            Value::Bool(b) => Value::Bool(*b),
+            Value::Num(n) => Value::Num(*n),
+            Value::Str(s) => Value::Str(s.clone()),
+            Value::Sym(s) => Value::Sym(*s),
+            Value::Big(b) => Value::Big(b.clone()),
+            Value::Obj(o) => Value::Obj(*o),
+            Value::Empty => Value::Empty,
+            Value::Accessor(a) => Value::Accessor(a.clone()),
+            Value::Env(e) => Value::Env(*e),
+        }
+    }
+
     pub const NAN: Value = Value::Num(f64::NAN);
 
     pub fn str(s: &str) -> Value {
@@ -87,6 +120,24 @@ impl Value {
             (Value::Sym(a), Value::Sym(b)) => a == b,
             (Value::Big(a), Value::Big(b)) => a == b,
             _ => false,
+        }
+    }
+
+    /// `==` where that is the same as `===`; nothing if they have to be
+    /// converted first.
+    #[inline]
+    pub fn same_kind(&self, o: &Value) -> Option<bool> {
+        match (self, o) {
+            (Value::Num(a), Value::Num(b)) => Some(a == b),
+            (Value::Str(a), Value::Str(b)) => Some(a == b),
+            (Value::Obj(a), Value::Obj(b)) => Some(a == b),
+            (Value::Undefined | Value::Null, Value::Undefined | Value::Null) => Some(true),
+            (Value::Undefined | Value::Null, Value::Obj(_) | Value::Str(_) | Value::Num(_))
+            | (Value::Obj(_) | Value::Str(_) | Value::Num(_), Value::Undefined | Value::Null) => {
+                Some(false)
+            }
+            (Value::Bool(a), Value::Bool(b)) => Some(a == b),
+            _ => None,
         }
     }
 

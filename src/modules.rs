@@ -650,7 +650,7 @@ impl Vm {
         };
         if let Some(f) = self.coroutine(b).and_then(|c| c.frame.as_mut()) {
             f.flags |= ASYNC | WAITED;
-            f.promise = Some(p);
+            f.more().promise = Some(p);
         }
         self.resume(b, 0, Value::Undefined)?;
         Ok(())

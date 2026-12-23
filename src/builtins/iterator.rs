@@ -165,9 +165,10 @@ impl Vm {
     }
 
     fn string_step(&mut self, o: ObjId) -> Option<Value> {
-        let Kind::StringIter(s, at) = &mut self.heap.obj_mut(o).kind else {
+        let Kind::StringIter(x) = &mut self.heap.obj_mut(o).kind else {
             return None;
         };
+        let (s, at) = &mut **x;
         if *at >= s.len() {
             *at = usize::MAX;
             return None;
@@ -770,14 +771,14 @@ fn from(vm: &mut Vm, a: Args) -> Res<Value> {
     }
     Ok(Value::Obj(vm.alloc_as(
         P::WrapForValidIterator,
-        Kind::Wrapped(i, next),
+        Kind::Wrapped(Box::new((i, next))),
     )))
 }
 
 fn wrapped(vm: &mut Vm, a: Args) -> Res<(Value, Value)> {
     if let Value::Obj(o) = vm.this(a) {
-        if let Kind::Wrapped(i, next) = &vm.heap.obj(o).kind {
-            return Ok((i.clone(), next.clone()));
+        if let Kind::Wrapped(x) = &vm.heap.obj(o).kind {
+            return Ok((**x).clone());
         }
     }
     wrong(vm, a, "Wrap for valid Iterator")
@@ -798,8 +799,8 @@ fn wrapped_return(vm: &mut Vm, a: Args) -> Res<Value> {
 
 fn from_sync(vm: &mut Vm, a: Args) -> (Value, Value) {
     if let Value::Obj(o) = vm.this(a) {
-        if let Kind::AsyncFromSync(i, next) = &vm.heap.obj(o).kind {
-            return (i.clone(), next.clone());
+        if let Kind::AsyncFromSync(x) = &vm.heap.obj(o).kind {
+            return (**x).clone();
         }
     }
     (Value::Undefined, Value::Undefined)
@@ -878,5 +879,5 @@ fn sync_throw(vm: &mut Vm, a: Args) -> Res<Value> {
 
 /// An iterator over a string's characters.
 pub fn over_string(vm: &mut Vm, s: JsStr) -> Value {
-    Value::Obj(vm.alloc_as(P::StringIterator, Kind::StringIter(s, 0)))
+    Value::Obj(vm.alloc_as(P::StringIterator, Kind::StringIter(Box::new((s, 0)))))
 }

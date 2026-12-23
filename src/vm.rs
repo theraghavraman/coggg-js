@@ -28,22 +28,87 @@ pub type Res<T> = Result<T, Halt>;
 #[derive(Debug, Default)]
 pub struct Frame {
     pub code: Rc<Code>,
-    pub pc: usize,
+    pub pc: u32,
     /// The place on the stack of register 0, which holds `this`.
-    pub base: usize,
+    pub base: u32,
     pub env: u32,
     pub func: u32,
     pub target: Option<ObjId>,
+    pub argc: u32,
     /// The caller's register for the result.
     pub ret: R,
     pub flags: u8,
-    pub argc: u32,
+    /// What most functions don't need.
+    pub more: Option<Box<More>>,
+}
+
+#[derive(Debug, Default)]
+pub struct More {
     /// Arguments beyond the parameters, if the function wants them.
     pub extra: Vec<Value>,
     /// The generator or async function this belongs to.
     pub co: Option<ObjId>,
     /// For async functions: the promise of the result.
     pub promise: Option<ObjId>,
+}
+
+/// Functions under way, the innermost last. The places of those that are done
+/// stay as they are, for the next ones to use.
+#[derive(Debug, Default)]
+pub struct Frames {
+    all: Vec<Frame>,
+    len: usize,
+}
+
+impl std::ops::Deref for Frames {
+    type Target = [Frame];
+    fn deref(&self) -> &[Frame] {
+        &self.all[..self.len]
+    }
+}
+impl std::ops::DerefMut for Frames {
+    fn deref_mut(&mut self) -> &mut [Frame] {
+        &mut self.all[..self.len]
+    }
+}
+
+impl Frames {
+    pub fn push(&mut self, f: Frame) {
+        *self.next() = f;
+    }
+    pub fn pop(&mut self) -> Option<Frame> {
+        self.len = self.len.checked_sub(1)?;
+        Some(std::mem::take(&mut self.all[self.len]))
+    }
+    pub fn truncate(&mut self, n: usize) {
+        while self.len > n {
+            self.pop();
+        }
+    }
+    /// The running function. There must be one.
+    #[inline(always)]
+    pub fn top(&mut self) -> &mut Frame {
+        &mut self.all[self.len - 1]
+    }
+    /// Room for one more function, with whatever was in there.
+    #[inline(always)]
+    pub fn next(&mut self) -> &mut Frame {
+        if self.len == self.all.len() {
+            self.all.push(Frame::default());
+        }
+        self.len += 1;
+        &mut self.all[self.len - 1]
+    }
+    /// The running function is done; what it has besides the usual fields
+    /// must be gone already.
+    #[inline(always)]
+    pub fn leave(&mut self) {
+        self.len -= 1;
+    }
+    /// Forget functions that are done.
+    pub fn tidy(&mut self) {
+        self.all.truncate(self.len);
+    }
 }
 
 /// Called from Rust: running stops when it returns.
@@ -56,6 +121,8 @@ pub const ASYNC: u8 = 4;
 pub const WAITED: u8 = 8;
 /// A generator was told to return.
 pub const RETURNED: u8 = 16;
+/// Look what kind of object it makes.
+pub const LEARN: u8 = 32;
 
 impl Frame {
     pub fn trace(&self, m: &mut Marker) {
@@ -64,9 +131,20 @@ impl Frame {
             m.objs.push(ObjId(self.func));
         }
         m.objs.extend(self.target);
-        m.objs.extend(self.co);
-        m.objs.extend(self.promise);
-        m.values(&self.extra);
+        if let Some(x) = &self.more {
+            m.objs.extend(x.co);
+            m.objs.extend(x.promise);
+            m.values(&x.extra);
+        }
+    }
+    pub fn more(&mut self) -> &mut More {
+        self.more.get_or_insert_default()
+    }
+    pub fn co(&self) -> Option<ObjId> {
+        self.more.as_ref().and_then(|m| m.co)
+    }
+    pub fn promise(&self) -> Option<ObjId> {
+        self.more.as_ref().and_then(|m| m.promise)
     }
 }
 
@@ -185,7 +263,9 @@ pub struct Vm {
     pub stack: Vec<Value>,
     /// The first free place on the stack.
     pub sp: usize,
-    pub frames: Vec<Frame>,
+    pub frames: Frames,
+    /// Stands where there is no code.
+    pub nothing: Rc<Code>,
     /// The instruction being run, for error places.
     pub pc: usize,
     pub global: ObjId,
@@ -197,7 +277,7 @@ pub struct Vm {
     pub limits: Limits,
     /// Set once a limit was reached.
     pub stopped: Option<&'static str>,
-    fuel: u32,
+    pub(crate) fuel: u32,
     /// Values the engine's own code is working with, and where those of the
     /// running loop begin.
     pub temps: Vec<Value>,
@@ -239,6 +319,8 @@ pub struct Handle(u32);
 
 const FUEL: u32 = 4000;
 const STACK_LIMIT: usize = 8_000_000;
+/// A function sees this many places on the stack from its first register on.
+pub const WINDOW: usize = 256;
 
 impl Default for Vm {
     fn default() -> Self {
@@ -256,7 +338,8 @@ impl Vm {
             heap: Heap::new(),
             stack: vec![Value::Undefined; 4096],
             sp: 0,
-            frames: Vec::with_capacity(64),
+            frames: Frames::default(),
+            nothing: Rc::default(),
             pc: 0,
             global: nobody,
             lexical: Vec::new(),
@@ -441,7 +524,7 @@ impl Vm {
             let pc = if i + 1 == top {
                 self.pc
             } else {
-                f.pc.saturating_sub(1)
+                f.pc.saturating_sub(1) as usize
             };
             let pos = f.code.place(pc);
             let Some(source) = f.code.source.clone() else {
@@ -560,7 +643,7 @@ impl Vm {
 
     #[cold]
     #[inline(never)]
-    fn step_slow(&mut self) -> Res<()> {
+    pub(crate) fn step_slow(&mut self) -> Res<()> {
         self.fuel = FUEL;
         self.temps.truncate(self.temps_from);
         if self.heap.bytes > self.heap.collect_at {
@@ -628,9 +711,10 @@ impl Vm {
 
     pub fn collect(&mut self) {
         self.collections += 1;
+        self.frames.tidy();
         let mut top = self.sp;
         if let Some(f) = self.frames.last() {
-            top = top.max(f.base + f.code.registers as usize);
+            top = top.max(f.base as usize + f.code.registers as usize);
         }
         // Whatever is above is left over from calls that are done.
         for v in &mut self.stack[top..] {
@@ -805,7 +889,14 @@ impl Vm {
         match made {
             Ok(mut c) => {
                 c.source = Some(p.source.clone());
+                c.quick = !c.extra && (p.is_gen || !p.is_async);
                 self.heap.bytes += c.ops.len() * 16;
+                #[cfg(feature = "stats")]
+                if std::env::var("CJS_CODE").is_ok() {
+                    let name = self.heap.atoms.str(p.name).to_rust();
+                    eprintln!("-- {name} ({} registers)", c.registers);
+                    c.ops.iter().enumerate().for_each(|(i, o)| eprintln!("{i:4} {o:?}"));
+                }
                 let c = Rc::new(c);
                 let _ = p.code.set(c.clone());
                 *p.pending.borrow_mut() = None;
@@ -866,27 +957,41 @@ impl Vm {
             return self.range_error("Maximum call stack size exceeded");
         }
         let params = code.params as usize;
-        let top = at + (code.registers as usize).max(argc + 1);
-        self.reserve(top)?;
+        self.reserve(at + argc.max(WINDOW) + 1)?;
+        if code.old_this {
+            match &self.stack[at] {
+                Value::Obj(_) => {}
+                Value::Undefined | Value::Null => self.stack[at] = Value::Obj(self.global),
+                v => {
+                    let v = v.clone();
+                    self.stack[at] = Value::Obj(self.to_object(&v)?);
+                }
+            }
+        }
         let mut extra = Vec::new();
         if argc < params {
             self.stack[at + 1 + argc..at + 1 + params].fill(Value::Undefined);
         } else if code.extra && argc > params {
             extra = self.stack[at + 1 + params..at + 1 + argc].to_vec();
         }
+        let more = (promise.is_some() || !extra.is_empty()).then(|| {
+            Box::new(More {
+                extra,
+                co: None,
+                promise,
+            })
+        });
         self.frames.push(Frame {
             code,
             pc: 0,
-            base: at,
+            base: at as u32,
             env: env.0,
             func,
             target,
+            argc: argc as u32,
             ret,
             flags,
-            argc: argc as u32,
-            extra,
-            co: None,
-            promise,
+            more,
         });
         Ok(())
     }
@@ -958,6 +1063,30 @@ impl Vm {
             Value::Obj(self.heap.alloc_with(shape, 0, Kind::Ordinary))
         };
         Ok(())
+    }
+
+    /// A constructor is done for the first time: remember what its objects
+    /// are like, so that others can be made quickly.
+    pub fn learn(&mut self, f: ObjId, made: ObjId) {
+        let Some((slot, a)) = self.heap.find(f, Key::Str(n::PROTOTYPE)) else {
+            return;
+        };
+        let x = self.heap.obj(f);
+        let (of, proto) = (x.shape, x.slots[slot as usize].obj());
+        let (Some(p), 0) = (proto, a & ACC) else {
+            return;
+        };
+        let shape = self.heap.root_shape(Some(p));
+        let room = self.heap.obj(made).slots.len() as u32;
+        if let Kind::Function(c) = &mut self.heap.obj_mut(f).kind {
+            c.made = Made {
+                of,
+                slot,
+                proto: p.0,
+                shape,
+                room,
+            };
+        }
     }
 
     /// The prototype for what `target` constructs.

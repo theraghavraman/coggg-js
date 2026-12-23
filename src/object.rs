@@ -166,6 +166,68 @@ impl Vm {
         }
     }
 
+    /// An element that is a number, read where most programs do it.
+    #[inline]
+    pub fn typed_fast(&self, t: &Typed, i: usize) -> Option<f64> {
+        let Kind::Buffer(b) = &self.heap.obj(t.buffer).kind else {
+            return None;
+        };
+        if b.max.is_some() || t.length.is_some_and(|l| i >= l) {
+            return None;
+        }
+        macro_rules! at {
+            ($t:ty) => {{
+                const N: usize = std::mem::size_of::<$t>();
+                let b = b.data.get(t.offset + i * N..)?.first_chunk::<N>()?;
+                <$t>::from_le_bytes(*b) as f64
+            }};
+        }
+        Some(match t.elem {
+            Elem::U8 | Elem::U8C => at!(u8),
+            Elem::I8 => at!(i8),
+            Elem::I16 => at!(i16),
+            Elem::U16 => at!(u16),
+            Elem::I32 => at!(i32),
+            Elem::U32 => at!(u32),
+            Elem::F32 => at!(f32),
+            Elem::F64 => at!(f64),
+            _ => return None,
+        })
+    }
+
+    /// The same for writing; false if it takes the long way.
+    #[inline]
+    pub fn typed_store(&mut self, t: &Typed, i: usize, v: f64) -> bool {
+        let Kind::Buffer(b) = &mut self.heap.obj_mut(t.buffer).kind else {
+            return false;
+        };
+        if b.max.is_some() || t.length.is_some_and(|l| i >= l) {
+            return false;
+        }
+        macro_rules! at {
+            ($v:expr) => {{
+                let v = $v.to_le_bytes();
+                match b.data.get_mut(t.offset + i * v.len()..) {
+                    Some(b) => match b.first_chunk_mut() {
+                        Some(b) => *b = v,
+                        None => return false,
+                    },
+                    None => return false,
+                }
+            }};
+        }
+        let int = || crate::conv::to_int32(v);
+        match t.elem {
+            Elem::U8 | Elem::I8 => at!((int() as u8)),
+            Elem::I16 | Elem::U16 => at!((int() as u16)),
+            Elem::I32 | Elem::U32 => at!(int()),
+            Elem::F32 => at!((v as f32)),
+            Elem::F64 => at!(v),
+            _ => return false,
+        }
+        true
+    }
+
     pub fn typed_write(&mut self, t: &Typed, i: usize, v: &Value) {
         let size = t.elem.size();
         let at = t.offset + i * size;

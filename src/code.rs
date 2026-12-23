@@ -7,8 +7,9 @@ use crate::string::{Atom, JsStr, QuickMap};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
-/// A register of the running function.
-pub type R = u16;
+/// A register of the running function. With at most 256 of them, looking
+/// one up needs no check of its number.
+pub type R = u8;
 /// A place in the instructions.
 pub type At = u32;
 
@@ -36,8 +37,8 @@ pub enum Op {
     RestoreEnv { s: R },
     GetEnv { d: R, depth: u16, slot: u32 },
     SetEnv { s: R, depth: u16, slot: u32 },
-    /// The same, but it may be unset; the name is a constant.
-    GetEnvChecked { d: R, depth: u16, slot: u16, name: u32 },
+    /// The same, but it may be unset; its name is in [`Code::checked`].
+    GetEnvChecked { d: R, depth: u16, slot: u32 },
     /// An error if the register is unset.
     Check { s: R, name: u32 },
     /// `super()` ran twice.
@@ -89,7 +90,8 @@ pub enum Op {
     NeedObject { s: R },
 
     // Making things.
-    NewObject { d: R },
+    /// `room`: how many properties it will soon have.
+    NewObject { d: R, room: u8 },
     NewArray { d: R, room: u32 },
     Push { a: R, s: R },
     PushHole { a: R },
@@ -105,7 +107,8 @@ pub enum Op {
     /// Copy the properties of `s`.
     Spread { o: R, s: R },
     /// The same without the names in `n` registers from `from` on.
-    Rest { d: R, s: R, from: R, n: u16 },
+    /// If `n` is 255, `from` holds an array of names instead.
+    Rest { d: R, s: R, from: R, n: u8 },
     Closure { d: R, k: u32 },
     /// The object a method belongs to, for `super`.
     SetHome { f: R, home: R },
@@ -123,29 +126,30 @@ pub enum Op {
     /// The text of a value, for templates.
     ToText { d: R, s: R },
     /// Text from `n` registers.
-    Text { d: R, from: R, n: u16 },
+    Text { d: R, from: R, n: u8 },
     Args { d: R, mapped: bool },
     /// Arguments from the `from`th on, as an array.
     RestArgs { d: R, from: u16 },
+    /// Drop the first `n` elements of the array.
+    ListFrom { a: R, n: u16 },
 
     // Functions.
-    CoerceThis,
     Itself { d: R },
     NewTarget { d: R },
     ImportMeta { d: R },
     /// Call `base` with `this` in the next register and `n` arguments after.
-    Call { d: R, base: R, n: u16 },
+    Call { d: R, base: R, n: u8 },
     /// The arguments are in an array.
     CallSpread { d: R, base: R },
-    New { d: R, base: R, n: u16 },
+    New { d: R, base: R, n: u8 },
     NewSpread { d: R, base: R },
     /// `super(…)`: as `New`, for the class in register `nt`.
-    Super { d: R, base: R, n: u16, nt: R },
+    Super { d: R, base: R, n: u8, nt: R },
     SuperSpread { d: R, base: R, nt: R },
     /// The class above the running constructor.
     SuperClass { d: R, f: R },
     /// `eval(…)`, which sees the variables around.
-    Eval { d: R, base: R, n: u16, k: u32 },
+    Eval { d: R, base: R, n: u8, k: u32 },
     /// The same with the arguments in a list.
     EvalSpread { d: R, base: R, k: u32 },
     /// An error if it has no properties at all.
@@ -172,6 +176,12 @@ pub enum Op {
     AddI { d: R, a: R, v: i32 },
     BitAndI { d: R, a: R, v: i32 },
     ShrI { d: R, a: R, v: i32 },
+    ShlI { d: R, a: R, v: i32 },
+    UShrI { d: R, a: R, v: i32 },
+    BitOrI { d: R, a: R, v: i32 },
+    /// `a + v`, which may join text.
+    AddN { d: R, a: R, v: i32 },
+    MulI { d: R, a: R, v: i32 },
     Lt { d: R, a: R, b: R },
     Le { d: R, a: R, b: R },
     Gt { d: R, a: R, b: R },
@@ -190,6 +200,9 @@ pub enum Op {
     TypeOf { d: R, s: R },
     Inc { d: R, s: R },
     Dec { d: R, s: R },
+    /// `d = s++`
+    PostInc { d: R, s: R },
+    PostDec { d: R, s: R },
 
     // Going elsewhere.
     Jump { t: At },
@@ -199,6 +212,8 @@ pub enum Op {
     JNotNullish { s: R, t: At },
     JUndef { s: R, t: At },
     JNotUndef { s: R, t: At },
+    JNull { s: R, t: At },
+    JNotNull { s: R, t: At },
     JLt { a: R, b: R, t: At },
     JLe { a: R, b: R, t: At },
     JGt { a: R, b: R, t: At },
@@ -215,8 +230,16 @@ pub enum Op {
     /// Compare with a small number.
     JLtI { a: R, v: i16, t: At },
     JNotLtI { a: R, v: i16, t: At },
+    JLeI { a: R, v: i16, t: At },
+    JNotLeI { a: R, v: i16, t: At },
+    JGtI { a: R, v: i16, t: At },
+    JNotGtI { a: R, v: i16, t: At },
+    JGeI { a: R, v: i16, t: At },
+    JNotGeI { a: R, v: i16, t: At },
     JSEqI { a: R, v: i16, t: At },
     JSNeI { a: R, v: i16, t: At },
+    JEqI { a: R, v: i16, t: At },
+    JNeI { a: R, v: i16, t: At },
     Throw { s: R },
 
     // Going over things. Three registers: the iterator, its `next` method
@@ -241,6 +264,8 @@ pub enum Op {
     // Generators and async functions.
     /// The parameters are done: from here on it runs step by step.
     Start,
+    /// Look whether memory must be collected or time is up.
+    Safe,
     /// Give `s` away; `d` gets what comes back.
     Yield { d: R, s: R },
     /// Go on at `t`, unless the generator was told to return.
@@ -265,6 +290,55 @@ pub enum Op {
     Suppress { list: R, s: R },
     /// Throw the errors collected in the list.
     DisposeEnd { list: R },
+}
+
+impl Op {
+    /// Where it may go on instead, if it is a jump.
+    pub fn target(&mut self) -> Option<&mut At> {
+        use Op::*;
+        match self {
+            Jump { t }
+            | JTrue { t, .. }
+            | JFalse { t, .. }
+            | JNullish { t, .. }
+            | JNotNullish { t, .. }
+            | JUndef { t, .. }
+            | JNotUndef { t, .. }
+            | JNull { t, .. }
+            | JNotNull { t, .. }
+            | JLt { t, .. }
+            | JLe { t, .. }
+            | JGt { t, .. }
+            | JGe { t, .. }
+            | JNotLt { t, .. }
+            | JNotLe { t, .. }
+            | JNotGt { t, .. }
+            | JNotGe { t, .. }
+            | JSEq { t, .. }
+            | JSNe { t, .. }
+            | JEq { t, .. }
+            | JNe { t, .. }
+            | JLtI { t, .. }
+            | JNotLtI { t, .. }
+            | JLeI { t, .. }
+            | JNotLeI { t, .. }
+            | JGtI { t, .. }
+            | JNotGtI { t, .. }
+            | JGeI { t, .. }
+            | JNotGeI { t, .. }
+            | JSEqI { t, .. }
+            | JSNeI { t, .. }
+            | JEqI { t, .. }
+            | JNeI { t, .. }
+            | Step { t, .. }
+            | AsyncStepDone { t, .. }
+            | ForInNext { t, .. }
+            | JResumed { t }
+            | DelegateDone { t, .. }
+            | Dispose { t, .. } => Some(t),
+            _ => None,
+        }
+    }
 }
 
 /// What one place in a program remembers about the last object it met.
@@ -430,6 +504,8 @@ pub struct Code {
     pub names: Vec<Atom>,
     pub caches: Vec<Cell<Cache>>,
     pub handlers: Vec<Handler>,
+    /// Names of variables that may be unset, by instruction.
+    pub checked: Vec<(At, Atom)>,
     /// Which part of the text an instruction comes from.
     pub places: Vec<(At, u32)>,
     pub registers: u32,
@@ -437,6 +513,10 @@ pub struct Code {
     pub strict: bool,
     /// Arguments beyond the parameters are needed.
     pub extra: bool,
+    /// Old code that uses `this`: it must be an object.
+    pub old_this: bool,
+    /// Nothing special has to be done to call it.
+    pub quick: bool,
     /// The module it belongs to.
     pub module: Option<u32>,
     pub source: Option<Rc<Source>>,
@@ -448,5 +528,18 @@ impl Code {
     pub fn place(&self, pc: usize) -> u32 {
         let i = self.places.partition_point(|p| p.0 as usize <= pc);
         i.checked_sub(1).map_or(0, |i| self.places[i].1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn small_enough() {
+        assert_eq!(std::mem::size_of::<Op>(), 8);
+        assert_eq!(std::mem::size_of::<Cache>(), 16);
+        assert_eq!(std::mem::size_of::<crate::value::Value>(), 16);
+        assert!(std::mem::size_of::<crate::vm::Frame>() <= 56);
     }
 }
