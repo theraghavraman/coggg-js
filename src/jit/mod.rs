@@ -815,7 +815,13 @@ impl Vm {
                 Value::Num(_) | Value::Str(_) | Value::Undefined | Value::Null | Value::Bool(_)
             )
         };
-        let pair = |a, b| if simple(r(a)) && simple(r(b)) { TEXT } else { LONG };
+        let pair = |a, b| {
+            if simple(r(a)) && simple(r(b)) {
+                TEXT
+            } else {
+                LONG
+            }
+        };
         let one = |a| if simple(r(a)) { TEXT } else { LONG };
         match op {
             Add { a, b, .. }
@@ -964,7 +970,8 @@ impl Vm {
                     Kind::Array => self.simple(*o),
                     Kind::Arguments => {
                         let shapes = &self.arguments_shapes;
-                        let usual = |s: &Option<(u32, Value)>| s.as_ref().is_some_and(|s| s.0 == x.shape);
+                        let usual =
+                            |s: &Option<(u32, Value)>| s.as_ref().is_some_and(|s| s.0 == x.shape);
                         x.flags & (flag::SPARSE | flag::EXOTIC) == 0
                             && shapes.iter().any(usual)
                             && matches!(x.slots.first(), Some(Value::Num(n)) if *n == x.elems.len() as f64)
@@ -1314,7 +1321,11 @@ impl Vm {
                 for i in 0..n {
                     let v = r!(from + i).clone();
                     let v = self.simple_text(&v)?;
-                    all = if i == 0 { v } else { self.concat(&all, &v).ok()? };
+                    all = if i == 0 {
+                        v
+                    } else {
+                        self.concat(&all, &v).ok()?
+                    };
                 }
                 r!(d) = Value::Str(all);
             }
@@ -1468,10 +1479,7 @@ impl Vm {
             let x = self.heap.obj(at);
             let odd = x.flags & flag::EXOTIC != 0 && !matches!(x.kind, Kind::Str(_));
             let sized = x.flags & (flag::ARRAY | flag::EXOTIC) != 0;
-            if odd
-                || x.flags & flag::LAZY != 0
-                || (sized && k == Key::Str(crate::names::LENGTH))
-            {
+            if odd || x.flags & flag::LAZY != 0 || (sized && k == Key::Str(crate::names::LENGTH)) {
                 return None;
             }
             if let Some((slot, _)) = self.heap.find(at, k) {

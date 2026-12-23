@@ -58,14 +58,14 @@ pub fn effect(op: Op) -> Effect {
         }};
     }
     match op {
-        Move { d, s } | ToText { d, s } | TypeOf { d, s } | Not { d, s } => rw!([s] [d]),
+        Move { d, s } | ToText { d, s } | TypeOf { d, s } | Not { d, s } => rw!([s][d]),
         Neg { d, s }
         | ToNumber { d, s }
         | ToNumeric { d, s }
         | BitNot { d, s }
         | Inc { d, s }
         | Dec { d, s }
-        | ToKey { d, s } => rw!([s] [d]),
+        | ToKey { d, s } => rw!([s][d]),
         PostInc { d, s } | PostDec { d, s } => rw!([s] [d, s]),
         K { d, .. }
         | Int { d, .. }
@@ -89,7 +89,7 @@ pub fn effect(op: Op) -> Effect {
         | RestArgs { d, .. }
         | Itself { d }
         | NewTarget { d }
-        | ImportMeta { d } => rw!([] [d]),
+        | ImportMeta { d } => rw!([][d]),
         Clear { a, b } => e.writes.range(a as usize, b as usize),
         PushEnv { .. } | PopEnv { .. } | CloneEnv | Safe | Jump { .. } => {}
         RestoreEnv { s }
@@ -106,12 +106,12 @@ pub fn effect(op: Op) -> Effect {
         // A constructor gives back `this`.
         RetUndef => rw!([0] []),
         RetThis { s, this } => rw!([s, this] []),
-        Get { d, o, .. } | Length { d, o, .. } => rw!([o] [d]),
+        Get { d, o, .. } | Length { d, o, .. } => rw!([o][d]),
         Set { o, s, .. } | Define { o, s, .. } | SetProto { o, s } | Spread { o, s } => {
             rw!([o, s] [])
         }
-        GetAt { d, o, k } | Delete { d, o, k } | HasPrivate { d, o, k } => rw!([o, k] [d]),
-        GetPrivate { d, o, k } => rw!([o, k] [d]),
+        GetAt { d, o, k } | Delete { d, o, k } | HasPrivate { d, o, k } => rw!([o, k][d]),
+        GetPrivate { d, o, k } => rw!([o, k][d]),
         SetAt { o, k, s } | SetPrivate { o, k, s } | AddPrivate { o, k, s } => rw!([o, k, s] []),
         DefineAt { o, k, s } => rw!([o, k, s] []),
         Method { o, k, f, .. } => rw!([o, k, f] []),
@@ -119,7 +119,7 @@ pub fn effect(op: Op) -> Effect {
         PushHole { a } | ListFrom { a, .. } => rw!([a] []),
         SetHome { f, home } => rw!([f, home] []),
         SetFields { class, f } => rw!([class, f] []),
-        GetFields { d, class } => rw!([class] [d]),
+        GetFields { d, class } => rw!([class][d]),
         Text { d, from, n } => {
             e.reads.range(from as usize, from as usize + n as usize);
             e.writes.add(d);
@@ -157,7 +157,7 @@ pub fn effect(op: Op) -> Effect {
         | SEq { d, a, b }
         | SNe { d, a, b }
         | InstanceOf { d, a, b }
-        | In { d, a, b } => rw!([a, b] [d]),
+        | In { d, a, b } => rw!([a, b][d]),
         AddI { d, a, .. }
         | BitAndI { d, a, .. }
         | ShrI { d, a, .. }
@@ -165,7 +165,7 @@ pub fn effect(op: Op) -> Effect {
         | UShrI { d, a, .. }
         | BitOrI { d, a, .. }
         | AddN { d, a, .. }
-        | MulI { d, a, .. } => rw!([a] [d]),
+        | MulI { d, a, .. } => rw!([a][d]),
         JTrue { s, .. }
         | JFalse { s, .. }
         | JNullish { s, .. }
@@ -204,9 +204,9 @@ pub fn effect(op: Op) -> Effect {
             e.maybe = true;
         }
         Close { it, .. } => rw!([it, it + 1, it + 2] []),
-        ForIn { d, s } => rw!([s] [d]),
+        ForIn { d, s } => rw!([s][d]),
         ForInNext { it, d, .. } => {
-            rw!([it] [d]);
+            rw!([it][d]);
             e.maybe = true;
         }
         // It looks at all arguments.

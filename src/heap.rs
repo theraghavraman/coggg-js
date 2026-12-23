@@ -646,8 +646,9 @@ impl Default for Heap {
 
 /// How many values' room a freed object keeps.
 const KEPT_ROOM: usize = 8;
-/// How much is allocated before the first collection.
-const FIRST_COLLECTION: usize = 24 << 20;
+/// How much is allocated before the first collection. Little enough to stay in
+/// the memory that is near the processor.
+const FIRST_COLLECTION: usize = 8 << 20;
 
 impl Heap {
     pub fn new() -> Heap {

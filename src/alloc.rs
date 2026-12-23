@@ -256,7 +256,9 @@ mod tests {
             let mut have: Vec<(*mut u8, Layout, u8)> = Vec::new();
             let mut r = seed;
             for i in 0..n {
-                r = r.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                r = r
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
                 let x = r >> 33;
                 if x % 3 != 0 || have.is_empty() {
                     let l = Layout::from_size_align(x % 700 + 1, 8).unwrap();

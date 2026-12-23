@@ -115,10 +115,23 @@ struct State {
 /// Pieces of code for unusual cases, put after everything else.
 enum Stub {
     /// Let go of the counted value at an address, and come back.
-    Drop { at: Label, back: Label, b: G, off: i32 },
+    Drop {
+        at: Label,
+        back: Label,
+        b: G,
+        off: i32,
+    },
     /// Count one more use of what `g` points to.
-    Count { at: Label, back: Label, g: G },
-    Leave { at: Label, info: u32, dirty: Vec<Dirty> },
+    Count {
+        at: Label,
+        back: Label,
+        g: G,
+    },
+    Leave {
+        at: Label,
+        info: u32,
+        dirty: Vec<Dirty>,
+    },
     /// Have the engine do the instruction, as [`Comp::light`] does.
     Light {
         at: Label,
@@ -134,16 +147,44 @@ enum Stub {
         st: Box<State>,
     },
     /// Look after memory and time.
-    Pause { at: Label, back: Label, pc: usize, st: Box<State> },
-    ToInt { at: Label, back: Label, d: G, s: F },
+    Pause {
+        at: Label,
+        back: Label,
+        pc: usize,
+        st: Box<State>,
+    },
+    ToInt {
+        at: Label,
+        back: Label,
+        d: G,
+        s: F,
+    },
     /// Make room for one more property of the object at `g`.
-    Grow { at: Label, back: Label, g: G },
+    Grow {
+        at: Label,
+        back: Label,
+        g: G,
+    },
     /// Let go of what the function on top had besides the usual.
-    More { at: Label, back: Label },
+    More {
+        at: Label,
+        back: Label,
+    },
     /// Leave if the number is minus zero.
-    MinusZero { at: Label, back: Label, f: F, leave: Label },
+    MinusZero {
+        at: Label,
+        back: Label,
+        f: F,
+        leave: Label,
+    },
     /// Leave if either is less than 0.
-    AnyMinus { at: Label, back: Label, a: G, b: G, leave: Label },
+    AnyMinus {
+        at: Label,
+        back: Label,
+        a: G,
+        b: G,
+        leave: Label,
+    },
 }
 
 /// A register whose value must be put back on the stack.
@@ -507,7 +548,9 @@ impl<'a> Comp<'a> {
                     &self.vm.lexical.get(c.slot as usize)?.1
                 } else {
                     let g = heap.obj(self.vm.global);
-                    g.slots.get(c.slot as usize).filter(|_| c.shape == g.shape)?
+                    g.slots
+                        .get(c.slot as usize)
+                        .filter(|_| c.shape == g.shape)?
                 }
             }
             Op::GetEnv { depth, slot, .. } | Op::GetEnvChecked { depth, slot, .. } => {
@@ -2459,9 +2502,7 @@ impl Comp<'_> {
                 self.a.bind(yes);
             }
             JNullish { s, t } => self.tagged(s, &[Ty::Undef, Ty::Null], Cond::Below, 2, t),
-            JNotNullish { s, t } => {
-                self.not_tagged(s, &[Ty::Undef, Ty::Null], Cond::AboveEq, 2, t)
-            }
+            JNotNullish { s, t } => self.not_tagged(s, &[Ty::Undef, Ty::Null], Cond::AboveEq, 2, t),
             JUndef { s, t } => self.tagged(s, &[Ty::Undef], Cond::Eq, tag::UNDEFINED, t),
             JNotUndef { s, t } => self.not_tagged(s, &[Ty::Undef], Cond::Ne, tag::UNDEFINED, t),
             JNull { s, t } => self.tagged(s, &[Ty::Null], Cond::Eq, tag::NULL, t),
@@ -3259,7 +3300,8 @@ impl Comp<'_> {
         self.a.store32_imm(pc as i32 + 1, FRAME, frame_pc());
         self.a.load(Width::W32, S0, FRAME, frame_base());
         self.a.op32_imm(Alu::Add, S0, S0, b as i32 + 1);
-        self.a.store(Width::W32, S0, FRAME, FRAME_SIZE + frame_base());
+        self.a
+            .store(Width::W32, S0, FRAME, FRAME_SIZE + frame_base());
         if let Some((_, id, env)) = sure {
             self.a
                 .store32_imm(env as i32, FRAME, FRAME_SIZE + frame_env());
@@ -3267,14 +3309,18 @@ impl Comp<'_> {
                 .store32_imm(id as i32, FRAME, FRAME_SIZE + frame_func());
         } else {
             self.a.load(Width::W32, S0, S2, closure_env());
-            self.a.store(Width::W32, S0, FRAME, FRAME_SIZE + frame_env());
+            self.a
+                .store(Width::W32, S0, FRAME, FRAME_SIZE + frame_env());
             self.a.load(Width::W32, S0, REGS, slot(b) + 8);
-            self.a.store(Width::W32, S0, FRAME, FRAME_SIZE + frame_func());
+            self.a
+                .store(Width::W32, S0, FRAME, FRAME_SIZE + frame_func());
         }
         self.a.store_imm(0, FRAME, FRAME_SIZE + frame_target());
         self.a.store32_imm(0, FRAME, FRAME_SIZE + frame_pc());
-        self.a.store32_imm(n as i32, FRAME, FRAME_SIZE + frame_argc());
-        self.a.store32_imm(d as i32, FRAME, FRAME_SIZE + frame_ret());
+        self.a
+            .store32_imm(n as i32, FRAME, FRAME_SIZE + frame_argc());
+        self.a
+            .store32_imm(d as i32, FRAME, FRAME_SIZE + frame_ret());
         self.a.address(S0, back);
         self.a
             .store(Width::W64, S0, FRAME, FRAME_SIZE + frame_back());

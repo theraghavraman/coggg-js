@@ -140,7 +140,17 @@ fn find_out() -> Option<List> {
         .all(|e| words_u8(e) == *e as u8 && size_of::<Elem>() == 1);
     let ids = size_of::<EnvId>() == 4 && size_of::<ObjId>() == 4;
     let more = size_of::<Option<Box<More>>>() == 8 && words::<_, 1>(&None::<Box<More>>)? == [0];
-    (same && sizes && tags && counted && cell && maybe && none && target && kinds && elems && ids
+    (same
+        && sizes
+        && tags
+        && counted
+        && cell
+        && maybe
+        && none
+        && target
+        && kinds
+        && elems
+        && ids
         && more)
         .then_some(l)
 }
