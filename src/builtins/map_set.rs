@@ -28,7 +28,10 @@ pub fn setup(vm: &mut Vm) {
             ("forEach", 1, |vm, a| for_each(vm, a, false)),
             ("get", 1, |vm, a| {
                 let k = vm.arg(a, 0);
-                Ok(table(vm, a, false, "get")?.get(&k).cloned().unwrap_or_default())
+                Ok(table(vm, a, false, "get")?
+                    .get(&k)
+                    .cloned()
+                    .unwrap_or_default())
             }),
             ("getOrInsert", 2, |vm, a| {
                 let (k, v) = (vm.arg(a, 0), vm.arg(a, 1));
@@ -71,9 +74,13 @@ pub fn setup(vm: &mut Vm) {
         ],
     );
     vm.intr.map_set = vm.method_named(p, n::SET);
-    let f = vm.add_fn(p, "entries", 0, |vm, a| iterator(vm, a, false, Each::Entries));
+    let f = vm.add_fn(p, "entries", 0, |vm, a| {
+        iterator(vm, a, false, Each::Entries)
+    });
     vm.def(p, sym::ITERATOR, f, WC);
-    vm.add_getter(p, n::SIZE, "size", |vm, a| Ok(table(vm, a, false, "size")?.len().into()));
+    vm.add_getter(p, n::SIZE, "size", |vm, a| {
+        Ok(table(vm, a, false, "size")?.len().into())
+    });
     vm.add_tag(p, "Map");
 
     let c = vm.add_class("Set", 0, set, P::Set);
@@ -116,7 +123,9 @@ pub fn setup(vm: &mut Vm) {
     let f = vm.add_fn(p, "values", 0, |vm, a| iterator(vm, a, true, Each::Values));
     vm.def(p, n::KEYS, f, WC);
     vm.def(p, sym::ITERATOR, f, WC);
-    vm.add_getter(p, n::SIZE, "size", |vm, a| Ok(table(vm, a, true, "size")?.len().into()));
+    vm.add_getter(p, n::SIZE, "size", |vm, a| {
+        Ok(table(vm, a, true, "size")?.len().into())
+    });
     vm.add_tag(p, "Set");
 
     vm.add_class("WeakMap", 0, weak_map, P::WeakMap);
@@ -223,7 +232,11 @@ pub fn setup(vm: &mut Vm) {
     let p = vm.heap.proto(P::FinalizationRegistry);
     vm.add_fns(
         p,
-        &[("register", 2, register), ("unregister", 1, unregister), ("cleanupSome", 0, cleanup)],
+        &[
+            ("register", 2, register),
+            ("unregister", 1, unregister),
+            ("cleanupSome", 0, cleanup),
+        ],
     );
     vm.add_tag(p, "FinalizationRegistry");
 }
@@ -255,7 +268,11 @@ fn iterator(vm: &mut Vm, a: Args, of_set: bool, each: Each) -> Res<Value> {
         each,
         of_set,
     };
-    let p = if of_set { P::SetIterator } else { P::MapIterator };
+    let p = if of_set {
+        P::SetIterator
+    } else {
+        P::MapIterator
+    };
     Ok(Value::Obj(vm.alloc_as(p, Kind::TableIter(Box::new(i)))))
 }
 
@@ -454,7 +471,10 @@ fn mine(vm: &mut Vm, a: Args, mut f: impl FnMut(&mut Vm, Value) -> Res<bool>) ->
 
 fn copy(vm: &mut Vm, a: Args) -> Res<Table> {
     let mut t = Table::default();
-    let keys: Vec<Value> = table(vm, a, true, "")?.pairs().map(|p| p.0.clone()).collect();
+    let keys: Vec<Value> = table(vm, a, true, "")?
+        .pairs()
+        .map(|p| p.0.clone())
+        .collect();
     for k in keys {
         vm.keep(&k);
         t.set(k, Value::Undefined);
@@ -595,13 +615,12 @@ fn key(vm: &Vm, a: Args) -> Option<WeakKey> {
 fn bad_key<T>(vm: &mut Vm, a: Args) -> Res<T> {
     let v = vm.arg(a, 0);
     let v = vm.show(&v);
-    vm.type_error(&format!("Invalid value used as weak map key or in weak set: {v}"))
+    vm.type_error(&format!(
+        "Invalid value used as weak map key or in weak set: {v}"
+    ))
 }
 
-fn weak(
-    vm: &mut Vm,
-    a: Args,
-) -> Res<&mut crate::string::QuickMap<WeakKey, Value>> {
+fn weak(vm: &mut Vm, a: Args) -> Res<&mut crate::string::QuickMap<WeakKey, Value>> {
     let o = match vm.this(a) {
         Value::Obj(o) if matches!(vm.heap.obj(o).kind, Kind::WeakMap(_)) => o,
         _ => return vm.wrong_this(a, "of WeakMap.prototype"),
@@ -686,7 +705,8 @@ fn register(vm: &mut Vm, a: Args) -> Res<Value> {
     }
     let token = match vm.weak_key(&token) {
         None if !token.is_undefined() => {
-            return vm.type_error("FinalizationRegistry.prototype.register: invalid unregister token");
+            return vm
+                .type_error("FinalizationRegistry.prototype.register: invalid unregister token");
         }
         t => t,
     };

@@ -34,7 +34,8 @@ impl Files {
 
 impl Host for Files {
     fn module_known(&mut self, url: &str, id: u32) {
-        self.loaded.insert((clean(Path::new(url)), String::new()), id);
+        self.loaded
+            .insert((clean(Path::new(url)), String::new()), id);
     }
     fn load_module(&mut self, vm: &mut Vm, from: &str, what: &str, kind: &str) -> ModuleAnswer {
         let Some(path) = Self::find(from, what) else {
@@ -145,7 +146,11 @@ impl Vm {
 
     fn add_timers(&mut self) {
         let g = self.global;
-        if self.heap.find(g, Key::Str(crate::names::C_PROMISE)).is_none() {
+        if self
+            .heap
+            .find(g, Key::Str(crate::names::C_PROMISE))
+            .is_none()
+        {
             return;
         }
         for (name, f) in [
@@ -228,7 +233,8 @@ impl Timers {
     }
     fn next(&self) -> Option<usize> {
         let all = self.all.iter().enumerate();
-        all.min_by(|a, b| a.1.at.total_cmp(&b.1.at).then(a.1.id.cmp(&b.1.id))).map(|t| t.0)
+        all.min_by(|a, b| a.1.at.total_cmp(&b.1.at).then(a.1.id.cmp(&b.1.id)))
+            .map(|t| t.0)
     }
 }
 

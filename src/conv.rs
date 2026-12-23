@@ -141,7 +141,10 @@ fn decimal(s: &[u8]) -> f64 {
     if t.ends_with('.') {
         t.pop();
     }
-    t.replace(".e", "e").replace(".E", "e").parse().unwrap_or(f64::NAN)
+    t.replace(".e", "e")
+        .replace(".E", "e")
+        .parse()
+        .unwrap_or(f64::NAN)
 }
 
 /// `Number(s)`

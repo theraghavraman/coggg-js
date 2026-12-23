@@ -27,7 +27,12 @@ pub fn setup(vm: &mut Vm) {
         Ok(d.map_or(Value::Undefined, Value::Str))
     });
     let a = vm.atom("[Symbol.toPrimitive]");
-    let f = vm.native(a, 1, |vm, a| Ok(Value::Sym(this_symbol(vm, a)?)), Vec::new());
+    let f = vm.native(
+        a,
+        1,
+        |vm, a| Ok(Value::Sym(this_symbol(vm, a)?)),
+        Vec::new(),
+    );
     vm.def(p, sym::TO_PRIMITIVE, f, C);
     vm.add_tag(p, "Symbol");
 
@@ -58,7 +63,10 @@ pub fn setup(vm: &mut Vm) {
     let p = vm.heap.proto(P::Error);
     vm.add_fn(p, "toString", 0, error_to_string);
     if let Some(c) = base {
-        vm.add_fns(c, &[("isError", 1, is_error), ("captureStackTrace", 2, capture)]);
+        vm.add_fns(
+            c,
+            &[("isError", 1, is_error), ("captureStackTrace", 2, capture)],
+        );
         let k = vm.atom("stackTraceLimit");
         vm.def(c, k, 10, WEC);
     }
@@ -100,7 +108,11 @@ fn symbol(vm: &mut Vm, a: Args) -> Res<Value> {
         return vm.type_error("Symbol is not a constructor");
     }
     let d = vm.arg(a, 0);
-    let d = if d.is_undefined() { None } else { Some(vm.to_str(&d)?) };
+    let d = if d.is_undefined() {
+        None
+    } else {
+        Some(vm.to_str(&d)?)
+    };
     Ok(Value::Sym(vm.heap.new_symbol(d, false)))
 }
 
@@ -209,9 +221,17 @@ fn error_to_string(vm: &mut Vm, a: Args) -> Res<Value> {
         return vm.type_error("Error.prototype.toString requires that 'this' be an Object");
     };
     let v = vm.get(o, n::NAME)?;
-    let name = if v.is_undefined() { "Error".into() } else { vm.to_str(&v)? };
+    let name = if v.is_undefined() {
+        "Error".into()
+    } else {
+        vm.to_str(&v)?
+    };
     let v = vm.get(o, n::MESSAGE)?;
-    let m = if v.is_undefined() { JsStr::empty() } else { vm.to_str(&v)? };
+    let m = if v.is_undefined() {
+        JsStr::empty()
+    } else {
+        vm.to_str(&v)?
+    };
     if name.is_empty() {
         return Ok(Value::Str(m));
     }
@@ -224,7 +244,9 @@ fn error_to_string(vm: &mut Vm, a: Args) -> Res<Value> {
 
 fn is_error(vm: &mut Vm, a: Args) -> Res<Value> {
     let v = vm.arg(a, 0);
-    let is = v.obj().is_some_and(|o| matches!(vm.heap.obj(o).kind, Kind::Error));
+    let is = v
+        .obj()
+        .is_some_and(|o| matches!(vm.heap.obj(o).kind, Kind::Error));
     Ok(is.into())
 }
 
@@ -338,7 +360,11 @@ fn move_all<const A: bool>(vm: &mut Vm, a: Args) -> Res<Value> {
         disposed: false,
         is_async: s.is_async,
     };
-    let p = if d.is_async { P::AsyncDisposableStack } else { P::DisposableStack };
+    let p = if d.is_async {
+        P::AsyncDisposableStack
+    } else {
+        P::DisposableStack
+    };
     Ok(Value::Obj(vm.alloc_as(p, Kind::Stack(Box::new(d)))))
 }
 

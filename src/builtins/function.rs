@@ -55,7 +55,12 @@ pub fn setup(vm: &mut Vm) {
     }
     // Constructors that have no global name.
     for (i, name, f, inner) in [
-        (1, "GeneratorFunction", P::GeneratorFunction, Some(P::Generator)),
+        (
+            1,
+            "GeneratorFunction",
+            P::GeneratorFunction,
+            Some(P::Generator),
+        ),
         (2, "AsyncFunction", P::AsyncFunction, None),
         (
             3,
@@ -301,4 +306,3 @@ fn has_instance(vm: &mut Vm, a: Args) -> Res<Value> {
     let (c, v) = (vm.this(a), vm.arg(a, 0));
     Ok(vm.has_instance(&c, &v)?.into())
 }
-

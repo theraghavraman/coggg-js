@@ -230,7 +230,14 @@ impl Parser<'_> {
             let ok = match p.tok.t {
                 T::P(q) => !matches!(
                     q,
-                    P::Lt | P::Gt | P::Plus | P::Minus | P::LBrace | P::LBracket | P::Bang | P::Tilde
+                    P::Lt
+                        | P::Gt
+                        | P::Plus
+                        | P::Minus
+                        | P::LBrace
+                        | P::LBracket
+                        | P::Bang
+                        | P::Tilde
                 ),
                 T::Template(..) | T::Eof => true,
                 _ => p.tok.nl,

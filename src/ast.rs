@@ -97,7 +97,11 @@ pub enum E {
     Function(Rc<Func>),
     Class(Rc<Class>),
     Unary(UnOp, Ex),
-    Update { prefix: bool, inc: bool, target: Ex },
+    Update {
+        prefix: bool,
+        inc: bool,
+        target: Ex,
+    },
     Binary(BinOp, Ex, Ex),
     Logical(LogOp, Ex, Ex),
     Assign(AssignOp, Box<Pat>, Ex),
@@ -404,7 +408,11 @@ pub enum Export {
     /// A name of this module, and what others call it.
     Local { local: Atom, name: Atom },
     /// `export {a as b} from "x"`; without a name, `export * as b from "x"`.
-    From { request: usize, name: Option<Atom>, exported: Atom },
+    From {
+        request: usize,
+        name: Option<Atom>,
+        exported: Atom,
+    },
     /// `export * from "x"`
     Star { request: usize },
 }

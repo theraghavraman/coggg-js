@@ -111,7 +111,10 @@ pub enum Mode {
     Script,
     Module,
     /// Direct or indirect `eval`; the flag says its variables are its own.
-    Eval { own_vars: bool, direct: bool },
+    Eval {
+        own_vars: bool,
+        direct: bool,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -123,9 +126,13 @@ enum LevelKind {
     /// A function's body, if its parameters have a scope of their own.
     Body,
     /// A function that has its own `this` and `arguments`.
-    Function { args: bool },
+    Function {
+        args: bool,
+    },
     /// The whole program.
-    Program { outer_this: bool },
+    Program {
+        outer_this: bool,
+    },
 }
 
 struct Level {
@@ -151,7 +158,9 @@ pub fn resolve(p: &Program, hoisted: &crate::parser::Hoisted, mode: Mode) -> PRe
         strict: p.func.strict,
         hoisted,
     };
-    r.info.scopes.resize_with(p.scopes as usize, Default::default);
+    r.info
+        .scopes
+        .resize_with(p.scopes as usize, Default::default);
     r.info.funcs.resize_with(p.funcs as usize, Default::default);
     let f = &p.func;
     let direct = matches!(mode, Mode::Eval { direct: true, .. });
@@ -163,15 +172,24 @@ pub fn resolve(p: &Program, hoisted: &crate::parser::Hoisted, mode: Mode) -> PRe
     match mode {
         Mode::Script => {}
         Mode::Module => {
-            f.vars.iter().for_each(|a| r.declare(f.scope, *a, VarKind::Var, 0));
+            f.vars
+                .iter()
+                .for_each(|a| r.declare(f.scope, *a, VarKind::Var, 0));
             r.lexical(&f.body_scope);
             // Other modules may use any of them.
-            r.info.scopes[f.scope as usize].vars.iter_mut().for_each(|v| v.captured = true);
+            r.info.scopes[f.scope as usize]
+                .vars
+                .iter_mut()
+                .for_each(|v| v.captured = true);
         }
         Mode::Eval { own_vars, .. } => {
             if own_vars {
-                f.vars.iter().for_each(|a| r.declare(f.scope, *a, VarKind::Var, 0));
-                f.hoisted.iter().for_each(|a| r.declare(f.scope, *a, VarKind::Var, 0));
+                f.vars
+                    .iter()
+                    .for_each(|a| r.declare(f.scope, *a, VarKind::Var, 0));
+                f.hoisted
+                    .iter()
+                    .for_each(|a| r.declare(f.scope, *a, VarKind::Var, 0));
             }
             r.lexical(&f.body_scope);
         }
@@ -265,14 +283,10 @@ impl Resolver<'_> {
 
     /// `this` and the like: a hidden variable if an arrow function uses it.
     fn special(&mut self, a: Atom) {
-        let found = self
-            .levels
-            .iter()
-            .rev()
-            .find(|l| {
-                use LevelKind::*;
-                !matches!(l.kind, Plain | With(_) | Arrow | Body)
-            });
+        let found = self.levels.iter().rev().find(|l| {
+            use LevelKind::*;
+            !matches!(l.kind, Plain | With(_) | Arrow | Body)
+        });
         let Some(l) = found else { return };
         if l.kind == (LevelKind::Program { outer_this: true }) {
             return;
@@ -334,7 +348,8 @@ impl Resolver<'_> {
                 _ => {}
             }
             let vars = &mut self.info.scopes[scope as usize].vars;
-            vars.iter_mut().for_each(|v| (v.captured, v.used) = (true, true));
+            vars.iter_mut()
+                .for_each(|v| (v.captured, v.used) = (true, true));
         }
         self.info.funcs[self.func as usize].eval = true;
     }

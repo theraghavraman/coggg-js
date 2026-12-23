@@ -9,7 +9,11 @@ pub fn days(year: f64, month: f64) -> f64 {
     let y = year + (month / 12.0).floor();
     let m = month.rem_euclid(12.0);
     // Years that begin in March, so that leap days come last.
-    let (y, m) = if m < 2.0 { (y - 1.0, m + 10.0) } else { (y, m - 2.0) };
+    let (y, m) = if m < 2.0 {
+        (y - 1.0, m + 10.0)
+    } else {
+        (y, m - 2.0)
+    };
     let era = (y / 400.0).floor();
     let yoe = y - era * 400.0;
     let doy = ((153.0 * m + 2.0) / 5.0).floor();
@@ -37,8 +41,7 @@ pub fn split(t: f64) -> Parts {
     let z = d + 719468.0;
     let era = (z / 146097.0).floor();
     let doe = z - era * 146097.0;
-    let yoe = ((doe - (doe / 1460.0).floor() + (doe / 36524.0).floor()
-        - (doe / 146096.0).floor())
+    let yoe = ((doe - (doe / 1460.0).floor() + (doe / 36524.0).floor() - (doe / 146096.0).floor())
         / 365.0)
         .floor();
     let doy = doe - (365.0 * yoe + (yoe / 4.0).floor() - (yoe / 100.0).floor());
@@ -94,8 +97,9 @@ pub fn clip(t: f64) -> f64 {
     }
 }
 
-pub const MONTHS: [&str; 12] =
-    ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+pub const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 pub const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /// What a text says: a time in milliseconds, and whether that is UTC.
@@ -122,7 +126,11 @@ fn parse_iso(s: &str) -> Option<(f64, bool)> {
             if *c == b'-' && y == 0.0 {
                 return None;
             }
-            if *c == b'-' { -y } else { y }
+            if *c == b'-' {
+                -y
+            } else {
+                y
+            }
         }
         _ => digits(b, &mut i, 4)?,
     };
@@ -185,15 +193,10 @@ fn parse_iso(s: &str) -> Option<(f64, bool)> {
             _ => {}
         }
     }
-    let leap = (year % 4.0 == 0.0 && year % 100.0 != 0.0) || year % 400.0 == 0.0;
-    let last = match month as u32 {
-        2 => 28.0 + leap as u8 as f64,
-        4 | 6 | 9 | 11 => 30.0,
-        1..=12 => 31.0,
-        _ => return None,
-    };
+    // As in the other engines, 30 February is a day in March.
     let fits = i == b.len()
-        && (1.0..=last).contains(&day)
+        && (1.0..=12.0).contains(&month)
+        && (1.0..=31.0).contains(&day)
         && m <= 59.0
         && sec <= 59.0
         && (h <= 23.0 || (h == 24.0 && m == 0.0 && sec == 0.0 && ms == 0.0));
@@ -278,7 +281,11 @@ fn parse_loose(s: &str) -> Option<(f64, bool)> {
             }
             let d: String = s[from..i].chars().filter(|c| *c != ':').collect();
             let v: f64 = d.parse().ok()?;
-            let v = if d.len() <= 2 { v * 60.0 } else { (v / 100.0).floor() * 60.0 + v % 100.0 };
+            let v = if d.len() <= 2 {
+                v * 60.0
+            } else {
+                (v / 100.0).floor() * 60.0 + v % 100.0
+            };
             offset = Some(if c == b'-' { -v } else { v });
         } else if c.is_ascii_alphabetic() {
             let from = i;
@@ -322,7 +329,11 @@ fn parse_loose(s: &str) -> Option<(f64, bool)> {
     numbers.retain(|n| n.is_finite());
     let (month, day) = match month {
         Some(m) => {
-            let d = if numbers.is_empty() { 1.0 } else { numbers.remove(0) };
+            let d = if numbers.is_empty() {
+                1.0
+            } else {
+                numbers.remove(0)
+            };
             (m, d)
         }
         None => {
@@ -348,7 +359,10 @@ fn parse_loose(s: &str) -> Option<(f64, bool)> {
         Some(false) if h == 12.0 => h = 0.0,
         _ => {}
     }
-    if !(0.0..12.0).contains(&month) || !(1.0..=31.0).contains(&day) || h > 24.0 || m > 59.0
+    if !(0.0..12.0).contains(&month)
+        || !(1.0..=31.0).contains(&day)
+        || h > 24.0
+        || m > 59.0
         || sec > 59.0
     {
         return None;
@@ -518,14 +532,15 @@ fn parse_zone(b: &[u8]) -> Option<Zone> {
             return None;
         }
         let version = b[at + 4];
-        let c: Vec<usize> =
-            (0..6).filter_map(|i| int(at + 20 + i * 4, 4)).map(|v| v as usize).collect();
+        let c: Vec<usize> = (0..6)
+            .filter_map(|i| int(at + 20 + i * 4, 4))
+            .map(|v| v as usize)
+            .collect();
         let [utc, std, leap, times, types, chars] = c[..] else {
             return None;
         };
         let body = at + 44;
-        let end =
-            body + times * size + times + types * 6 + chars + leap * (size + 4) + std + utc;
+        let end = body + times * size + times + types * 6 + chars + leap * (size + 4) + std + utc;
         if round == 0 && version >= b'2' {
             at = end;
             size = 8;
@@ -538,7 +553,9 @@ fn parse_zone(b: &[u8]) -> Option<Zone> {
             let k = *b.get(kinds + i)? as usize;
             changes.push((int(body + i * size, size)?, offset(k)?));
         }
-        let rule = std::str::from_utf8(b.get(end..)?).ok().and_then(|s| parse_rule(s.trim()));
+        let rule = std::str::from_utf8(b.get(end..)?)
+            .ok()
+            .and_then(|s| parse_rule(s.trim()));
         return Some(Zone {
             changes,
             first: offset(0)?,
@@ -560,7 +577,11 @@ impl Zone {
                 let year = split((t + r.standard) as f64 * 1000.0).year;
                 let a = from.in_year(year) - r.standard;
                 let b = to.in_year(year) - summer;
-                let inside = if a < b { t >= a && t < b } else { t >= a || t < b };
+                let inside = if a < b {
+                    t >= a && t < b
+                } else {
+                    t >= a || t < b
+                };
                 return if inside { summer } else { r.standard };
             }
         }
@@ -579,7 +600,9 @@ fn zone() -> &'static Option<Zone> {
             let tz = tz.trim_start_matches(':');
             if !tz.is_empty() {
                 let safe = !tz.contains("..") && !tz.starts_with('/');
-                let file = safe.then(|| read(&format!("/usr/share/zoneinfo/{tz}"))).flatten();
+                let file = safe
+                    .then(|| read(&format!("/usr/share/zoneinfo/{tz}")))
+                    .flatten();
                 return file.or_else(|| {
                     parse_rule(tz).map(|rule| Zone {
                         changes: Vec::new(),
@@ -622,7 +645,14 @@ mod tests {
 
     #[test]
     fn dates_and_back() {
-        for t in [0.0, -1.0, 951782400000.0, 1709164800000.0, -62198755200000.0, 8.64e15] {
+        for t in [
+            0.0,
+            -1.0,
+            951782400000.0,
+            1709164800000.0,
+            -62198755200000.0,
+            8.64e15,
+        ] {
             let p = split(t);
             let d = make_day(p.year, p.month, p.day);
             assert_eq!(make_date(d, make_time(p.hour, p.minute, p.second, p.ms)), t);
@@ -636,7 +666,9 @@ mod tests {
         let utc = |s| parse(s).filter(|p| p.1).map(|p| p.0);
         assert_eq!(utc("1970-01-01"), Some(0.0));
         assert_eq!(utc("2024-02-29T12:30:00.5+02:00"), Some(1709202600500.0));
-        assert_eq!(parse("2023-02-29"), None);
+        assert_eq!(utc("2023-02-29"), Some(1677628800000.0));
+        assert_eq!(parse("2023-02-32"), None);
+        assert_eq!(parse("2023-13-01"), None);
         assert_eq!(utc("Thu, 01 Jan 1970 00:00:01 GMT"), Some(1000.0));
         assert_eq!(utc("Thu Jan 01 1970 01:00:00 GMT+0100 (CET)"), Some(0.0));
         assert_eq!(parse("3/1/2022 5:06 PM"), Some((1646154360000.0, false)));

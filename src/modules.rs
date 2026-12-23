@@ -144,7 +144,11 @@ impl Vm {
             for v in vars.iter().filter(|v| v.kind.unset_first() == unset) {
                 if v.kind != resolve::VarKind::Import {
                     slots.insert(v.name, vals.len() as u32);
-                    vals.push(if unset { Value::Empty } else { Value::Undefined });
+                    vals.push(if unset {
+                        Value::Empty
+                    } else {
+                        Value::Undefined
+                    });
                 }
             }
         }
@@ -311,7 +315,10 @@ impl Vm {
                 request,
             } = e
             {
-                if !matches!(self.find_export(id, exported, &mut Vec::new()), Found::Yes(_)) {
+                if !matches!(
+                    self.find_export(id, exported, &mut Vec::new()),
+                    Found::Yes(_)
+                ) {
                     return self.no_export(id, request, name);
                 }
             }
@@ -340,7 +347,9 @@ impl Vm {
     }
 
     fn no_export<T>(&mut self, id: ModId, request: usize, a: Atom) -> Res<T> {
-        let what = self.modules[id as usize].requests[request].specifier.to_rust();
+        let what = self.modules[id as usize].requests[request]
+            .specifier
+            .to_rust();
         let name = self.heap.atoms.str(a).to_rust();
         self.syntax_error(&format!(
             "The requested module '{what}' does not provide an export named '{name}'"
@@ -527,7 +536,10 @@ impl Vm {
     /// done.
     pub fn evaluate_module(&mut self, id: ModId) -> Res<ObjId> {
         let mut id = id;
-        if matches!(self.modules[id as usize].stage, Stage::Waiting | Stage::Done) {
+        if matches!(
+            self.modules[id as usize].stage,
+            Stage::Waiting | Stage::Done
+        ) {
             id = self.modules[id as usize].root;
         }
         if let Some(p) = self.modules[id as usize].promise {
@@ -806,19 +818,19 @@ impl Vm {
     }
 
     fn import_run(&mut self, m: ModId, p: ObjId) -> Res<()> {
-                self.link_module(m)?;
-                let done = self.evaluate_module(m)?;
-                let ok = self.native(n::EMPTY, 0, import_done, vec![m.into(), p.into()]);
-                let err = self.native(n::EMPTY, 1, import_failed, vec![p.into()]);
-                self.on_settled(
-                    done,
-                    Reaction::Then {
-                        ok: Value::Obj(ok),
-                        err: Value::Obj(err),
-                        next: None,
-                    },
-                );
-                Ok(())
+        self.link_module(m)?;
+        let done = self.evaluate_module(m)?;
+        let ok = self.native(n::EMPTY, 0, import_done, vec![m.into(), p.into()]);
+        let err = self.native(n::EMPTY, 1, import_failed, vec![p.into()]);
+        self.on_settled(
+            done,
+            Reaction::Then {
+                ok: Value::Obj(ok),
+                err: Value::Obj(err),
+                next: None,
+            },
+        );
+        Ok(())
     }
 
     /// More files have come: try again what waits for them.

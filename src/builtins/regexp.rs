@@ -13,17 +13,30 @@ pub fn setup(vm: &mut Vm) {
     vm.add_fns(c, &[("escape", 1, escape)]);
     let p = vm.heap.proto(P::RegExp);
     vm.intr.regexp_exec = vm.add_fn(p, "exec", 1, exec);
-    vm.add_fns(p, &[("test", 1, test), ("toString", 0, to_string), ("compile", 2, compile)]);
+    vm.add_fns(
+        p,
+        &[
+            ("test", 1, test),
+            ("toString", 0, to_string),
+            ("compile", 2, compile),
+        ],
+    );
     vm.add_getter(p, n::FLAGS, "flags", flags);
     vm.add_getter(p, n::SOURCE, "source", source);
     vm.add_getter(p, n::GLOBAL, "global", |vm, a| one_flag(vm, a, b'g'));
-    vm.add_getter(p, n::IGNORE_CASE, "ignoreCase", |vm, a| one_flag(vm, a, b'i'));
+    vm.add_getter(p, n::IGNORE_CASE, "ignoreCase", |vm, a| {
+        one_flag(vm, a, b'i')
+    });
     vm.add_getter(p, n::MULTILINE, "multiline", |vm, a| one_flag(vm, a, b'm'));
     vm.add_getter(p, n::DOT_ALL, "dotAll", |vm, a| one_flag(vm, a, b's'));
     vm.add_getter(p, n::UNICODE, "unicode", |vm, a| one_flag(vm, a, b'u'));
-    vm.add_getter(p, n::UNICODE_SETS, "unicodeSets", |vm, a| one_flag(vm, a, b'v'));
+    vm.add_getter(p, n::UNICODE_SETS, "unicodeSets", |vm, a| {
+        one_flag(vm, a, b'v')
+    });
     vm.add_getter(p, n::STICKY, "sticky", |vm, a| one_flag(vm, a, b'y'));
-    vm.add_getter(p, n::HAS_INDICES, "hasIndices", |vm, a| one_flag(vm, a, b'd'));
+    vm.add_getter(p, n::HAS_INDICES, "hasIndices", |vm, a| {
+        one_flag(vm, a, b'd')
+    });
     vm.add_sym_fn(p, sym::MATCH, "[Symbol.match]", 1, match_);
     vm.add_sym_fn(p, sym::MATCH_ALL, "[Symbol.matchAll]", 1, match_all);
     vm.add_sym_fn(p, sym::REPLACE, "[Symbol.replace]", 2, replace);
@@ -162,8 +175,15 @@ impl Vm {
         };
         let mut usual = exec == Some(self.intr.regexp_exec);
         for k in [
-            n::FLAGS, n::GLOBAL, n::UNICODE, n::UNICODE_SETS, n::STICKY, n::HAS_INDICES,
-            n::IGNORE_CASE, n::MULTILINE, n::DOT_ALL,
+            n::FLAGS,
+            n::GLOBAL,
+            n::UNICODE,
+            n::UNICODE_SETS,
+            n::STICKY,
+            n::HAS_INDICES,
+            n::IGNORE_CASE,
+            n::MULTILINE,
+            n::DOT_ALL,
         ] {
             let g = match self.heap.find(p, Key::Str(k)) {
                 Some((slot, _)) => match &self.heap.obj(p).slots[slot as usize] {
@@ -264,15 +284,25 @@ fn compile(vm: &mut Vm, a: Args) -> Res<Value> {
         return vm.wrong_this(a, "RegExp.prototype.compile");
     }
     let (p, f) = (vm.arg(a, 0), vm.arg(a, 1));
-    let other = p.obj().and_then(|x| vm.regexp(x).map(|r| (r.source.clone(), r.flags.clone())));
+    let other = p
+        .obj()
+        .and_then(|x| vm.regexp(x).map(|r| (r.source.clone(), r.flags.clone())));
     let (body, flags) = match other {
         Some(_) if !f.is_undefined() => {
             return vm.type_error("Cannot supply flags when constructing one RegExp from another");
         }
         Some(x) => x,
         None => {
-            let b = if p.is_undefined() { "".into() } else { vm.to_str(&p)? };
-            let f = if f.is_undefined() { "".into() } else { vm.to_str(&f)? };
+            let b = if p.is_undefined() {
+                "".into()
+            } else {
+                vm.to_str(&p)?
+            };
+            let f = if f.is_undefined() {
+                "".into()
+            } else {
+                vm.to_str(&f)?
+            };
             (b, f)
         }
     };
@@ -359,7 +389,10 @@ fn to_string(vm: &mut Vm, a: Args) -> Res<Value> {
     let f = vm.get(o, n::FLAGS)?;
     let f = vm.to_str(&f)?;
     let s = JsStr::concat(&"/".into(), &s);
-    Ok(Value::Str(JsStr::concat(&JsStr::concat(&s, &"/".into()), &f)))
+    Ok(Value::Str(JsStr::concat(
+        &JsStr::concat(&s, &"/".into()),
+        &f,
+    )))
 }
 
 fn flags(vm: &mut Vm, a: Args) -> Res<Value> {
@@ -498,7 +531,11 @@ fn all_matches(
         };
         let (from, to) = c[0].unwrap_or((at, at));
         f(vm, c)?;
-        at = if to == from { advance(s, to as f64, p.flags.full()) as usize } else { to };
+        at = if to == from {
+            advance(s, to as f64, p.flags.full()) as usize
+        } else {
+            to
+        };
     }
     Ok(())
 }
@@ -762,7 +799,16 @@ fn replace_plain(vm: &mut Vm, o: ObjId, s: &JsStr, f: &Value, is_fn: bool) -> Re
             } else {
                 let groups: Vec<Value> = c[1..].iter().map(part).collect();
                 let named = vm.group_object(&p, &c, |_, r| part(r));
-                substitute(vm, &mut out, with, s, from, &s.slice(from, to), &groups, &named)?;
+                substitute(
+                    vm,
+                    &mut out,
+                    with,
+                    s,
+                    from,
+                    &s.slice(from, to),
+                    &groups,
+                    &named,
+                )?;
             }
         }
         if out.len() > MAX_LEN {
@@ -784,13 +830,21 @@ fn split(vm: &mut Vm, a: Args) -> Res<Value> {
     }
     let f = flags_of(vm, o)?;
     let full = has_flag(&f, b'u') || has_flag(&f, b'v');
-    let f = if has_flag(&f, b'y') { f } else { JsStr::concat(&f, &"y".into()) };
+    let f = if has_flag(&f, b'y') {
+        f
+    } else {
+        JsStr::concat(&f, &"y".into())
+    };
     let r = vm.construct(c, &[Value::Obj(o), Value::Str(f)], c)?;
     let Value::Obj(r) = r else {
         return vm.type_error("RegExp species did not construct an object");
     };
     let l = vm.arg(a, 1);
-    let limit = if l.is_undefined() { u32::MAX } else { vm.to_uint32(&l)? } as usize;
+    let limit = if l.is_undefined() {
+        u32::MAX
+    } else {
+        vm.to_uint32(&l)?
+    } as usize;
     let mut out = Vec::new();
     if limit == 0 {
         return Ok(Value::Obj(vm.new_array(out)));
@@ -841,9 +895,17 @@ fn split_plain(vm: &mut Vm, a: Args, o: ObjId, s: &JsStr) -> Res<Value> {
     };
     let (body, old) = (r.source.clone(), r.flags.clone());
     let l = vm.arg(a, 1);
-    let limit = if l.is_undefined() { u32::MAX } else { vm.to_uint32(&l)? } as usize;
+    let limit = if l.is_undefined() {
+        u32::MAX
+    } else {
+        vm.to_uint32(&l)?
+    } as usize;
     // Without `y` and `g` it finds the next place itself.
-    let keep: Vec<u16> = old.units().into_iter().filter(|c| !matches!(*c, 121 | 103)).collect();
+    let keep: Vec<u16> = old
+        .units()
+        .into_iter()
+        .filter(|c| !matches!(*c, 121 | 103))
+        .collect();
     let p = vm.regex_program(&body, &JsStr::from_units(&keep))?;
     let mut out = Vec::new();
     if limit == 0 {

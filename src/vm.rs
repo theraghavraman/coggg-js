@@ -214,8 +214,13 @@ impl Default for Limits {
 /// What the host does for scripts.
 pub trait Host {
     /// The module `specifier` means in `referrer`.
-    fn load_module(&mut self, vm: &mut Vm, referrer: &str, specifier: &str, kind: &str)
-        -> ModuleAnswer;
+    fn load_module(
+        &mut self,
+        vm: &mut Vm,
+        referrer: &str,
+        specifier: &str,
+        kind: &str,
+    ) -> ModuleAnswer;
     /// A module was read from the address by other means.
     fn module_known(&mut self, _url: &str, _id: u32) {}
     /// What an address means in a file at `from`.
@@ -511,7 +516,11 @@ impl Vm {
     /// for modules.
     pub fn source_within(&mut self, text: JsStr) -> Rc<Source> {
         let s = Source::new(text, JsStr::empty());
-        let from = self.frames.iter().rev().find_map(|f| f.code.source.as_ref());
+        let from = self
+            .frames
+            .iter()
+            .rev()
+            .find_map(|f| f.code.source.as_ref());
         if let Some(f) = from {
             s.module.set(f.module.get());
             let _ = s.from.set(f.from.get().unwrap_or(&f.url).clone());
@@ -542,7 +551,11 @@ impl Vm {
             };
             let (line, col) = source.place(pos);
             let url = source.url.to_rust();
-            let url = if url.is_empty() { "<anonymous>".into() } else { url };
+            let url = if url.is_empty() {
+                "<anonymous>".into()
+            } else {
+                url
+            };
             if name.is_empty() {
                 out.push_str(&format!("\n    at {url}:{line}:{col}"));
             } else {
@@ -613,7 +626,11 @@ impl Vm {
         if let Value::Obj(o) = v {
             let (line, col) = source.place(e.pos);
             let url = source.url.to_rust();
-            let url = if url.is_empty() { "<anonymous>".into() } else { url };
+            let url = if url.is_empty() {
+                "<anonymous>".into()
+            } else {
+                url
+            };
             let text = format!("SyntaxError: {}\n    at ({url}:{line}:{col})", e.message);
             let text = text + &self.trace();
             self.def(o, n::STACK, text, WC);
@@ -638,7 +655,7 @@ impl Vm {
     /// The same between instructions, where memory can be collected too.
     #[inline(always)]
     pub fn step(&mut self) -> Res<()> {
-        self.fuel -= 1;
+        self.fuel = self.fuel.saturating_sub(1);
         if self.fuel == 0 || self.heap.bytes > self.heap.collect_at {
             return self.step_slow();
         }
@@ -789,7 +806,7 @@ impl Vm {
     pub fn call(&mut self, f: &Value, this: &Value, args: &[Value]) -> Res<Value> {
         let at = self.place_args(f, this, args)?;
         let r = self.call_placed(at, args.len());
-        if let Ok(v) = &r {
+        if let Ok(v) | Err(Halt::Throw(v)) = &r {
             self.keep(v);
         }
         r
@@ -813,7 +830,9 @@ impl Vm {
             if top > STACK_LIMIT {
                 return self.range_error("Maximum call stack size exceeded");
             }
-            let size = (top + 1024).max(self.stack.len() * 2).min(STACK_LIMIT + 1024);
+            let size = (top + 1024)
+                .max(self.stack.len() * 2)
+                .min(STACK_LIMIT + 1024);
             self.stack.resize(size, Value::Undefined);
         }
         Ok(())
@@ -899,7 +918,10 @@ impl Vm {
                 if std::env::var("CJS_CODE").is_ok() {
                     let name = self.heap.atoms.str(p.name).to_rust();
                     eprintln!("-- {name} ({} registers)", c.registers);
-                    c.ops.iter().enumerate().for_each(|(i, o)| eprintln!("{i:4} {o:?}"));
+                    c.ops
+                        .iter()
+                        .enumerate()
+                        .for_each(|(i, o)| eprintln!("{i:4} {o:?}"));
                 }
                 let c = Rc::new(c);
                 let _ = p.code.set(c.clone());
@@ -1007,7 +1029,7 @@ impl Vm {
         self.sp = at + 1 + args.len();
         let r = self.construct_placed(f, at, args.len(), target);
         self.sp = old;
-        if let Ok(v) = &r {
+        if let Ok(v) | Err(Halt::Throw(v)) = &r {
             self.keep(v);
         }
         r
@@ -1114,9 +1136,7 @@ impl Vm {
                 Kind::Bound(b) => b.target,
                 Kind::Proxy(p) => match p.both {
                     Some((t, _)) => t,
-                    None => {
-                        return self.type_error("Cannot use a proxy that has been revoked")
-                    }
+                    None => return self.type_error("Cannot use a proxy that has been revoked"),
                 },
                 _ => return Ok(self.heap.proto(usual)),
             };
@@ -1147,12 +1167,7 @@ impl Vm {
 
     /// A built-in function written in JavaScript: `text` is a function that
     /// makes it from `args`.
-    pub fn internal_fn(
-        &mut self,
-        name: &'static str,
-        text: &str,
-        args: &[Value],
-    ) -> Res<Value> {
+    pub fn internal_fn(&mut self, name: &'static str, text: &str, args: &[Value]) -> Res<Value> {
         let source = Source::new(text.into(), JsStr::empty());
         let code = self.compile_text(&source, &Options::default(), Mode::Script, None)?;
         let make = self.run_code(code, u32::MAX, NO_ENV, &Value::Undefined, None)?;
@@ -1168,7 +1183,8 @@ impl Vm {
             ts: is_typescript(url),
             ..Default::default()
         };
-        self.compile_text(&source, &options, Mode::Script, None).map(|_| ())
+        self.compile_text(&source, &options, Mode::Script, None)
+            .map(|_| ())
     }
 
     pub fn compile_text(

@@ -530,7 +530,9 @@ impl Vm {
     /// `instanceof` for a function whose prototype is known already.
     pub fn quick_instance(&self, o: ObjId, class: ObjId) -> Option<bool> {
         let x = self.heap.obj(class);
-        let Kind::Function(c) = &x.kind else { return None };
+        let Kind::Function(c) = &x.kind else {
+            return None;
+        };
         let m = &c.made;
         if m.of != x.shape || !m.direct {
             return None;
@@ -586,7 +588,9 @@ impl Vm {
     pub fn is_in(&mut self, k: &Value, o: &Value) -> Res<bool> {
         let Value::Obj(o) = o else {
             let (k, o) = (self.show(k), self.show(o));
-            return self.type_error(&format!("Cannot use 'in' operator to search for {k} in {o}"));
+            return self.type_error(&format!(
+                "Cannot use 'in' operator to search for {k} in {o}"
+            ));
         };
         let k = self.to_key(k)?;
         self.has(*o, k)

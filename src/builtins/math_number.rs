@@ -32,9 +32,13 @@ pub fn setup(vm: &mut Vm) {
             ("acos", 1, |vm, a| one(vm, a, f64::acos)),
             ("acosh", 1, |vm, a| one(vm, a, f64::acosh)),
             ("asin", 1, |vm, a| one(vm, a, f64::asin)),
-            ("asinh", 1, |vm, a| one(vm, a, |x| if x == 0.0 { x } else { x.asinh() })),
+            ("asinh", 1, |vm, a| {
+                one(vm, a, |x| if x == 0.0 { x } else { x.asinh() })
+            }),
             ("atan", 1, |vm, a| one(vm, a, f64::atan)),
-            ("atanh", 1, |vm, a| one(vm, a, |x| if x == 0.0 { x } else { x.atanh() })),
+            ("atanh", 1, |vm, a| {
+                one(vm, a, |x| if x == 0.0 { x } else { x.atanh() })
+            }),
             ("atan2", 2, |vm, a| two(vm, a, f64::atan2)),
             ("cbrt", 1, |vm, a| one(vm, a, f64::cbrt)),
             ("ceil", 1, |vm, a| one(vm, a, f64::ceil)),
@@ -45,12 +49,16 @@ pub fn setup(vm: &mut Vm) {
             ("cosh", 1, |vm, a| one(vm, a, f64::cosh)),
             ("exp", 1, |vm, a| one(vm, a, f64::exp)),
             ("expm1", 1, |vm, a| one(vm, a, f64::exp_m1)),
-            ("f16round", 1, |vm, a| one(vm, a, |x| half_to_f64(f64_to_half(x)))),
+            ("f16round", 1, |vm, a| {
+                one(vm, a, |x| half_to_f64(f64_to_half(x)))
+            }),
             ("floor", 1, |vm, a| one(vm, a, f64::floor)),
             ("fround", 1, |vm, a| one(vm, a, |x| x as f32 as f64)),
             ("hypot", 2, hypot),
             ("imul", 2, |vm, a| {
-                two(vm, a, |x, y| conv::to_int32(x).wrapping_mul(conv::to_int32(y)) as f64)
+                two(vm, a, |x, y| {
+                    conv::to_int32(x).wrapping_mul(conv::to_int32(y)) as f64
+                })
             }),
             ("log", 1, |vm, a| one(vm, a, f64::ln)),
             ("log10", 1, |vm, a| one(vm, a, f64::log10)),
@@ -62,7 +70,13 @@ pub fn setup(vm: &mut Vm) {
             ("random", 0, random),
             ("round", 1, |vm, a| one(vm, a, round)),
             ("sign", 1, |vm, a| {
-                one(vm, a, |x| if x == 0.0 || x.is_nan() { x } else { x.signum() })
+                one(vm, a, |x| {
+                    if x == 0.0 || x.is_nan() {
+                        x
+                    } else {
+                        x.signum()
+                    }
+                })
             }),
             ("sin", 1, |vm, a| one(vm, a, f64::sin)),
             ("sinh", 1, |vm, a| one(vm, a, f64::sinh)),
@@ -91,9 +105,13 @@ pub fn setup(vm: &mut Vm) {
     vm.add_fns(
         c,
         &[
-            ("isFinite", 1, |vm, a| Ok(vm.arg(a, 0).num().is_some_and(f64::is_finite).into())),
+            ("isFinite", 1, |vm, a| {
+                Ok(vm.arg(a, 0).num().is_some_and(f64::is_finite).into())
+            }),
             ("isInteger", 1, |vm, a| Ok(is_whole(&vm.arg(a, 0)).into())),
-            ("isNaN", 1, |vm, a| Ok(vm.arg(a, 0).num().is_some_and(f64::is_nan).into())),
+            ("isNaN", 1, |vm, a| {
+                Ok(vm.arg(a, 0).num().is_some_and(f64::is_nan).into())
+            }),
             ("isSafeInteger", 1, |vm, a| {
                 let v = vm.arg(a, 0);
                 let small = v.num().is_some_and(|x| x.abs() <= 9007199254740991.0);
@@ -132,7 +150,9 @@ pub fn setup(vm: &mut Vm) {
             ("toLocaleString", 0, to_locale_string),
             ("toPrecision", 1, to_precision),
             ("toString", 1, to_string),
-            ("valueOf", 0, |vm, a| Ok(Value::Num(this_num(vm, a, "valueOf")?))),
+            ("valueOf", 0, |vm, a| {
+                Ok(Value::Num(this_num(vm, a, "valueOf")?))
+            }),
         ],
     );
 
@@ -142,9 +162,18 @@ pub fn setup(vm: &mut Vm) {
         p,
         &[
             ("toString", 0, |vm, a| {
-                Ok(if this_bool(vm, a, "toString")? { "true" } else { "false" }.into())
+                Ok(if this_bool(vm, a, "toString")? {
+                    "true"
+                } else {
+                    "false"
+                }
+                .into())
             }),
-            ("valueOf", 0, |vm, a| Ok(this_bool(vm, a, "valueOf")?.into())),
+            (
+                "valueOf",
+                0,
+                |vm, a| Ok(this_bool(vm, a, "valueOf")?.into()),
+            ),
         ],
     );
 }
@@ -177,7 +206,11 @@ fn round(x: f64) -> f64 {
 }
 
 fn extreme(vm: &mut Vm, a: Args, max: bool) -> Res<Value> {
-    let mut best = if max { f64::NEG_INFINITY } else { f64::INFINITY };
+    let mut best = if max {
+        f64::NEG_INFINITY
+    } else {
+        f64::INFINITY
+    };
     for i in 0..a.n {
         let v = vm.arg(a, i);
         let x = vm.to_number(&v)?;
@@ -293,7 +326,11 @@ fn sum_precise(vm: &mut Vm, a: Args) -> Res<Value> {
         return Ok(Value::NAN);
     }
     if plus || minus {
-        let v = if plus { f64::INFINITY } else { f64::NEG_INFINITY };
+        let v = if plus {
+            f64::INFINITY
+        } else {
+            f64::NEG_INFINITY
+        };
         return Ok(Value::Num(v));
     }
     if all_minus_zero {
@@ -361,7 +398,9 @@ fn this_num(vm: &mut Vm, a: Args, name: &str) -> Res<f64> {
         }
         _ => {}
     }
-    vm.type_error(&format!("Number.prototype.{name} requires that 'this' be a Number"))
+    vm.type_error(&format!(
+        "Number.prototype.{name} requires that 'this' be a Number"
+    ))
 }
 
 fn this_bool(vm: &mut Vm, a: Args, name: &str) -> Res<bool> {
@@ -374,7 +413,9 @@ fn this_bool(vm: &mut Vm, a: Args, name: &str) -> Res<bool> {
         }
         _ => {}
     }
-    vm.type_error(&format!("Boolean.prototype.{name} requires that 'this' be a Boolean"))
+    vm.type_error(&format!(
+        "Boolean.prototype.{name} requires that 'this' be a Boolean"
+    ))
 }
 
 fn parse_float(vm: &mut Vm, a: Args) -> Res<Value> {
@@ -402,7 +443,11 @@ fn parse_int(vm: &mut Vm, a: Args) -> Res<Value> {
 fn to_string(vm: &mut Vm, a: Args) -> Res<Value> {
     let x = this_num(vm, a, "toString")?;
     let r = vm.arg(a, 0);
-    let r = if r.is_undefined() { 10.0 } else { vm.to_integer(&r)? };
+    let r = if r.is_undefined() {
+        10.0
+    } else {
+        vm.to_integer(&r)?
+    };
     if !(2.0..=36.0).contains(&r) {
         return vm.range_error("toString() radix must be between 2 and 36");
     }
@@ -497,7 +542,9 @@ fn to_locale_string(vm: &mut Vm, a: Args) -> Res<Value> {
     let mut s = if x.abs() < 1e21 {
         conv::to_fixed(x, most)
     } else {
-        BigInt::from_f64(x).map(|b| b.to_radix(10)).unwrap_or_default()
+        BigInt::from_f64(x)
+            .map(|b| b.to_radix(10))
+            .unwrap_or_default()
     };
     if let Some(dot) = s.find('.') {
         while s.ends_with('0') && s.len() - dot - 1 > least {

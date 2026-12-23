@@ -46,7 +46,8 @@ impl Vm {
     /// A method that was just added.
     fn method_named(&mut self, o: ObjId, k: crate::string::Atom) -> ObjId {
         let slot = self.heap.find(o, Key::Str(k)).map(|f| f.0 as usize);
-        slot.and_then(|s| self.heap.obj(o).slots[s].obj()).unwrap_or(o)
+        slot.and_then(|s| self.heap.obj(o).slots[s].obj())
+            .unwrap_or(o)
     }
 
     /// Add a method whose name is a symbol; `shown` is what it is called.
@@ -106,9 +107,10 @@ impl Vm {
     pub fn wrong_this<T>(&mut self, a: Args, method: &str) -> Res<T> {
         let v = self.this(a);
         let v = self.show(&v);
-        self.type_error(&format!("Method {method} called on incompatible receiver {v}"))
+        self.type_error(&format!(
+            "Method {method} called on incompatible receiver {v}"
+        ))
     }
-
 
     /// `{value, done}`
     pub fn iter_result(&mut self, value: Value, done: bool) -> Value {
@@ -152,8 +154,9 @@ pub fn return_this(vm: &mut Vm, a: Args) -> Res<Value> {
     Ok(vm.this(a))
 }
 
-/// Which kind each constructor for errors makes.
-pub const ERRORS: [(P, &str); 8] = [
+/// Which kind each constructor for errors makes. The last three are moved to
+/// `WebAssembly`.
+pub const ERRORS: [(P, &str); 11] = [
     (P::Error, "Error"),
     (P::EvalError, "EvalError"),
     (P::RangeError, "RangeError"),
@@ -162,6 +165,9 @@ pub const ERRORS: [(P, &str); 8] = [
     (P::TypeError, "TypeError"),
     (P::URIError, "URIError"),
     (P::AggregateError, "AggregateError"),
+    (P::CompileError, "CompileError"),
+    (P::LinkError, "LinkError"),
+    (P::RuntimeError, "RuntimeError"),
 ];
 
 /// Make everything a program can use from the start.
@@ -187,22 +193,60 @@ pub fn setup(vm: &mut Vm) {
     make(vm, P::Boolean, P::Object, Kind::Bool(false));
     use P::*;
     for p in [
-        Symbol, BigInt, Date, RegExp, Error, Iterator, AsyncIterator, Promise, Map, Set, WeakMap,
-        WeakSet, WeakRef, FinalizationRegistry, ArrayBuffer, SharedArrayBuffer, DataView,
-        TypedArray, DisposableStack, AsyncDisposableStack, WasmModule, WasmInstance, WasmMemory,
-        WasmTable, WasmGlobal, WasmTag,
+        Symbol,
+        BigInt,
+        Date,
+        RegExp,
+        Error,
+        Iterator,
+        AsyncIterator,
+        Promise,
+        Map,
+        Set,
+        WeakMap,
+        WeakSet,
+        WeakRef,
+        FinalizationRegistry,
+        ArrayBuffer,
+        SharedArrayBuffer,
+        DataView,
+        TypedArray,
+        DisposableStack,
+        AsyncDisposableStack,
+        WasmModule,
+        WasmInstance,
+        WasmMemory,
+        WasmTable,
+        WasmGlobal,
+        WasmTag,
+        WasmException,
     ] {
         make(vm, p, Object, Kind::Ordinary);
     }
     for p in [
-        EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError, AggregateError,
-        SuppressedError, WasmException,
+        EvalError,
+        RangeError,
+        ReferenceError,
+        SyntaxError,
+        TypeError,
+        URIError,
+        AggregateError,
+        SuppressedError,
+        CompileError,
+        LinkError,
+        RuntimeError,
     ] {
         make(vm, p, Error, Kind::Ordinary);
     }
     for p in [
-        ArrayIterator, StringIterator, MapIterator, SetIterator, RegExpStringIterator,
-        IteratorHelper, WrapForValidIterator, Generator,
+        ArrayIterator,
+        StringIterator,
+        MapIterator,
+        SetIterator,
+        RegExpStringIterator,
+        IteratorHelper,
+        WrapForValidIterator,
+        Generator,
     ] {
         make(vm, p, Iterator, Kind::Ordinary);
     }
@@ -213,8 +257,18 @@ pub fn setup(vm: &mut Vm) {
         make(vm, p, Function, Kind::Ordinary);
     }
     for p in [
-        Int8, Uint8, Uint8Clamped, Int16, Uint16, Int32, Uint32, Float16, Float32, Float64,
-        BigInt64, BigUint64,
+        Int8,
+        Uint8,
+        Uint8Clamped,
+        Int16,
+        Uint16,
+        Int32,
+        Uint32,
+        Float16,
+        Float32,
+        Float64,
+        BigInt64,
+        BigUint64,
     ] {
         make(vm, p, TypedArray, Kind::Ordinary);
     }

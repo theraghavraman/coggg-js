@@ -313,7 +313,10 @@ impl Parser<'_> {
             T::Name(n::DELETE) => UnOp::Delete,
             T::Name(n::AWAIT) if self.f.is_async => {
                 if self.f.in_params {
-                    return self.err("Illegal await-expression in formal parameters of async function", pos);
+                    return self.err(
+                        "Illegal await-expression in formal parameters of async function",
+                        pos,
+                    );
                 }
                 self.note_await(pos);
                 self.bump()?;
@@ -445,7 +448,8 @@ impl Parser<'_> {
                 }
                 T::Template(..) => {
                     if chain {
-                        return self.err("Invalid tagged template on optional chain", self.tok.start);
+                        return self
+                            .err("Invalid tagged template on optional chain", self.tok.start);
                     }
                     let (quasis, exprs) = self.template(true)?;
                     E::Tagged(Box::new(e), quasis, exprs)
@@ -506,7 +510,10 @@ impl Parser<'_> {
         let (args, trailing) = self.arguments_cover()?;
         if self.is(P::Arrow) && !self.tok.nl {
             if let Some(p) = self.await_pos.or(self.yield_pos) {
-                return self.err("Yield or await expression not allowed in formal parameter", p);
+                return self.err(
+                    "Yield or await expression not allowed in formal parameter",
+                    p,
+                );
             }
             let (mut params, mut rest) = (Vec::new(), None);
             let count = args.len();
@@ -788,7 +795,10 @@ impl Parser<'_> {
             }
             T::Str(s) => {
                 if old_number {
-                    return self.err("Octal escape sequences are not allowed in strict mode.", pos);
+                    return self.err(
+                        "Octal escape sequences are not allowed in strict mode.",
+                        pos,
+                    );
                 }
                 self.bump()?;
                 mk(E::Str(s))
@@ -853,7 +863,10 @@ impl Parser<'_> {
                 _ => false,
             };
             if goes_on && !t.nl {
-                return self.err("await is only valid in async functions and the top level bodies of modules", pos);
+                return self.err(
+                    "await is only valid in async functions and the top level bodies of modules",
+                    pos,
+                );
             }
         }
         self.bump()?;
@@ -914,7 +927,10 @@ impl Parser<'_> {
             if self.eat(P::Ellipsis)? {
                 rest = Some(self.binding_target()?);
                 if !self.is(P::RParen) {
-                    return self.err("Rest parameter must be last formal parameter", self.tok.start);
+                    return self.err(
+                        "Rest parameter must be last formal parameter",
+                        self.tok.start,
+                    );
                 }
                 break;
             }
@@ -934,7 +950,10 @@ impl Parser<'_> {
                 return self.err("Yield expression not allowed in formal parameter", p);
             }
             if let (Some(p), true) = (self.await_pos, self.f.is_async) {
-                return self.err("Illegal await-expression in formal parameters of async function", p);
+                return self.err(
+                    "Illegal await-expression in formal parameters of async function",
+                    p,
+                );
             }
             let mut params = Vec::new();
             for e in items {
@@ -971,7 +990,10 @@ impl Parser<'_> {
             T::Name(a) => PropName::Name(a),
             T::Str(s) => {
                 if old {
-                    return self.err("Octal escape sequences are not allowed in strict mode.", t.start);
+                    return self.err(
+                        "Octal escape sequences are not allowed in strict mode.",
+                        t.start,
+                    );
                 }
                 self.text_name(&s)
             }
@@ -1116,7 +1138,8 @@ impl Parser<'_> {
 
     pub(crate) fn class(&mut self, statement: bool) -> PResult<Rc<Class>> {
         let t = self.peek()?;
-        let named = matches!(t.t, T::Name(a) if a != n::EXTENDS && !(self.ts && a == n::IMPLEMENTS));
+        let named =
+            matches!(t.t, T::Name(a) if a != n::EXTENDS && !(self.ts && a == n::IMPLEMENTS));
         if statement && !named {
             self.bump()?;
             return self.unexpected();
@@ -1307,7 +1330,10 @@ impl Parser<'_> {
             let special = is_async || is_gen || acc.is_some();
             if named(n::CONSTRUCTOR) && !is_static {
                 if special {
-                    return self.err("Class constructor may not be an accessor, generator, or async", at);
+                    return self.err(
+                        "Class constructor may not be an accessor, generator, or async",
+                        at,
+                    );
                 }
                 let kind = if c.derived {
                     FnKind::DerivedCtor
@@ -1321,7 +1347,10 @@ impl Parser<'_> {
                 return Ok(());
             }
             if is_static && named(n::PROTOTYPE) {
-                return self.err("Classes may not have a static property named 'prototype'", at);
+                return self.err(
+                    "Classes may not have a static property named 'prototype'",
+                    at,
+                );
             }
             let kind = acc.unwrap_or(MemberKind::Method);
             let (k, half) = match kind {
@@ -1402,7 +1431,10 @@ impl Parser<'_> {
 
     fn declare_private(&mut self, a: Atom, half: u8, pos: u32) -> PResult<()> {
         if a == n::HASH_CONSTRUCTOR {
-            return self.err("Classes may not have a private field named '#constructor'", pos);
+            return self.err(
+                "Classes may not have a private field named '#constructor'",
+                pos,
+            );
         }
         let c = self.classes.last_mut().expect("a class");
         let old = c.declared.get(&a).copied();

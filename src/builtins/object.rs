@@ -88,7 +88,9 @@ fn proto_arg(vm: &mut Vm, v: &Value) -> Res<Option<ObjId>> {
         Value::Null => Ok(None),
         v => {
             let s = vm.show(v);
-            vm.type_error(&format!("Object prototype may only be an Object or null: {s}"))
+            vm.type_error(&format!(
+                "Object prototype may only be an Object or null: {s}"
+            ))
         }
     }
 }
@@ -299,7 +301,9 @@ fn change_proto(vm: &mut Vm, o: ObjId, p: Option<ObjId>) -> Res<()> {
         return vm.type_error(&format!("{s} is not extensible"));
     }
     if o == vm.heap.proto(P::Object) {
-        return vm.type_error("Immutable prototype object 'Object.prototype' cannot have their prototype set");
+        return vm.type_error(
+            "Immutable prototype object 'Object.prototype' cannot have their prototype set",
+        );
     }
     vm.type_error("Cyclic __proto__ value")
 }
@@ -380,8 +384,9 @@ impl Vm {
                 Kind::Proxy(p) => match p.both {
                     Some((t, _)) => o = t,
                     None => {
-                        return self
-                            .type_error("Cannot perform 'IsArray' on a proxy that has been revoked")
+                        return self.type_error(
+                            "Cannot perform 'IsArray' on a proxy that has been revoked",
+                        )
                     }
                 },
                 Kind::Array => return Ok(true),

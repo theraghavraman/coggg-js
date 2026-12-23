@@ -276,7 +276,10 @@ enum Node {
     LineStart(bool),
     LineEnd(bool),
     /// `\b`, `\B`; the flag says letters without regard to case.
-    Word { negative: bool, folded: bool },
+    Word {
+        negative: bool,
+        folded: bool,
+    },
 }
 
 struct Parser<'a> {
@@ -724,8 +727,7 @@ impl Parser<'_> {
                     }
                     return Ok(Some(set));
                 }
-                if let (true, 'p', Some(s)) =
-                    (self.flags.sets, c, unicode::string_property(&name))
+                if let (true, 'p', Some(s)) = (self.flags.sets, c, unicode::string_property(&name))
                 {
                     let mut set = Chars::default();
                     for x in s {
@@ -874,7 +876,10 @@ impl Parser<'_> {
             let name = self.group_name()?;
             self.refs.push(name);
             // The groups are filled in once all are known.
-            return Ok(Node::BackRef(vec![usize::MAX - self.refs.len()], self.icase));
+            return Ok(Node::BackRef(
+                vec![usize::MAX - self.refs.len()],
+                self.icase,
+            ));
         }
         let c = self.char_escape(false)?;
         Ok(self.char(c))
@@ -895,7 +900,10 @@ impl Parser<'_> {
             if self.icase {
                 set.close_case(self.full());
             }
-            return Ok(Node::Set(Rc::new(Set::new(&set.inverted())), set.inverted()));
+            return Ok(Node::Set(
+                Rc::new(Set::new(&set.inverted())),
+                set.inverted(),
+            ));
         }
         Ok(self.set(set))
     }
@@ -1135,7 +1143,10 @@ enum Op {
     Again(usize, u32, usize),
     BackRef(Vec<usize>, bool, bool),
     /// What is ahead or behind; the body follows, then `LookEnd`.
-    Look { negative: bool, end: usize },
+    Look {
+        negative: bool,
+        end: usize,
+    },
     LookEnd,
     LineStart(bool),
     LineEnd(bool),
@@ -1442,9 +1453,17 @@ enum Back {
     Slot(usize, usize),
     Reg(usize, usize),
     /// A run may give characters back, down to a place: then go on at `pc`.
-    Shrink { pc: usize, pos: usize, least: usize },
+    Shrink {
+        pc: usize,
+        pos: usize,
+        least: usize,
+    },
     /// A lazy run may take one more.
-    Grow { pc: usize, pos: usize, left: u32 },
+    Grow {
+        pc: usize,
+        pos: usize,
+        left: u32,
+    },
 }
 
 const NONE: usize = usize::MAX;
@@ -1548,9 +1567,7 @@ impl<T: Text> Matcher<'_, T> {
         let p = self.p;
         loop {
             self.steps += 1;
-            if self.steps & 0x3FFF == 0
-                && (!(self.go_on)() || self.back.len() > MAX_BACK)
-            {
+            if self.steps & 0x3FFF == 0 && (!(self.go_on)() || self.back.len() > MAX_BACK) {
                 return Err(Stopped);
             }
             let ok = match &p.ops[pc] {
@@ -1652,9 +1669,9 @@ impl<T: Text> Matcher<'_, T> {
                     }
                 }
                 Op::BackRef(groups, folded, back) => {
-                    let set = groups.iter().find(|g| {
-                        self.slots[**g * 2] != NONE && self.slots[**g * 2 + 1] != NONE
-                    });
+                    let set = groups
+                        .iter()
+                        .find(|g| self.slots[**g * 2] != NONE && self.slots[**g * 2 + 1] != NONE);
                     match set {
                         None => {
                             pc += 1;
@@ -1783,11 +1800,7 @@ impl<T: Text> Matcher<'_, T> {
     /// Whether the text from `a` to `b` is also at `pos`.
     fn same(&self, a: usize, b: usize, pos: usize, folded: bool, back: bool) -> Option<usize> {
         let n = b - a;
-        let start = if back {
-            pos.checked_sub(n)?
-        } else {
-            pos
-        };
+        let start = if back { pos.checked_sub(n)? } else { pos };
         if start + n > self.text.len() {
             return None;
         }
@@ -1917,12 +1930,18 @@ mod tests {
     #[test]
     fn everyday_expressions() {
         assert_eq!(first(r"\d+(?=px)", "", "a 12em 34px"), Some("34".into()));
-        assert_eq!(first(r"(?<=\$)\d+(\.\d*)?", "", "cost $10.50"), Some("10.50".into()));
+        assert_eq!(
+            first(r"(?<=\$)\d+(\.\d*)?", "", "cost $10.50"),
+            Some("10.50".into())
+        );
         assert_eq!(first(r"(a+)+b", "", "aaaab"), Some("aaaab".into()));
         assert_eq!(first(r"[^>]*?>", "", "div a=1>x>"), Some("div a=1>".into()));
         assert_eq!(first(r"^b", "m", "a\nb"), Some("b".into()));
         assert_eq!(first("straße", "i", "STRAßE"), Some("STRAßE".into()));
-        assert_eq!(first(r"(?:ab|a)(?:c|bcd)(d*)", "", "abcd"), Some("abcd".into()));
+        assert_eq!(
+            first(r"(?:ab|a)(?:c|bcd)(d*)", "", "abcd"),
+            Some("abcd".into())
+        );
         assert_eq!(first(r"\p{Lu}+", "u", "abcDÉF"), Some("DÉF".into()));
         assert_eq!(first(r"^.$", "u", "😀"), Some("😀".into()));
         assert_eq!(first(r"^.$", "", "😀"), None);
@@ -1930,24 +1949,59 @@ mod tests {
         assert_eq!(first(r"^\p{RGI_Emoji}$", "v", "👨‍👩‍👧"), Some("👨‍👩‍👧".into()));
         let v = find(r"(z)((a+)?(b+)?(c))*", "", "zaacbbbcac").unwrap();
         let v: Vec<_> = v.iter().map(|x| x.as_deref()).collect();
-        assert_eq!(v, [Some("zaacbbbcac"), Some("z"), Some("ac"), Some("a"), None, Some("c")]);
+        assert_eq!(
+            v,
+            [
+                Some("zaacbbbcac"),
+                Some("z"),
+                Some("ac"),
+                Some("a"),
+                None,
+                Some("c")
+            ]
+        );
         let v = find(r"(?<y>\d{4})-(?<m>\d\d)", "", "on 2026-12").unwrap();
         assert_eq!(v[2].as_deref(), Some("12"));
         assert_eq!(first(r"(?:a*)*", "", "b"), Some("".into()));
-        assert_eq!(first(r"(\w+) \1", "i", "say Hey hey"), Some("Hey hey".into()));
+        assert_eq!(
+            first(r"(\w+) \1", "i", "say Hey hey"),
+            Some("Hey hey".into())
+        );
         assert_eq!(first(r"(?<=(\d+)(\d+))$", "", "1053"), Some("".into()));
-        assert_eq!(find(r"(?<=(\d+)(\d+))$", "", "1053").unwrap()[1].as_deref(), Some("1"));
+        assert_eq!(
+            find(r"(?<=(\d+)(\d+))$", "", "1053").unwrap()[1].as_deref(),
+            Some("1")
+        );
         assert_eq!(first(r"x{2,3}?y", "", "xxxy"), Some("xxxy".into()));
         assert_eq!(first(r"(?i:a)b", "", "Ab AB"), Some("Ab".into()));
     }
 
     #[test]
     fn wrong_ones_are_refused() {
-        for (r, f) in [("(", ""), ("a**", ""), ("[b-a]", ""), (r"\u{110000}", "u"), ("a", "gg"),
-            (r"(?<a>.)(?<a>.)", ""), (r"\k<x>", "u"), ("{1}", ""), (r"\p{Foo}", "u"), ("}", "u")] {
+        for (r, f) in [
+            ("(", ""),
+            ("a**", ""),
+            ("[b-a]", ""),
+            (r"\u{110000}", "u"),
+            ("a", "gg"),
+            (r"(?<a>.)(?<a>.)", ""),
+            (r"\k<x>", "u"),
+            ("{1}", ""),
+            (r"\p{Foo}", "u"),
+            ("}", "u"),
+        ] {
             assert!(check(&r.into(), &f.into()).is_err(), "{r}");
         }
-        for r in [r"\c", "]", "{", "a{1", r"\8", "(?=a)*", r"[\d-x]", r"(?<a>.)|(?<a>.)"] {
+        for r in [
+            r"\c",
+            "]",
+            "{",
+            "a{1",
+            r"\8",
+            "(?=a)*",
+            r"[\d-x]",
+            r"(?<a>.)|(?<a>.)",
+        ] {
             assert!(check(&r.into(), &"".into()).is_ok(), "{r}");
         }
     }

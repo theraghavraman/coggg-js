@@ -102,9 +102,9 @@ fn text(vm: &mut Vm, a: Args, name: &str) -> Res<JsStr> {
     let v = vm.this(a);
     match &v {
         Value::Str(s) => Ok(s.clone()),
-        v if v.is_nullish() => {
-            vm.type_error(&format!("String.prototype.{name} called on null or undefined"))
-        }
+        v if v.is_nullish() => vm.type_error(&format!(
+            "String.prototype.{name} called on null or undefined"
+        )),
         v => vm.to_str(v),
     }
 }
@@ -358,9 +358,8 @@ fn normalize(vm: &mut Vm, a: Args) -> Res<Value> {
             "NFKC" => Form::Nfkc,
             "NFKD" => Form::Nfkd,
             _ => {
-                return vm.range_error(
-                    "The normalization form should be one of NFC, NFD, NFKC, NFKD.",
-                )
+                return vm
+                    .range_error("The normalization form should be one of NFC, NFD, NFKC, NFKD.")
             }
         }
     };
@@ -380,7 +379,11 @@ fn pad(vm: &mut Vm, a: Args, start: bool) -> Res<Value> {
     if len <= s.len() as f64 {
         return Ok(Value::Str(s));
     }
-    let fill = if fill.is_undefined() { " ".into() } else { vm.to_str(&fill)? };
+    let fill = if fill.is_undefined() {
+        " ".into()
+    } else {
+        vm.to_str(&fill)?
+    };
     if fill.is_empty() {
         return Ok(Value::Str(s));
     }
@@ -389,7 +392,11 @@ fn pad(vm: &mut Vm, a: Args, start: bool) -> Res<Value> {
     }
     let need = len as usize - s.len();
     let all = repeated(vm, &fill, need.div_ceil(fill.len()))?.slice(0, need);
-    let r = if start { JsStr::concat(&all, &s) } else { JsStr::concat(&s, &all) };
+    let r = if start {
+        JsStr::concat(&all, &s)
+    } else {
+        JsStr::concat(&s, &all)
+    };
     Ok(Value::Str(r))
 }
 fn pad_start(vm: &mut Vm, a: Args) -> Res<Value> {
@@ -451,7 +458,11 @@ fn substr(vm: &mut Vm, a: Args) -> Res<Value> {
     let len = s.len() as f64;
     let (x, y) = (vm.arg(a, 0), vm.arg(a, 1));
     let from = super::array::place(vm, &x, len, 0.0)?;
-    let count = if y.is_undefined() { len } else { vm.to_integer(&y)? };
+    let count = if y.is_undefined() {
+        len
+    } else {
+        vm.to_integer(&y)?
+    };
     let count = count.clamp(0.0, len - from);
     Ok(Value::Str(s.slice(from as usize, (from + count) as usize)))
 }
@@ -462,9 +473,7 @@ fn final_sigma(all: &[char], i: usize) -> bool {
         unicode::property("Case_Ignorable").is_some_and(|r| unicode::within(r, **c as u32))
     };
     let cased = |c: Option<&char>| {
-        c.is_some_and(|c| {
-            unicode::property("Cased").is_some_and(|r| unicode::within(r, *c as u32))
-        })
+        c.is_some_and(|c| unicode::property("Cased").is_some_and(|r| unicode::within(r, *c as u32)))
     };
     cased(all[..i].iter().rev().find(|c| !ignorable(c)))
         && !cased(all[i + 1..].iter().find(|c| !ignorable(c)))
@@ -477,12 +486,20 @@ fn case(vm: &mut Vm, a: Args, upper: bool) -> Res<Value> {
     if let Flat::L(b) = s.flat() {
         if b.is_ascii() {
             let changes = b.iter().any(|c| {
-                if upper { c.is_ascii_lowercase() } else { c.is_ascii_uppercase() }
+                if upper {
+                    c.is_ascii_lowercase()
+                } else {
+                    c.is_ascii_uppercase()
+                }
             });
             if !changes {
                 return Ok(Value::Str(s));
             }
-            let b = if upper { b.to_ascii_uppercase() } else { b.to_ascii_lowercase() };
+            let b = if upper {
+                b.to_ascii_uppercase()
+            } else {
+                b.to_ascii_lowercase()
+            };
             return Ok(Value::Str(JsStr::from_latin1(b)));
         }
     }
@@ -502,8 +519,12 @@ fn case(vm: &mut Vm, a: Args, upper: bool) -> Res<Value> {
             Ok('Σ') if !upper => {
                 out.push(if final_sigma(&chars, i) { 0x3C2 } else { 0x3C3 });
             }
-            Ok(c) if upper => c.to_uppercase().for_each(|c| push_code_point(&mut out, c as u32)),
-            Ok(c) => c.to_lowercase().for_each(|c| push_code_point(&mut out, c as u32)),
+            Ok(c) if upper => c
+                .to_uppercase()
+                .for_each(|c| push_code_point(&mut out, c as u32)),
+            Ok(c) => c
+                .to_lowercase()
+                .for_each(|c| push_code_point(&mut out, c as u32)),
         }
     }
     Ok(Value::Str(JsStr::from_units(&out)))
@@ -599,7 +620,11 @@ fn with_regexp(vm: &mut Vm, a: Args, name: &str, s: SymId, flags: &str) -> Res<V
     }
     let t = text(vm, a, name)?;
     let v = vm.arg(a, 0);
-    let body = if v.is_undefined() { "".into() } else { vm.to_str(&v)? };
+    let body = if v.is_undefined() {
+        "".into()
+    } else {
+        vm.to_str(&v)?
+    };
     let p = vm.heap.proto(P::RegExp);
     let r = vm.new_regexp(p, &body, &flags.into())?;
     vm.guard(r);
@@ -716,7 +741,11 @@ fn replaced(vm: &mut Vm, a: Args, all: bool) -> Res<Value> {
     let x = vm.to_str(&x)?;
     let f = vm.arg(a, 1);
     let is_fn = vm.callable(&f);
-    let with = if is_fn { JsStr::empty() } else { vm.to_str(&f)? };
+    let with = if is_fn {
+        JsStr::empty()
+    } else {
+        vm.to_str(&f)?
+    };
     let mut out = Builder::default();
     let mut done = 0;
     let mut from = 0;
@@ -760,7 +789,11 @@ fn split(vm: &mut Vm, a: Args) -> Res<Value> {
     }
     let s = text(vm, a, "split")?;
     let l = vm.arg(a, 1);
-    let limit = if l.is_undefined() { u32::MAX } else { vm.to_uint32(&l)? } as usize;
+    let limit = if l.is_undefined() {
+        u32::MAX
+    } else {
+        vm.to_uint32(&l)?
+    } as usize;
     let sep = vm.arg(a, 0);
     let x = vm.to_str(&sep)?;
     let mut out = Vec::new();

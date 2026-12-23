@@ -182,7 +182,9 @@ impl Vm {
     fn capability(&mut self, c: &Value) -> Res<Capability> {
         fn executor(vm: &mut Vm, a: Args) -> Res<Value> {
             if !vm.data(a, 0).is_undefined() || !vm.data(a, 1).is_undefined() {
-                return vm.type_error("Promise executor has already been invoked with non-undefined arguments");
+                return vm.type_error(
+                    "Promise executor has already been invoked with non-undefined arguments",
+                );
             }
             let (x, y) = (vm.arg(a, 0), vm.arg(a, 1));
             vm.set_data(a, 0, x);
@@ -267,9 +269,7 @@ impl Vm {
                 self.guard(p);
                 self.keep(&v);
                 self.keep(&then);
-                if let (Value::Obj(o), true) =
-                    (&v, then.obj() == Some(self.intr.promise_then))
-                {
+                if let (Value::Obj(o), true) = (&v, then.obj() == Some(self.intr.promise_then)) {
                     if self.plain_promise(*o) {
                         // One promise follows another: no functions needed.
                         let next = Capability {
@@ -408,9 +408,8 @@ impl Vm {
         if let Some(g) = self.gen_state(g) {
             g.done = true;
         }
-        if let Ok(v) | Err(v) = &end {
-            self.keep(v);
-        }
+        let (Ok(v) | Err(v)) = &end;
+        self.keep(v);
         self.gen_answer(g, end, true)
     }
 
@@ -432,7 +431,8 @@ impl Vm {
                 x.done = true;
                 x.co = Coroutine::default();
             }
-            let delegates = |f: &Frame| matches!(f.code.ops[f.pc as usize - 1], Op::YieldStar { .. });
+            let delegates =
+                |f: &Frame| matches!(f.code.ops[f.pc as usize - 1], Op::YieldStar { .. });
             let inner = !x.done && how == 2 && x.co.frame.as_deref().is_some_and(delegates);
             if !x.done && !inner {
                 self.gen_go(g, how, v)?;
@@ -445,7 +445,12 @@ impl Vm {
                     x.draining = true;
                     match self.promise_of(&v) {
                         Ok(p) => {
-                            self.when_settled(p, returned, return_failed, vec![Value::Obj(g), inner.into()]);
+                            self.when_settled(
+                                p,
+                                returned,
+                                return_failed,
+                                vec![Value::Obj(g), inner.into()],
+                            );
                             return Ok(());
                         }
                         Err(Halt::Throw(e)) => {

@@ -134,7 +134,7 @@ pub(crate) struct Comp<'a> {
     room: R,
     /// It ran out of registers.
     full: bool,
-        borrows_this: bool,
+    borrows_this: bool,
     scopes: Vec<LocalScope>,
     outer: Option<Rc<Chain>>,
     /// The first free register.
@@ -250,12 +250,7 @@ fn default_ctor(derived: bool, atoms: &mut Atoms) -> Code {
 }
 
 impl<'a> Comp<'a> {
-    fn new(
-        atoms: &'a mut Atoms,
-        unit: Rc<Unit>,
-        f: &Func,
-        outer: Option<Rc<Chain>>,
-    ) -> Comp<'a> {
+    fn new(atoms: &'a mut Atoms, unit: Rc<Unit>, f: &Func, outer: Option<Rc<Chain>>) -> Comp<'a> {
         let info = unit.info.funcs[f.id as usize].clone();
         let mut c = Comp::with(atoms, unit, info, outer, f.strict);
         c.is_async = f.is_async;
@@ -635,9 +630,7 @@ impl<'a> Comp<'a> {
                     withs,
                 };
             }
-            let at = |a: Atom| {
-                s.vars.get(&a).map(|v| Place::Env { depth, slot: v.0 })
-            };
+            let at = |a: Atom| s.vars.get(&a).map(|v| Place::Env { depth, slot: v.0 });
             if let Some(p) = s.with.and_then(at) {
                 withs.push((p, true));
             }
@@ -1052,9 +1045,15 @@ impl<'a> Comp<'a> {
             if listed {
                 // Without those that parameters took.
                 self.op(Op::Move { d, s: list });
-                self.op(Op::ListFrom { a: d, n: f.params.len() as u16 });
+                self.op(Op::ListFrom {
+                    a: d,
+                    n: f.params.len() as u16,
+                });
             } else {
-                self.op(Op::RestArgs { d, from: count as u16 });
+                self.op(Op::RestArgs {
+                    d,
+                    from: count as u16,
+                });
             }
             self.bind(p, d, How::Init)?;
             self.next = d;
@@ -1143,7 +1142,12 @@ impl<'a> Comp<'a> {
                     self.load(*a, u32::MAX, k);
                     self.load(*from, u32::MAX, v);
                     let kind = *kind as u8;
-                    self.op(Op::AddPrivateMethod { o: 0, k, f: v, kind });
+                    self.op(Op::AddPrivateMethod {
+                        o: 0,
+                        k,
+                        f: v,
+                        kind,
+                    });
                     self.next = mark;
                     continue;
                 }
@@ -1232,14 +1236,24 @@ impl<'a> Comp<'a> {
         };
         match mode {
             Mode::Module => {}
-            Mode::Script | Mode::Eval { own_vars: false, .. } => {
+            Mode::Script
+            | Mode::Eval {
+                own_vars: false, ..
+            } => {
                 let functions = functions(&f.body);
                 let eval = mode != Mode::Script;
                 let kept = |l: &&Lex| !eval && l.kind != LexKind::Function;
                 let lexical = f.body_scope.lex.iter().filter(kept);
                 let d = Declared {
-                    vars: f.vars.iter().filter(|a| !functions.contains(a)).copied().collect(),
-                    lexical: lexical.map(|l| (l.name, l.kind == LexKind::Const)).collect(),
+                    vars: f
+                        .vars
+                        .iter()
+                        .filter(|a| !functions.contains(a))
+                        .copied()
+                        .collect(),
+                    lexical: lexical
+                        .map(|l| (l.name, l.kind == LexKind::Const))
+                        .collect(),
                     hoisted: f.hoisted.clone(),
                     functions,
                     eval,
@@ -1389,7 +1403,11 @@ impl<'a> Comp<'a> {
             match &mut self.ctxs[i] {
                 Ctx::Target { .. } => {}
                 Ctx::Catch(r) => close(r),
-                Ctx::Iter { it, is_async, region } => {
+                Ctx::Iter {
+                    it,
+                    is_async,
+                    region,
+                } => {
                     close(region);
                     let (it, is_async) = (*it, *is_async);
                     self.close_iter(it, is_async, false);
@@ -1873,38 +1891,39 @@ impl<'a> Comp<'a> {
     }
 
     fn jump_out(&mut self, label: Option<Atom>, is_continue: bool) {
-        let found = self.ctxs.iter().enumerate().rev().find_map(|(i, c)| match c {
-            Ctx::Target {
-                labels,
-                plain,
-                brk,
-                cont,
-                envs,
-            } => {
-                let fits = match label {
-                    Some(l) => labels.contains(&l),
-                    None if is_continue => cont.is_some(),
-                    None => *plain,
-                };
-                let to = if is_continue { (*cont)? } else { *brk };
-                fits.then_some(Exit::Jump {
-                    to,
-                    keep: i,
-                    envs: *envs,
-                })
-            }
-            _ => None,
-        });
+        let found = self
+            .ctxs
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(i, c)| match c {
+                Ctx::Target {
+                    labels,
+                    plain,
+                    brk,
+                    cont,
+                    envs,
+                } => {
+                    let fits = match label {
+                        Some(l) => labels.contains(&l),
+                        None if is_continue => cont.is_some(),
+                        None => *plain,
+                    };
+                    let to = if is_continue { (*cont)? } else { *brk };
+                    fits.then_some(Exit::Jump {
+                        to,
+                        keep: i,
+                        envs: *envs,
+                    })
+                }
+                _ => None,
+            });
         if let Some(e) = found {
             self.exit(e, 0);
         }
     }
 
-    fn try_catch(
-        &mut self,
-        block: &(Scope, Vec<Stmt>),
-        catch: Option<&Catch>,
-    ) -> PResult<()> {
+    fn try_catch(&mut self, block: &(Scope, Vec<Stmt>), catch: Option<&Catch>) -> PResult<()> {
         let Some(c) = catch else {
             return self.block(&block.0, &block.1);
         };

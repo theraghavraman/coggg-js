@@ -114,7 +114,9 @@ impl<T: Text + ?Sized> Reader<'_, T> {
             b'n' => self.word("null", Value::Null)?,
             _ => return self.fail(),
         };
-        let seen = self.note.then(|| Seen::Plain(v.clone(), self.t.part(from, self.i)));
+        let seen = self
+            .note
+            .then(|| Seen::Plain(v.clone(), self.t.part(from, self.i)));
         Ok((v, seen))
     }
 
@@ -193,7 +195,9 @@ impl<T: Text + ?Sized> Reader<'_, T> {
             let c = self.t.at(self.i);
             if c < 32 {
                 if self.i < self.t.size() {
-                    return self.vm.syntax_error("Bad control character in string literal in JSON");
+                    return self
+                        .vm
+                        .syntax_error("Bad control character in string literal in JSON");
                 }
                 return self.vm.syntax_error("Unterminated string in JSON");
             }
@@ -218,8 +222,8 @@ impl<T: Text + ?Sized> Reader<'_, T> {
                 b'u' => {
                     let mut v = 0;
                     for _ in 0..4 {
-                        let d = char::from_u32(self.t.at(self.i) as u32)
-                            .and_then(|c| c.to_digit(16));
+                        let d =
+                            char::from_u32(self.t.at(self.i) as u32).and_then(|c| c.to_digit(16));
                         let Some(d) = d else { return self.bad_escape() };
                         v = v * 16 + d as u16;
                         self.i += 1;
@@ -488,7 +492,9 @@ fn stringify(vm: &mut Vm, a: Args) -> Res<Value> {
     };
     match space {
         Value::Num(x) => {
-            w.gap = " ".repeat(crate::conv::to_integer(x).clamp(0.0, 10.0) as usize).into()
+            w.gap = " "
+                .repeat(crate::conv::to_integer(x).clamp(0.0, 10.0) as usize)
+                .into()
         }
         Value::Str(s) => w.gap = s.slice(0, s.len().min(10)),
         _ => {}
@@ -699,10 +705,4 @@ fn quote(out: &mut Builder, s: &JsStr) {
         out.push(&JsStr::from_units(&u[from..]));
     }
     out.push_str("\"");
-}
-
-pub fn quoted(s: &JsStr) -> JsStr {
-    let mut b = Builder::default();
-    quote(&mut b, s);
-    b.finish()
 }

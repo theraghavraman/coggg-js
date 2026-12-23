@@ -260,7 +260,8 @@ pub fn normalize(s: &[u16], form: Form) -> Vec<u16> {
         out = done;
     }
     let mut v = Vec::with_capacity(out.len());
-    out.into_iter().for_each(|c| crate::string::push_code_point(&mut v, c));
+    out.into_iter()
+        .for_each(|c| crate::string::push_code_point(&mut v, c));
     v
 }
 
@@ -287,8 +288,14 @@ mod tests {
         assert_eq!(fold('К' as u32), fold('к' as u32));
         let u = |s: &str| s.encode_utf16().collect::<Vec<_>>();
         assert_eq!(normalize(&u("e\u{301}"), Form::Nfc), u("é"));
-        assert_eq!(normalize(&u("ﬁ각"), Form::Nfkd), u("fi\u{1100}\u{1161}\u{11A8}"));
-        assert_eq!(normalize(&u("\u{1100}\u{1161}\u{11A8}"), Form::Nfc), u("각"));
+        assert_eq!(
+            normalize(&u("ﬁ각"), Form::Nfkd),
+            u("fi\u{1100}\u{1161}\u{11A8}")
+        );
+        assert_eq!(
+            normalize(&u("\u{1100}\u{1161}\u{11A8}"), Form::Nfc),
+            u("각")
+        );
         assert_eq!(string_property("RGI_Emoji").unwrap().len() > 3000, true);
     }
 }

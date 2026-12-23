@@ -4,8 +4,8 @@
 pub mod ast;
 pub mod bigint;
 mod builtins;
-pub mod code;
 pub mod cli;
+pub mod code;
 mod comp_expr;
 pub mod compiler;
 pub mod conv;

@@ -33,8 +33,20 @@ pub fn setup(vm: &mut Vm) {
     vm.add_accessor(p, n::CONSTRUCTOR, "constructor", ctor_get, Some(ctor_set));
 
     let a = vm.heap.proto(P::AsyncIterator);
-    vm.add_sym_fn(a, sym::ASYNC_ITERATOR, "[Symbol.asyncIterator]", 0, return_this);
-    vm.add_sym_fn(a, sym::ASYNC_DISPOSE, "[Symbol.asyncDispose]", 0, async_dispose);
+    vm.add_sym_fn(
+        a,
+        sym::ASYNC_ITERATOR,
+        "[Symbol.asyncIterator]",
+        0,
+        return_this,
+    );
+    vm.add_sym_fn(
+        a,
+        sym::ASYNC_DISPOSE,
+        "[Symbol.asyncDispose]",
+        0,
+        async_dispose,
+    );
 
     let p = vm.heap.proto(P::ArrayIterator);
     vm.intr.array_iter_next = vm.add_fn(p, "next", 0, array_next);
@@ -58,7 +70,10 @@ pub fn setup(vm: &mut Vm) {
     vm.add_fns(p, &[("next", 0, helper_next), ("return", 0, helper_return)]);
     vm.add_tag(p, "Iterator Helper");
     let p = vm.heap.proto(P::WrapForValidIterator);
-    vm.add_fns(p, &[("next", 0, wrapped_next), ("return", 0, wrapped_return)]);
+    vm.add_fns(
+        p,
+        &[("next", 0, wrapped_next), ("return", 0, wrapped_return)],
+    );
     let p = vm.heap.proto(P::AsyncFromSyncIterator);
     vm.add_fns(
         p,
@@ -77,7 +92,13 @@ impl Vm {
         let i = &self.intr;
         match &self.heap.obj(o).kind {
             Kind::ArrayIter(_) if f == i.array_iter_next => Some(self.array_step(o)),
-            Kind::TableIter(t) if f == if t.of_set { i.set_iter_next } else { i.map_iter_next } => {
+            Kind::TableIter(t)
+                if f == if t.of_set {
+                    i.set_iter_next
+                } else {
+                    i.map_iter_next
+                } =>
+            {
                 Some(Ok(self.table_step(o)))
             }
             Kind::StringIter(..) if f == i.string_iter_next => Some(Ok(self.string_step(o))),
@@ -108,14 +129,17 @@ impl Vm {
             return Ok(None);
         };
         let (at, each) = (i.next, i.each);
-        let len = match &self.heap.obj(t).kind {
-            Kind::Array => self.heap.array_len(t) as usize,
-            Kind::Typed(x) => match self.typed_len(x) {
-                Some(l) => l,
-                None => return self.type_error("Cannot perform %ArrayIteratorPrototype%.next on a detached ArrayBuffer"),
-            },
-            _ => self.length_of(t)?,
-        };
+        let len =
+            match &self.heap.obj(t).kind {
+                Kind::Array => self.heap.array_len(t) as usize,
+                Kind::Typed(x) => match self.typed_len(x) {
+                    Some(l) => l,
+                    None => return self.type_error(
+                        "Cannot perform %ArrayIteratorPrototype%.next on a detached ArrayBuffer",
+                    ),
+                },
+                _ => self.length_of(t)?,
+            };
         if let Kind::ArrayIter(i) = &mut self.heap.obj_mut(o).kind {
             i.next = at + 1;
         }
@@ -263,7 +287,9 @@ enum Stepped {
 fn wrong<T>(vm: &mut Vm, a: Args, what: &str) -> Res<T> {
     let v = vm.this(a);
     let v = vm.show(&v);
-    vm.type_error(&format!("Method {what}.prototype.next called on incompatible receiver {v}"))
+    vm.type_error(&format!(
+        "Method {what}.prototype.next called on incompatible receiver {v}"
+    ))
 }
 
 fn give(vm: &mut Vm, v: Option<Value>) -> Res<Value> {
@@ -317,7 +343,9 @@ fn gen_call(vm: &mut Vm, a: Args, how: u8) -> Res<Value> {
         v => {
             let v = vm.show(&v);
             let name = ["next", "throw", "return"][how as usize];
-            return vm.type_error(&format!("{name} method called on incompatible receiver {v}"));
+            return vm.type_error(&format!(
+                "{name} method called on incompatible receiver {v}"
+            ));
         }
     };
     let v = vm.arg(a, 0);
@@ -533,7 +561,14 @@ fn concat(vm: &mut Vm, a: Args) -> Res<Value> {
     }
     // The first pair is to come off first.
     more.reverse();
-    let h = helper(vm, CONCAT, Value::Undefined, Value::Undefined, Value::Undefined, 0.0);
+    let h = helper(
+        vm,
+        CONCAT,
+        Value::Undefined,
+        Value::Undefined,
+        Value::Undefined,
+        0.0,
+    );
     if let Value::Obj(o) = h {
         if let Kind::Helper(h) = &mut vm.heap.obj_mut(o).kind {
             h.more = more;
@@ -627,7 +662,11 @@ fn helper_step(vm: &mut Vm, o: ObjId) -> Res<Option<Value>> {
             _ => {
                 if let Some((x, y)) = state(vm, o).inner.clone() {
                     let r = vm.iterator_step(&x, &y);
-                    let r = if what == FLAT_MAP { or_close(vm, &i, r)? } else { r? };
+                    let r = if what == FLAT_MAP {
+                        or_close(vm, &i, r)?
+                    } else {
+                        r?
+                    };
                     if r.is_some() {
                         return Ok(r);
                     }
@@ -825,7 +864,11 @@ fn go_on(vm: &mut Vm, r: Value, p: ObjId, i: &Value, close: bool) -> Res<()> {
     let v = vm.get(o, n::VALUE)?;
     vm.keep(&v);
     let w = vm.promise_of(&v);
-    let w = if !done && close { or_close(vm, i, w)? } else { w? };
+    let w = if !done && close {
+        or_close(vm, i, w)?
+    } else {
+        w?
+    };
     let ok = Value::Obj(vm.native(n::EMPTY, 1, unwrap, vec![done.into()]));
     let err = if done || !close {
         Value::Undefined

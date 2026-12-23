@@ -20,7 +20,10 @@ pub fn setup(vm: &mut Vm) {
     vm.add_tag(p, "BigInt");
 
     let c = vm.add_class("Date", 7, date, P::Date);
-    vm.add_fns(c, &[("now", 0, now), ("parse", 1, date_parse), ("UTC", 7, utc)]);
+    vm.add_fns(
+        c,
+        &[("now", 0, now), ("parse", 1, date_parse), ("UTC", 7, utc)],
+    );
     let p = vm.heap.proto(P::Date);
     vm.add_fns(
         p,
@@ -63,9 +66,13 @@ pub fn setup(vm: &mut Vm) {
             ("toDateString", 0, |vm, a| shown(vm, a, Form::Date)),
             ("toISOString", 0, to_iso),
             ("toJSON", 1, to_json),
-            ("toLocaleDateString", 0, |vm, a| shown(vm, a, Form::LocaleDate)),
+            ("toLocaleDateString", 0, |vm, a| {
+                shown(vm, a, Form::LocaleDate)
+            }),
             ("toLocaleString", 0, |vm, a| shown(vm, a, Form::Locale)),
-            ("toLocaleTimeString", 0, |vm, a| shown(vm, a, Form::LocaleTime)),
+            ("toLocaleTimeString", 0, |vm, a| {
+                shown(vm, a, Form::LocaleTime)
+            }),
             ("toString", 0, |vm, a| shown(vm, a, Form::Full)),
             ("toTimeString", 0, |vm, a| shown(vm, a, Form::Time)),
             ("valueOf", 0, value_of),
@@ -134,7 +141,9 @@ fn this_big(vm: &mut Vm, a: Args, name: &str) -> Res<Rc<BigInt>> {
         }
         _ => {}
     }
-    vm.type_error(&format!("BigInt.prototype.{name} requires that 'this' be a BigInt"))
+    vm.type_error(&format!(
+        "BigInt.prototype.{name} requires that 'this' be a BigInt"
+    ))
 }
 
 fn big_value_of(vm: &mut Vm, a: Args) -> Res<Value> {
@@ -144,7 +153,11 @@ fn big_value_of(vm: &mut Vm, a: Args) -> Res<Value> {
 fn big_to_string(vm: &mut Vm, a: Args) -> Res<Value> {
     let b = this_big(vm, a, "toString")?;
     let r = vm.arg(a, 0);
-    let r = if r.is_undefined() { 10.0 } else { vm.to_integer(&r)? };
+    let r = if r.is_undefined() {
+        10.0
+    } else {
+        vm.to_integer(&r)?
+    };
     if !(2.0..=36.0).contains(&r) {
         return vm.range_error("toString() radix must be between 2 and 36");
     }
@@ -217,7 +230,10 @@ fn from_parts(vm: &mut Vm, a: Args) -> Res<f64> {
     if !p[0].is_nan() && (0.0..=99.0).contains(&y) {
         p[0] = 1900.0 + y;
     }
-    Ok(make_date(make_day(p[0], p[1], p[2]), make_time(p[3], p[4], p[5], p[6])))
+    Ok(make_date(
+        make_day(p[0], p[1], p[2]),
+        make_time(p[3], p[4], p[5], p[6]),
+    ))
 }
 
 fn date(vm: &mut Vm, a: Args) -> Res<Value> {
@@ -331,7 +347,11 @@ fn set_year(vm: &mut Vm, a: Args) -> Res<Value> {
         return Ok(put(vm, o, f64::NAN));
     }
     let y = crate::conv::to_integer(y);
-    let y = if (0.0..=99.0).contains(&y) { y + 1900.0 } else { y };
+    let y = if (0.0..=99.0).contains(&y) {
+        y + 1900.0
+    } else {
+        y
+    };
     let t = if t.is_nan() { 0.0 } else { vm.local(t) };
     let p = split(t);
     let t = make_date(make_day(y, p.month, p.day), t.rem_euclid(DAY));
@@ -362,7 +382,11 @@ fn text(vm: &mut Vm, t: f64, f: Form) -> String {
     if t.is_nan() {
         return "Invalid Date".into();
     }
-    let offset = if f == Form::Utc { 0.0 } else { vm.offset_at(t, false) };
+    let offset = if f == Form::Utc {
+        0.0
+    } else {
+        vm.offset_at(t, false)
+    };
     let p = split(t + offset);
     let (day, month) = (WEEKDAYS[p.weekday], MONTHS[p.month as usize]);
     let y = year(p.year);

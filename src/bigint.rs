@@ -591,7 +591,10 @@ mod tests {
             "-121932631137021795226185032733622923332237463801111263526900"
         );
         let (q, r) = b.div_rem(&a);
-        assert_eq!((q.to_radix(10), r.to_radix(10)), ("-8".into(), "-9000000000900000000090".into()));
+        assert_eq!(
+            (q.to_radix(10), r.to_radix(10)),
+            ("-8".into(), "-9000000000900000000090".into())
+        );
         let big = BigInt::from_u64(3).pow(5000);
         let s = big.to_radix(10);
         assert_eq!(s.len(), 2386);
@@ -601,8 +604,21 @@ mod tests {
         assert_eq!(BigInt::from_i64(-5).shr(1).to_radix(10), "-3");
         assert_eq!(BigInt::from_i64(-1).wrap(8, false).to_radix(10), "255");
         assert_eq!(BigInt::from_i64(200).wrap(8, true).to_radix(10), "-56");
-        assert_eq!(BigInt::from_i64(-6).bitwise(&BigInt::from_i64(11), |a, b| a & b).to_radix(10), "10");
-        assert_eq!(BigInt::from_f64(1e25).unwrap().to_radix(10), "10000000000000000905969664");
-        assert_eq!(BigInt::parse("10000000000000000905969664").unwrap().to_f64(), 1e25);
+        assert_eq!(
+            BigInt::from_i64(-6)
+                .bitwise(&BigInt::from_i64(11), |a, b| a & b)
+                .to_radix(10),
+            "10"
+        );
+        assert_eq!(
+            BigInt::from_f64(1e25).unwrap().to_radix(10),
+            "10000000000000000905969664"
+        );
+        assert_eq!(
+            BigInt::parse("10000000000000000905969664")
+                .unwrap()
+                .to_f64(),
+            1e25
+        );
     }
 }

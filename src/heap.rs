@@ -344,6 +344,8 @@ pub struct Proxy {
 pub struct Buffer {
     pub data: Vec<u8>,
     pub detached: bool,
+    /// It is a WebAssembly memory's, which alone may detach it.
+    pub memory: bool,
     pub max: Option<usize>,
     pub shared: bool,
     pub immutable: bool,
@@ -602,6 +604,7 @@ protos! {
     Int8 Uint8 Uint8Clamped Int16 Uint16 Int32 Uint32 Float16 Float32 Float64 BigInt64 BigUint64
     DisposableStack AsyncDisposableStack
     WasmModule WasmInstance WasmMemory WasmTable WasmGlobal WasmTag WasmException
+    CompileError LinkError RuntimeError
 }
 
 pub struct Heap {
@@ -621,6 +624,7 @@ pub struct Heap {
     /// Roughly how much memory objects use, and when to collect next.
     pub bytes: usize,
     pub collect_at: usize,
+    every: Option<usize>,
     /// How many objects there are.
     pub live: usize,
     plain_shape: u32,
@@ -658,6 +662,7 @@ impl Heap {
             protos: Protos([ObjId(0); PROTOS]),
             bytes: 0,
             collect_at: FIRST_COLLECTION,
+            every: None,
             live: 0,
             plain_shape: u32::MAX,
             array_shape: u32::MAX,
@@ -666,11 +671,19 @@ impl Heap {
 
     #[inline(always)]
     pub fn obj(&self, id: ObjId) -> &Obj {
+        debug_assert!(self.objs[id.0 as usize].flags & flag::FREE == 0);
         &self.objs[id.0 as usize]
     }
     #[inline(always)]
     pub fn obj_mut(&mut self, id: ObjId) -> &mut Obj {
+        debug_assert!(self.objs[id.0 as usize].flags & flag::FREE == 0);
         &mut self.objs[id.0 as usize]
+    }
+    /// Collect after every `bytes` new ones: slow, but it soon finds what was
+    /// freed too early.
+    pub fn collect_every(&mut self, bytes: usize) {
+        self.every = Some(bytes);
+        self.collect_at = self.bytes + bytes;
     }
     pub fn proto(&self, p: P) -> ObjId {
         self.protos.0[p as usize]
@@ -836,7 +849,11 @@ impl Heap {
         let keys = self.shape_keys(shape);
         let d = Dict {
             proto: self.shapes[shape as usize].proto,
-            map: keys.iter().enumerate().map(|(i, k)| (k.0, i as u32)).collect(),
+            map: keys
+                .iter()
+                .enumerate()
+                .map(|(i, k)| (k.0, i as u32))
+                .collect(),
             keys: keys.iter().map(|k| Some(*k)).collect(),
         };
         let own = self.own_shape();
@@ -1106,7 +1123,9 @@ impl Heap {
                 .filter_map(|i| Some((d.keys[i as usize]?.0, i)))
                 .collect();
             let mut k = keep.iter();
-            self.obj_mut(id).slots.retain(|_| *k.next().unwrap_or(&false));
+            self.obj_mut(id)
+                .slots
+                .retain(|_| *k.next().unwrap_or(&false));
         } else {
             self.obj_mut(id).slots[slot as usize] = Value::Undefined;
         }
@@ -1354,6 +1373,7 @@ impl Heap {
         let mut m = Marker {
             objs: Vec::new(),
             envs: Vec::new(),
+            maybe: Vec::new(),
         };
         roots(&mut m);
         m.objs.extend(self.protos.0);
@@ -1397,6 +1417,13 @@ impl Heap {
                 if !std::mem::replace(&mut env.mark, true) {
                     m.envs.push(EnvId(env.parent));
                     env.vals.iter().for_each(|v| m.value(v));
+                }
+                continue;
+            }
+            if let Some(id) = m.maybe.pop() {
+                let o = self.objs.get(id.0 as usize);
+                if o.is_some_and(|o| o.flags & flag::FREE == 0) {
+                    m.objs.push(id);
                 }
                 continue;
             }
@@ -1474,6 +1501,7 @@ impl Heap {
         let mut m = Marker {
             objs: Vec::new(),
             envs: Vec::new(),
+            maybe: Vec::new(),
         };
         due.iter().for_each(|d: &(ObjId, Value)| m.value(&d.1));
         self.trace(&mut m, &mut Vec::new());
@@ -1530,7 +1558,10 @@ impl Heap {
             self.epoch += 1;
         }
         self.bytes = bytes;
-        self.collect_at = (bytes * 2).max(FIRST_COLLECTION);
+        self.collect_at = match self.every {
+            Some(n) => bytes + n,
+            None => (bytes * 2).max(FIRST_COLLECTION),
+        };
     }
 }
 
@@ -1538,6 +1569,8 @@ impl Heap {
 pub struct Marker {
     pub objs: Vec<ObjId>,
     pub envs: Vec<EnvId>,
+    /// What looks like an object in WebAssembly's registers.
+    pub maybe: Vec<ObjId>,
 }
 
 impl Marker {
@@ -1659,6 +1692,7 @@ impl Kind {
             Kind::Function(_) | Kind::Native(_) => 64,
             Kind::Generator(c) => c.registers.capacity() * 16 + 200,
             Kind::Ordinary | Kind::Array => 0,
+            Kind::Wasm(w) => w.weight(),
             _ => 64,
         }
     }

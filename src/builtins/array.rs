@@ -9,7 +9,12 @@ pub fn setup(vm: &mut Vm) {
     vm.add_getter(c, sym::SPECIES, "[Symbol.species]", return_this);
     vm.add_fns(
         c,
-        &[("from", 1, from), ("fromAsync", 1, from_async), ("isArray", 1, is_array), ("of", 0, of)],
+        &[
+            ("from", 1, from),
+            ("fromAsync", 1, from_async),
+            ("isArray", 1, is_array),
+            ("of", 0, of),
+        ],
     );
     let p = vm.heap.proto(P::Array);
     vm.add_fns(
@@ -59,8 +64,22 @@ pub fn setup(vm: &mut Vm) {
     vm.def(p, sym::ITERATOR, v, WC);
     let u = vm.alloc(None, Kind::Ordinary);
     for name in [
-        "at", "copyWithin", "entries", "fill", "find", "findIndex", "findLast", "findLastIndex",
-        "flat", "flatMap", "includes", "keys", "toReversed", "toSorted", "toSpliced", "values",
+        "at",
+        "copyWithin",
+        "entries",
+        "fill",
+        "find",
+        "findIndex",
+        "findLast",
+        "findLastIndex",
+        "flat",
+        "flatMap",
+        "includes",
+        "keys",
+        "toReversed",
+        "toSorted",
+        "toSpliced",
+        "values",
     ] {
         let k = vm.atom(name);
         vm.def(u, k, true, WEC);
@@ -74,7 +93,11 @@ pub fn place(vm: &mut Vm, v: &Value, len: f64, missing: f64) -> Res<f64> {
         return Ok(missing);
     }
     let i = vm.to_integer(v)?;
-    Ok(if i < 0.0 { (len + i).max(0.0) } else { i.min(len) })
+    Ok(if i < 0.0 {
+        (len + i).max(0.0)
+    } else {
+        i.min(len)
+    })
 }
 
 const TOO_LONG: &str = "Pushing elements past 2^53 - 1 is not allowed";
@@ -86,9 +109,7 @@ impl Vm {
     pub fn dense(&self, o: ObjId) -> bool {
         let x = self.heap.obj(o);
         let odd = flag::SPARSE | flag::EXOTIC | flag::FIXED | flag::LENGTH_FIXED;
-        x.flags & flag::ARRAY != 0
-            && x.flags & odd == 0
-            && !x.elems.iter().any(Value::is_empty)
+        x.flags & flag::ARRAY != 0 && x.flags & odd == 0 && !x.elems.iter().any(Value::is_empty)
     }
 
     /// Only looks at what kind it is, not at each element.
@@ -369,7 +390,12 @@ fn from_async(vm: &mut Vm, a: Args) -> Res<Value> {
         None => {
             let x = Value::Obj(vm.native(n::EMPTY, 0, is_ctor, Vec::new()));
             let y = Value::Obj(vm.native(n::EMPTY, 0, helper, Vec::new()));
-            let args = [Value::Sym(sym::ITERATOR), Value::Sym(sym::ASYNC_ITERATOR), x, y];
+            let args = [
+                Value::Sym(sym::ITERATOR),
+                Value::Sym(sym::ASYNC_ITERATOR),
+                x,
+                y,
+            ];
             vm.internal_fn("fromAsync", FROM_ASYNC, &args)?
         }
     };
@@ -401,7 +427,11 @@ fn concat(vm: &mut Vm, a: Args) -> Res<Value> {
         let mut spread = false;
         if let Value::Obj(x) = v {
             let s = vm.get(x, sym::IS_CONCAT_SPREADABLE)?;
-            spread = if s.is_undefined() { vm.is_array(&v)? } else { s.truthy() };
+            spread = if s.is_undefined() {
+                vm.is_array(&v)?
+            } else {
+                s.truthy()
+            };
         }
         let (true, Value::Obj(x)) = (spread, &v) else {
             if n >= MOST {
@@ -597,7 +627,11 @@ fn search(vm: &mut Vm, a: Args, back: bool, place: bool) -> Res<Value> {
     let r = each(vm, a, o, len, false, back, |_, v, i, r| {
         Ok(r.truthy().then(|| if place { Value::Num(i) } else { v }))
     })?;
-    Ok(r.unwrap_or(if place { Value::Num(-1.0) } else { Value::Undefined }))
+    Ok(r.unwrap_or(if place {
+        Value::Num(-1.0)
+    } else {
+        Value::Undefined
+    }))
 }
 fn find(vm: &mut Vm, a: Args) -> Res<Value> {
     search(vm, a, false, false)
@@ -651,7 +685,11 @@ fn flatten(
 fn flat(vm: &mut Vm, a: Args) -> Res<Value> {
     let (o, len) = target(vm, a)?;
     let d = vm.arg(a, 0);
-    let depth = if d.is_undefined() { 1.0 } else { vm.to_integer(&d)?.max(0.0) };
+    let depth = if d.is_undefined() {
+        1.0
+    } else {
+        vm.to_integer(&d)?.max(0.0)
+    };
     let out = vm.array_species(o, 0.0)?;
     flatten(vm, out, 0.0, o, len, depth, None)?;
     Ok(Value::Obj(out))
@@ -826,7 +864,11 @@ fn join_go(vm: &mut Vm, o: ObjId, len: f64, sep: &JsStr, locale: bool) -> Res<Va
 fn join(vm: &mut Vm, a: Args) -> Res<Value> {
     let (o, len) = target(vm, a)?;
     let s = vm.arg(a, 0);
-    let sep = if s.is_undefined() { ",".into() } else { vm.to_str(&s)? };
+    let sep = if s.is_undefined() {
+        ",".into()
+    } else {
+        vm.to_str(&s)?
+    };
     joined(vm, o, len, &sep, false)
 }
 
@@ -1246,7 +1288,8 @@ fn merge_sort(vm: &mut Vm, mut v: Vec<Value>, after: Before) -> Res<Vec<Value>> 
 
 /// Sort as `Array.prototype.sort` does; `undefined` goes to the end.
 pub fn sorted(vm: &mut Vm, mut v: Vec<Value>, f: &Value, typed: bool) -> Res<Vec<Value>> {
-    vm.temps.extend(v.iter().filter(|v| v.obj().is_some()).cloned());
+    vm.temps
+        .extend(v.iter().filter(|v| v.obj().is_some()).cloned());
     let all = v.len();
     if !typed {
         v.retain(|v| !v.is_undefined());
@@ -1276,9 +1319,7 @@ pub fn sorted(vm: &mut Vm, mut v: Vec<Value>, f: &Value, typed: bool) -> Res<Vec
 fn comparer(vm: &mut Vm, a: Args) -> Res<Value> {
     let f = vm.arg(a, 0);
     if !f.is_undefined() && !vm.callable(&f) {
-        return vm.type_error(
-            "The comparison function must be either a function or undefined",
-        );
+        return vm.type_error("The comparison function must be either a function or undefined");
     }
     Ok(f)
 }

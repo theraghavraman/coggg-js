@@ -252,10 +252,7 @@ impl Vm {
                     return Some(Prop::new(Value::Num(len as f64), w as u8 * W));
                 }
                 let (slot, a) = self.heap.find(o, k)?;
-                Some(Prop::new(
-                    self.heap.obj(o).slots[slot as usize].clone(),
-                    a,
-                ))
+                Some(Prop::new(self.heap.obj(o).slots[slot as usize].clone(), a))
             }
         }
     }
@@ -296,8 +293,7 @@ impl Vm {
                         let (env, slot) = (m.env, *slot);
                         let mut p = self.plain_own(o, k);
                         if let Some(p) = &mut p {
-                            p.value =
-                                self.heap.envs[env.0 as usize].vals[slot as usize].clone();
+                            p.value = self.heap.envs[env.0 as usize].vals[slot as usize].clone();
                         }
                         return Ok(p);
                     }
@@ -381,7 +377,11 @@ impl Vm {
             _ => match self.proto_for(v) {
                 Some(p) => self.get_from(p, k, v),
                 None => {
-                    let what = if v.is_undefined() { "undefined" } else { "null" };
+                    let what = if v.is_undefined() {
+                        "undefined"
+                    } else {
+                        "null"
+                    };
                     let name = self.key_text(k);
                     self.type_error(&format!(
                         "Cannot read properties of {what} (reading '{name}')"
@@ -414,7 +414,9 @@ impl Vm {
         }
         if !self.callable(&f) {
             let (f, name) = (self.show(&f), self.key_text(k));
-            return self.type_error(&format!("{f} returned for property '{name}' is not a function"));
+            return self.type_error(&format!(
+                "{f} returned for property '{name}' is not a function"
+            ));
         }
         Ok(Some(f))
     }
@@ -706,8 +708,7 @@ impl Vm {
             match k {
                 Key::Str(n::LENGTH) => return self.define_length(o, d),
                 Key::Idx(i)
-                    if i >= self.heap.array_len(o)
-                        && self.heap.has_flag(o, flag::LENGTH_FIXED) =>
+                    if i >= self.heap.array_len(o) && self.heap.has_flag(o, flag::LENGTH_FIXED) =>
                 {
                     return Ok(false)
                 }
@@ -914,7 +915,12 @@ impl Vm {
             out.push(Key::Str(n::LENGTH));
         }
         let names = self.heap.names(o);
-        out.extend(names.iter().map(|k| k.0).filter(|k| matches!(k, Key::Str(_))));
+        out.extend(
+            names
+                .iter()
+                .map(|k| k.0)
+                .filter(|k| matches!(k, Key::Str(_))),
+        );
         let syms = names.iter().map(|k| k.0);
         out.extend(syms.filter(|k| matches!(k, Key::Sym(_)) && !self.heap.is_private(*k)));
         Ok(out)
@@ -1044,7 +1050,11 @@ impl Vm {
                 x.flags |= f;
             } else if let Some(e) = &mut x.ext {
                 for (_, a) in e.sparse.values_mut() {
-                    *a &= if freeze && *a & ACC == 0 { !(W | C) } else { !C };
+                    *a &= if freeze && *a & ACC == 0 {
+                        !(W | C)
+                    } else {
+                        !C
+                    };
                 }
             }
             if freeze && x.flags & flag::ARRAY != 0 {
@@ -1103,7 +1113,7 @@ impl Vm {
         };
         let o = *o;
         let mut d = Desc::default();
-        let mut field = |vm: &mut Vm, a: Atom| -> Res<Option<Value>> {
+        let field = |vm: &mut Vm, a: Atom| -> Res<Option<Value>> {
             if vm.has(o, a)? {
                 return Ok(Some(vm.get(o, a)?));
             }
@@ -1204,7 +1214,9 @@ impl Vm {
 
     fn broken<T>(&mut self, trap: &str, k: Key, why: &str) -> Res<T> {
         let name = self.key_text(k);
-        self.type_error(&format!("'{trap}' on proxy: trap {why} for property '{name}'"))
+        self.type_error(&format!(
+            "'{trap}' on proxy: trap {why} for property '{name}'"
+        ))
     }
 
     fn proxy_get_own(&mut self, o: ObjId, k: Key) -> Res<Option<Prop>> {
@@ -1251,8 +1263,7 @@ impl Vm {
                     let bad = match &there {
                         None => true,
                         Some(p) => {
-                            p.attrs & C != 0
-                                || (full.writable == Some(false) && p.attrs & W != 0)
+                            p.attrs & C != 0 || (full.writable == Some(false) && p.attrs & W != 0)
                         }
                     };
                     if bad {
@@ -1376,9 +1387,7 @@ impl Vm {
             Some(p) => {
                 self.fits(!open, Some(p), &d).is_none()
                     || (fixed && p.attrs & C != 0)
-                    || (!p.is_accessor()
-                        && p.attrs & (C | W) == W
-                        && d.writable == Some(false))
+                    || (!p.is_accessor() && p.attrs & (C | W) == W && d.writable == Some(false))
             }
         };
         if bad {
@@ -1424,7 +1433,9 @@ impl Vm {
             }
         }
         if !open && !left.is_empty() {
-            return self.type_error("'ownKeys' on proxy: trap returned extra keys but proxy target is non-extensible");
+            return self.type_error(
+                "'ownKeys' on proxy: trap returned extra keys but proxy target is non-extensible",
+            );
         }
         Ok(keys)
     }
@@ -1438,9 +1449,8 @@ impl Vm {
             Value::Obj(p) => Some(p),
             Value::Null => None,
             _ => {
-                return self.type_error(
-                    "'getPrototypeOf' on proxy: trap returned neither object nor null",
-                )
+                return self
+                    .type_error("'getPrototypeOf' on proxy: trap returned neither object nor null")
             }
         };
         if !self.is_extensible(t)? && self.get_proto(t)? != p {

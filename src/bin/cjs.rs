@@ -15,7 +15,10 @@ const HELP: &str = "Cognet JS
 ";
 
 fn main() {
-    let r = std::thread::Builder::new().stack_size(256 << 20).spawn(run).map(|t| t.join());
+    let r = std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(run)
+        .map(|t| t.join());
     std::process::exit(match r {
         Ok(Ok(code)) => code,
         _ => 70,
@@ -26,7 +29,10 @@ fn run() -> i32 {
     cognet_js::stack::set_room(240 << 20);
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut flag = |name: &str| {
-        let i = args.iter().take_while(|a| a.starts_with("--")).position(|a| a == name);
+        let i = args
+            .iter()
+            .take_while(|a| a.starts_with("--"))
+            .position(|a| a == name);
         i.map(|i| args.remove(i)).is_some()
     };
     if flag("--help") {

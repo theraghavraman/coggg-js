@@ -119,7 +119,10 @@ pub fn is_line_end(c: u32) -> bool {
 
 /// White space other than line ends.
 pub fn is_space(c: u32) -> bool {
-    matches!(c, 9 | 11 | 12 | 32 | 0xA0 | 0xFEFF | 0x1680 | 0x2000..=0x200A | 0x202F | 0x205F | 0x3000)
+    matches!(
+        c,
+        9 | 11 | 12 | 32 | 0xA0 | 0xFEFF | 0x1680 | 0x2000..=0x200A | 0x202F | 0x205F | 0x3000
+    )
 }
 
 pub fn id_start(c: u32) -> bool {
@@ -310,7 +313,11 @@ impl<'a> Lexer<'a> {
                     Some(c) => c,
                     None => return err("Invalid Unicode escape sequence", at),
                 };
-                let fits = if v.is_empty() { id_start(c) } else { id_part(c) };
+                let fits = if v.is_empty() {
+                    id_start(c)
+                } else {
+                    id_part(c)
+                };
                 if !fits {
                     return err("Invalid Unicode escape sequence", at);
                 }
@@ -363,7 +370,10 @@ impl<'a> Lexer<'a> {
             let c = self.at(0);
             if c == b'_' as u32 {
                 if !last_digit || digit(self.at(1)) >= base {
-                    return err("Numeric separators are only allowed between digits", self.pos);
+                    return err(
+                        "Numeric separators are only allowed between digits",
+                        self.pos,
+                    );
                 }
                 last_digit = false;
             } else if digit(c) < base {
@@ -421,7 +431,10 @@ impl<'a> Lexer<'a> {
                     self.pos += 1;
                 }
                 if self.is(0, b'_') {
-                    return err("Numeric separator can not be used after leading 0", self.pos);
+                    return err(
+                        "Numeric separator can not be used after leading 0",
+                        self.pos,
+                    );
                 }
                 if !s.contains(['8', '9']) {
                     end(self)?;
@@ -441,7 +454,10 @@ impl<'a> Lexer<'a> {
             s.push('.');
             self.pos += 1;
             if self.is(0, b'_') {
-                return err("Numeric separators are only allowed between digits", self.pos);
+                return err(
+                    "Numeric separators are only allowed between digits",
+                    self.pos,
+                );
             }
             self.digits(10, &mut s)?;
         }
@@ -658,10 +674,7 @@ impl<'a> Lexer<'a> {
         if self.is(0, b'\\') {
             return err("Invalid regular expression flags", start);
         }
-        Ok(T::Regex(
-            body,
-            JsStr::from_units(&self.src[from..self.pos]),
-        ))
+        Ok(T::Regex(body, JsStr::from_units(&self.src[from..self.pos])))
     }
 
     fn punct(&mut self) -> LexResult<P> {

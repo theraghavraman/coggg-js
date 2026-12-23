@@ -17,7 +17,9 @@ pub fn setup(vm: &mut Vm) {
     vm.add_fns(
         g,
         &[
-            ("encodeURI", 1, |vm, a| encode(vm, a, &[MARKS, RESERVED, "#"])),
+            ("encodeURI", 1, |vm, a| {
+                encode(vm, a, &[MARKS, RESERVED, "#"])
+            }),
             ("encodeURIComponent", 1, |vm, a| encode(vm, a, &[MARKS])),
             ("decodeURI", 1, |vm, a| decode(vm, a, ";/?:@&=+$,#")),
             ("decodeURIComponent", 1, |vm, a| decode(vm, a, "")),
@@ -130,10 +132,11 @@ fn unescape(vm: &mut Vm, a: Args) -> Res<Value> {
     let s = vm.to_str(&v)?;
     let u = s.units();
     let hex = |i: usize, n: usize| -> Option<u16> {
-        (0..n).try_fold(0u32, |v, k| {
-            Some(v * 16 + char::from_u32(*u.get(i + k)? as u32)?.to_digit(16)?)
-        })
-        .map(|v| v as u16)
+        (0..n)
+            .try_fold(0u32, |v, k| {
+                Some(v * 16 + char::from_u32(*u.get(i + k)? as u32)?.to_digit(16)?)
+            })
+            .map(|v| v as u16)
     };
     let mut out = Vec::with_capacity(u.len());
     let mut i = 0;

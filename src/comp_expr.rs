@@ -86,7 +86,11 @@ impl Comp<'_> {
                 // The variable itself is the value.
                 if let Some(r) = self.own_register(target) {
                     self.place(e.pos);
-                    self.op(if *inc { Op::Inc { d: r, s: r } } else { Op::Dec { d: r, s: r } });
+                    self.op(if *inc {
+                        Op::Inc { d: r, s: r }
+                    } else {
+                        Op::Dec { d: r, s: r }
+                    });
                     return Ok(r);
                 }
             }
@@ -558,14 +562,7 @@ impl Comp<'_> {
         Ok((r, name))
     }
 
-    fn method(
-        &mut self,
-        k: R,
-        name: Option<Atom>,
-        f: &Rc<Func>,
-        prefix: u8,
-        home: R,
-    ) -> R {
+    fn method(&mut self, k: R, name: Option<Atom>, f: &Rc<Func>, prefix: u8, home: R) -> R {
         let d = self.tmp();
         let shown = match (name, prefix) {
             (Some(a), 0) => a,
@@ -919,7 +916,12 @@ impl Comp<'_> {
         let n = self.args(args)?;
         self.place(pos);
         self.op(match n {
-            Some(n) => Op::Super { d: base, base, n, nt },
+            Some(n) => Op::Super {
+                d: base,
+                base,
+                n,
+                nt,
+            },
             None => Op::SuperSpread { d: base, base, nt },
         });
         let f = self.find(n::THIS_VAR, u32::MAX);
@@ -1114,7 +1116,13 @@ impl Comp<'_> {
     }
 
     /// Run one of two pieces of code: for a name found in an object, or not.
-    fn held(&mut self, a: Atom, h: R, found: impl FnOnce(&mut Self, u32), not: impl FnOnce(&mut Self)) {
+    fn held(
+        &mut self,
+        a: Atom,
+        h: R,
+        found: impl FnOnce(&mut Self, u32),
+        not: impl FnOnce(&mut Self),
+    ) {
         let (no, end) = (self.label(), self.label());
         self.op(Op::JUndef { s: h, t: no });
         let name = self.name(a);

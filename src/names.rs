@@ -242,4 +242,5 @@ names! {
     MINUS_ONE "-1"
     COMMA ","
     ZERO_NAME "0"
+    N_WEBASSEMBLY "WebAssembly"
 }

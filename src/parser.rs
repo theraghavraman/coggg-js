@@ -146,7 +146,11 @@ pub fn parse_program(src: &[u16], atoms: &mut Atoms, o: &Options) -> PResult<(Pr
 }
 
 /// `new Function(…)`: a program that is one function expression.
-pub fn parse_function(src: &[u16], atoms: &mut Atoms, is_async: bool) -> PResult<(Program, Hoisted)> {
+pub fn parse_function(
+    src: &[u16],
+    atoms: &mut Atoms,
+    is_async: bool,
+) -> PResult<(Program, Hoisted)> {
     let mut p = Parser::new(src, atoms, &Options::default())?;
     p.push_block(BlockKind::Function);
     let pos = p.tok.start;
@@ -178,8 +182,18 @@ fn goes_on(t: &T) -> bool {
     match t {
         T::P(p) => !matches!(
             p,
-            P::LBrace | P::RBrace | P::RParen | P::RBracket | P::Semi | P::Bang | P::Tilde | P::At
-                | P::PlusPlus | P::MinusMinus | P::Ellipsis | P::Colon
+            P::LBrace
+                | P::RBrace
+                | P::RParen
+                | P::RBracket
+                | P::Semi
+                | P::Bang
+                | P::Tilde
+                | P::At
+                | P::PlusPlus
+                | P::MinusMinus
+                | P::Ellipsis
+                | P::Colon
         ),
         T::Template(..) => true,
         T::Name(a) => *a == n::IN || *a == n::INSTANCEOF,
@@ -332,7 +346,11 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn take_marks(&mut self) -> Marks {
-        (self.cover.take(), self.await_pos.take(), self.yield_pos.take())
+        (
+            self.cover.take(),
+            self.await_pos.take(),
+            self.yield_pos.take(),
+        )
     }
 
     pub(crate) fn put_marks(&mut self, m: Marks) {
@@ -438,7 +456,10 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn redeclared<R>(&self, a: Atom, pos: u32) -> PResult<R> {
         let name = self.atoms.str(a);
-        self.err(format!("Identifier '{name}' has already been declared"), pos)
+        self.err(
+            format!("Identifier '{name}' has already been declared"),
+            pos,
+        )
     }
 
     pub(crate) fn declare_lex(&mut self, name: Atom, kind: LexKind, pos: u32) -> PResult<()> {
@@ -617,7 +638,10 @@ impl<'a> Parser<'a> {
             out.push(self.statement(true)?);
         }
         if let (true, Some(pos)) = (self.f.strict, old_octal) {
-            return self.err("Octal escape sequences are not allowed in strict mode.", pos);
+            return self.err(
+                "Octal escape sequences are not allowed in strict mode.",
+                pos,
+            );
         }
         while self.tok.t != end {
             out.push(self.statement(true)?);
@@ -686,7 +710,10 @@ impl<'a> Parser<'a> {
             }
             n::FUNCTION => {
                 if !list {
-                    return self.err("Functions can only be declared at top level or inside a block.", pos);
+                    return self.err(
+                        "Functions can only be declared at top level or inside a block.",
+                        pos,
+                    );
                 }
                 return self.function_statement(pos, false);
             }
@@ -747,7 +774,10 @@ impl<'a> Parser<'a> {
                     S::Break(label)
                 } else {
                     if self.f.loops == 0 {
-                        return self.err("Illegal continue statement: no surrounding iteration statement", pos);
+                        return self.err(
+                            "Illegal continue statement: no surrounding iteration statement",
+                            pos,
+                        );
                     }
                     S::Continue(label)
                 }
@@ -758,11 +788,7 @@ impl<'a> Parser<'a> {
                 }
                 self.bump()?;
                 let none = matches!(self.tok.t, T::P(P::Semi | P::RBrace) | T::Eof) || self.tok.nl;
-                let v = if none {
-                    None
-                } else {
-                    Some(self.expression()?)
-                };
+                let v = if none { None } else { Some(self.expression()?) };
                 self.semicolon()?;
                 S::Return(v)
             }
@@ -832,7 +858,10 @@ impl<'a> Parser<'a> {
                 return self.lexical_here(pos);
             }
             if self.module.is_none() && self.blocks.len() == 1 && !self.f.can_return {
-                return self.err("using declarations are not allowed at the top level of scripts", pos);
+                return self.err(
+                    "using declarations are not allowed at the top level of scripts",
+                    pos,
+                );
             }
             if kind == DeclKind::AwaitUsing {
                 self.note_await(pos);
@@ -952,7 +981,9 @@ impl<'a> Parser<'a> {
         match self.f.labels.iter().rev().find(|l| l.name == a) {
             None => return self.err(format!("Undefined label '{name}'"), self.tok.start),
             Some(l) if is_continue && !l.is_loop => {
-                let m = format!("Illegal continue statement: '{name}' does not denote an iteration statement");
+                let m = format!(
+                    "Illegal continue statement: '{name}' does not denote an iteration statement"
+                );
                 return self.err(m, self.tok.start);
             }
             _ => {}
@@ -963,9 +994,7 @@ impl<'a> Parser<'a> {
 
     /// Whether `using x = …` or `await using x = …` begins here.
     fn using_begins(&mut self) -> PResult<Option<DeclKind>> {
-        let using = |p: &Self, t: &Token| {
-            matches!(t.t, T::Name(a) if !t.odd && p.atoms.str(a).eq_str("using"))
-        };
+        let using = |p: &Self, t: &Token| matches!(t.t, T::Name(a) if !t.odd && p.atoms.str(a).eq_str("using"));
         let binds = |t: &Token| matches!(t.t, T::Name(a) if !t.nl && a > n::LAST_RESERVED);
         if using(self, &self.tok) {
             let next = self.peek()?;
@@ -986,7 +1015,10 @@ impl<'a> Parser<'a> {
     }
 
     fn lexical_here<R>(&self, pos: u32) -> PResult<R> {
-        self.err("Lexical declaration cannot appear in a single-statement context", pos)
+        self.err(
+            "Lexical declaration cannot appear in a single-statement context",
+            pos,
+        )
     }
 
     fn top_level_only(&self, list: bool) -> PResult<()> {
@@ -1038,7 +1070,10 @@ impl<'a> Parser<'a> {
         });
         let body = if self.is_word(n::FUNCTION) {
             if self.f.strict || !list {
-                return self.err("Functions can only be declared at top level or inside a block.", at);
+                return self.err(
+                    "Functions can only be declared at top level or inside a block.",
+                    at,
+                );
             }
             let s = self.function_statement(at, false)?;
             self.no_generator(&s)?;
@@ -1058,7 +1093,10 @@ impl<'a> Parser<'a> {
 
     fn no_generator(&self, s: &Stmt) -> PResult<()> {
         if matches!(&s.s, S::Function(f, _) if f.is_gen) {
-            return self.err("Generators can only be declared at the top level or inside a block.", s.pos);
+            return self.err(
+                "Generators can only be declared at the top level or inside a block.",
+                s.pos,
+            );
         }
         Ok(())
     }
@@ -1082,7 +1120,10 @@ impl<'a> Parser<'a> {
         let mut s = s;
         while let S::Label(_, b) = &s.s {
             if matches!(b.s, S::Function(..)) {
-                return self.err("Functions can only be declared at top level or inside a block.", b.pos);
+                return self.err(
+                    "Functions can only be declared at top level or inside a block.",
+                    b.pos,
+                );
             }
             s = b;
         }
@@ -1170,7 +1211,10 @@ impl<'a> Parser<'a> {
             let in_head = head && (self.is_word(n::IN) || self.is_word(n::OF));
             if init.is_none() && !in_head {
                 if !simple {
-                    return self.err("Missing initializer in destructuring declaration", self.tok.start);
+                    return self.err(
+                        "Missing initializer in destructuring declaration",
+                        self.tok.start,
+                    );
                 }
                 if !matches!(kind, DeclKind::Var | DeclKind::Let) {
                     return self.err("Missing initializer in const declaration", self.tok.start);
@@ -1240,12 +1284,13 @@ impl<'a> Parser<'a> {
             let of = self.is_word(n::OF);
             if (of || self.is_word(n::IN)) && d.len() == 1 {
                 let (p, first) = d.pop().expect("one");
-                let old_style = !of
-                    && !self.f.strict
-                    && kind == DeclKind::Var
-                    && matches!(p, Pat::Ident(..));
+                let old_style =
+                    !of && !self.f.strict && kind == DeclKind::Var && matches!(p, Pat::Ident(..));
                 if first.is_some() && !old_style {
-                    return self.err("for-in loop variable declaration may not have an initializer.", start);
+                    return self.err(
+                        "for-in loop variable declaration may not have an initializer.",
+                        start,
+                    );
                 }
                 if !of && matches!(kind, DeclKind::Using | DeclKind::AwaitUsing) {
                     return self.unexpected();
@@ -1264,7 +1309,10 @@ impl<'a> Parser<'a> {
             let of = self.is_word(n::OF);
             if of || self.is_word(n::IN) {
                 if of && (starts_let || (starts_async && !is_await)) {
-                    return self.err("The left-hand side of a for-of loop may not be 'async' or 'let'.", start);
+                    return self.err(
+                        "The left-hand side of a for-of loop may not be 'async' or 'let'.",
+                        start,
+                    );
                 }
                 self.cover = None;
                 let call = matches!(e.e, E::Call(..)) && !self.f.strict;
@@ -1352,7 +1400,10 @@ impl<'a> Parser<'a> {
             T::Name(a) => Ok((a, t.start, false)),
             T::Str(s) => {
                 if char::decode_utf16(s.units()).any(|r| r.is_err()) {
-                    return self.err("Invalid module export name: contains unpaired surrogate character", t.start);
+                    return self.err(
+                        "Invalid module export name: contains unpaired surrogate character",
+                        t.start,
+                    );
                 }
                 Ok((self.atoms.intern(&s), t.start, true))
             }
@@ -1706,7 +1757,10 @@ impl<'a> Parser<'a> {
                 }
                 rest = Some(p);
                 if !self.is(P::RParen) {
-                    return self.err("Rest parameter must be last formal parameter", self.tok.start);
+                    return self.err(
+                        "Rest parameter must be last formal parameter",
+                        self.tok.start,
+                    );
                 }
                 break;
             }
@@ -1741,7 +1795,8 @@ impl<'a> Parser<'a> {
             self.empty_function(start)
         } else {
             let mut f = self.body(start, name, kind, params, rest, false)?;
-            f.body.splice(0..0, props.iter().map(|(a, pos)| this_set(*a, *pos)));
+            f.body
+                .splice(0..0, props.iter().map(|(a, pos)| this_set(*a, *pos)));
             f
         };
         self.f = outer;
@@ -1805,7 +1860,10 @@ impl<'a> Parser<'a> {
             (b, self.tok.end)
         };
         if self.f.directive && !simple {
-            return self.err("Illegal 'use strict' directive in function with non-simple parameter list", start);
+            return self.err(
+                "Illegal 'use strict' directive in function with non-simple parameter list",
+                start,
+            );
         }
         if self.f.strict && !was_strict {
             for (a, pos) in name.iter().chain(&names) {
@@ -2042,7 +2100,15 @@ impl<'a> Parser<'a> {
                 let mut rest = None;
                 let count = props.len();
                 for (i, p) in props.into_iter().enumerate() {
-                    let short = |a: Atom, pos: u32| self.to_pattern(Expr { pos, e: E::Ident(a) }, message);
+                    let short = |a: Atom, pos: u32| {
+                        self.to_pattern(
+                            Expr {
+                                pos,
+                                e: E::Ident(a),
+                            },
+                            message,
+                        )
+                    };
                     match p {
                         Prop::KeyValue(k, v) => out.push((k, self.to_element(v, message)?)),
                         Prop::Proto(v) => {

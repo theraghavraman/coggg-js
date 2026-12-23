@@ -1,6 +1,6 @@
 //! Run the official test suite of JavaScript, https://github.com/tc39/test262
 //!
-//!     test262 PATH-TO-TEST262 [--jobs N] [--quiet] [PART-OF-A-NAME…]
+//!     test262 PATH-TO-TEST262 [--jobs N] [--quiet] [--collect-every BYTES] [PART-OF-A-NAME…]
 
 use cognet_js::cli::{describe, Files};
 use cognet_js::heap::{Args, WC};
@@ -46,12 +46,19 @@ struct Meta {
 
 fn list(line: &str) -> Vec<String> {
     let l = line.trim().trim_start_matches('[').trim_end_matches(']');
-    l.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+    l.split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 fn meta(text: &str) -> Meta {
     let mut m = Meta::default();
-    let Some(part) = text.split("/*---").nth(1).and_then(|p| p.split("---*/").next()) else {
+    let Some(part) = text
+        .split("/*---")
+        .nth(1)
+        .and_then(|p| p.split("---*/").next())
+    else {
         return m;
     };
     let lines: Vec<&str> = part.split(['\n', '\r']).collect();
@@ -138,6 +145,8 @@ fn gc(vm: &mut Vm, _: Args) -> Res<Value> {
 }
 
 struct Suite {
+    /// How often to collect garbage, to find what is freed too early.
+    every: Option<usize>,
     root: String,
     harness: HashMap<String, String>,
 }
@@ -145,6 +154,9 @@ struct Suite {
 /// What went wrong, or nothing.
 fn run(s: &Suite, path: &str, text: &str, m: &Meta, strict: bool) -> Result<(), String> {
     let mut vm = Vm::new();
+    if let Some(n) = s.every {
+        vm.heap.collect_every(n);
+    }
     let printed = Arc::new(Mutex::new(Vec::new()));
     vm.set_host(Box::new(TestHost {
         files: Files::default(),
@@ -184,21 +196,29 @@ fn run(s: &Suite, path: &str, text: &str, m: &Meta, strict: bool) -> Result<(), 
         }
     }
     let r = if m.flags.iter().any(|f| f == "module") {
-        vm.parse_module(text, path).map_err(|h| ("parse", h)).and_then(|id| {
-            vm.with_host(|h, _| h.module_known(path, id));
-            let r = vm.run_module(id).map_err(|h| ("resolution", h))?;
-            vm.run_jobs().map_err(|h| ("runtime", h))?;
-            match vm.promise_state(r) {
-                Some((cognet_js::heap::State::Rejected, e)) => Err(("runtime", Halt::Throw(e))),
-                _ => Ok(()),
-            }
-        })
+        vm.parse_module(text, path)
+            .map_err(|h| ("parse", h))
+            .and_then(|id| {
+                vm.with_host(|h, _| h.module_known(path, id));
+                let r = vm.run_module(id).map_err(|h| ("resolution", h))?;
+                vm.run_jobs().map_err(|h| ("runtime", h))?;
+                match vm.promise_state(r) {
+                    Some((cognet_js::heap::State::Rejected, e)) => Err(("runtime", Halt::Throw(e))),
+                    _ => Ok(()),
+                }
+            })
     } else {
-        let text = if strict { format!("\"use strict\";\n{text}") } else { text.to_string() };
-        vm.check_script(&text, path).map_err(|h| ("parse", h)).and_then(|_| {
-            vm.run_script(&text, path).map_err(|h| ("runtime", h))?;
-            Ok(())
-        })
+        let text = if strict {
+            format!("\"use strict\";\n{text}")
+        } else {
+            text.to_string()
+        };
+        vm.check_script(&text, path)
+            .map_err(|h| ("parse", h))
+            .and_then(|_| {
+                vm.run_script(&text, path).map_err(|h| ("runtime", h))?;
+                Ok(())
+            })
     };
     let r = r.and_then(|_| vm.run_jobs().map_err(|h| ("runtime", h)));
     match (&m.negative, r) {
@@ -243,12 +263,13 @@ fn walk(p: &Path, out: &mut Vec<String>) {
 
 fn main() {
     let mut jobs = std::thread::available_parallelism().map_or(2, |n| n.get());
-    let (mut root, mut only, mut quiet) = (None, Vec::new(), false);
+    let (mut root, mut only, mut quiet, mut every) = (None, Vec::new(), false, None);
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--jobs" => jobs = args.next().and_then(|n| n.parse().ok()).unwrap_or(jobs),
             "--quiet" => quiet = true,
+            "--collect-every" => every = args.next().and_then(|n| n.parse().ok()),
             _ if root.is_none() => root = Some(a),
             _ => only.push(a),
         }
@@ -262,14 +283,23 @@ fn main() {
     let start = format!("{root}/harness/");
     let harness = names
         .into_iter()
-        .filter_map(|n| Some((n.strip_prefix(&start)?.to_string(), std::fs::read_to_string(&n).ok()?)))
+        .filter_map(|n| {
+            Some((
+                n.strip_prefix(&start)?.to_string(),
+                std::fs::read_to_string(&n).ok()?,
+            ))
+        })
         .collect();
     let mut files = Vec::new();
     for d in ["language", "built-ins", "annexB"] {
         walk(&Path::new(&root).join("test").join(d), &mut files);
     }
     files.retain(|f| only.is_empty() || only.iter().any(|o| f.contains(o.as_str())));
-    let suite = Arc::new(Suite { root, harness });
+    let suite = Arc::new(Suite {
+        every,
+        root,
+        harness,
+    });
     let files = Arc::new(files);
     let next = Arc::new(AtomicUsize::new(0));
     // By folder: right, wrong, left out.
@@ -287,7 +317,10 @@ fn main() {
                     one(&suite, f, quiet, &counts);
                 }
             };
-            std::thread::Builder::new().stack_size(128 << 20).spawn(go).expect("a thread")
+            std::thread::Builder::new()
+                .stack_size(128 << 20)
+                .spawn(go)
+                .expect("a thread")
         })
         .collect();
     for t in threads {
@@ -297,23 +330,41 @@ fn main() {
     let mut all = [0; 3];
     for (k, c) in counts.iter() {
         if c[1] > 0 || !quiet {
-            println!("{:>6} right {:>5} wrong {:>5} left out  {k}", c[0], c[1], c[2]);
+            println!(
+                "{:>6} right {:>5} wrong {:>5} left out  {k}",
+                c[0], c[1], c[2]
+            );
         }
         (0..3).for_each(|i| all[i] += c[i]);
     }
     let share = 100.0 * all[0] as f64 / (all[0] + all[1]).max(1) as f64;
-    println!("{} right, {} wrong ({share:.2} %), {} left out", all[0], all[1], all[2]);
+    println!(
+        "{} right, {} wrong ({share:.2} %), {} left out",
+        all[0], all[1], all[2]
+    );
 }
 
 fn one(s: &Suite, path: &str, quiet: bool, counts: &Mutex<BTreeMap<String, [usize; 3]>>) {
-    let Ok(text) = std::fs::read(path) else { return };
+    let Ok(text) = std::fs::read(path) else {
+        return;
+    };
     let text = String::from_utf8_lossy(&text).into_owned();
     let m = meta(&text);
-    let short = path.strip_prefix(&format!("{}/test/", s.root)).unwrap_or(path);
-    let folder: Vec<&str> = short.split('/').take(3).filter(|p| !p.ends_with(".js")).collect();
+    let short = path
+        .strip_prefix(&format!("{}/test/", s.root))
+        .unwrap_or(path);
+    let folder: Vec<&str> = short
+        .split('/')
+        .take(3)
+        .filter(|p| !p.ends_with(".js"))
+        .collect();
     let folder = folder.join("/");
-    let mut count = |i: usize| {
-        counts.lock().expect("a lock").entry(folder.clone()).or_default()[i] += 1;
+    let count = |i: usize| {
+        counts
+            .lock()
+            .expect("a lock")
+            .entry(folder.clone())
+            .or_default()[i] += 1;
     };
     let out = m.features.iter().any(|f| WITHOUT.contains(&f.as_str()))
         || text.contains("$262.createRealm")

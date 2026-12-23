@@ -28,7 +28,12 @@ pub fn setup(vm: &mut Vm) {
     buffer_class::<true>(vm, "SharedArrayBuffer", P::SharedArrayBuffer);
     let proto = vm.heap.proto(P::TypedArray);
     let a = vm.atom("TypedArray");
-    let base = vm.native(a, 0, |vm, _| vm.type_error("Abstract class TypedArray not directly constructable"), Vec::new());
+    let base = vm.native(
+        a,
+        0,
+        |vm, _| vm.type_error("Abstract class TypedArray not directly constructable"),
+        Vec::new(),
+    );
     vm.heap.obj_mut(base).flags |= flag::CONSTRUCTOR;
     vm.def(base, n::PROTOTYPE, proto, 0);
     vm.def(proto, n::CONSTRUCTOR, base, WC);
@@ -49,15 +54,20 @@ pub fn setup(vm: &mut Vm) {
         let t = this_typed(vm, a, "length")?.1;
         Ok(vm.typed_len(&t).unwrap_or(0).into())
     });
-    vm.add_getter(proto, sym::TO_STRING_TAG, "[Symbol.toStringTag]", |vm, a| {
-        Ok(match vm.this(a) {
-            Value::Obj(o) => match &vm.heap.obj(o).kind {
-                Kind::Typed(t) => Value::Str(vm.heap.atoms.str(t.elem.name()).clone()),
+    vm.add_getter(
+        proto,
+        sym::TO_STRING_TAG,
+        "[Symbol.toStringTag]",
+        |vm, a| {
+            Ok(match vm.this(a) {
+                Value::Obj(o) => match &vm.heap.obj(o).kind {
+                    Kind::Typed(t) => Value::Str(vm.heap.atoms.str(t.elem.name()).clone()),
+                    _ => Value::Undefined,
+                },
                 _ => Value::Undefined,
-            },
-            _ => Value::Undefined,
-        })
-    });
+            })
+        },
+    );
     vm.add_fns(
         proto,
         &[
@@ -112,7 +122,10 @@ pub fn setup(vm: &mut Vm) {
         let p = vm.heap.proto(p);
         vm.def(p, k, e.size(), 0);
         if e == Elem::U8 {
-            vm.add_fns(c, &[("fromBase64", 1, from_base64), ("fromHex", 1, from_hex)]);
+            vm.add_fns(
+                c,
+                &[("fromBase64", 1, from_base64), ("fromHex", 1, from_hex)],
+            );
             vm.add_fns(
                 p,
                 &[
@@ -220,6 +233,22 @@ impl Vm {
         }
     }
 
+    /// A copy of the bytes of a buffer or a view on one.
+    pub fn source_bytes(&self, v: &Value) -> Option<Vec<u8>> {
+        let o = v.obj()?;
+        match &self.heap.obj(o).kind {
+            Kind::Buffer(b) => Some(b.data.clone()),
+            Kind::Typed(t) => Some(self.typed_bytes(t).to_vec()),
+            Kind::View(t) => {
+                let b = self.buffer(t.buffer)?;
+                let from = t.offset.min(b.data.len());
+                let to = t.length.map_or(b.data.len(), |n| (from + n).min(b.data.len()));
+                Some(b.data[from..to].to_vec())
+            }
+            _ => None,
+        }
+    }
+
     fn typed_put_bytes(&mut self, t: &Typed, at: usize, bytes: &[u8]) {
         let from = t.offset + at;
         if let Some(b) = self.buffer_mut(t.buffer) {
@@ -243,7 +272,13 @@ fn buffer_class<const S: bool>(vm: &mut Vm, name: &str, p: P) {
         let o = this_buffer::<S>(vm, a, "maxByteLength")?;
         Ok(vm
             .buffer(o)
-            .map_or(0, |b| if b.detached { 0 } else { b.max.unwrap_or(b.data.len()) })
+            .map_or(0, |b| {
+                if b.detached {
+                    0
+                } else {
+                    b.max.unwrap_or(b.data.len())
+                }
+            })
             .into())
     });
     let k = vm.atom(if S { "growable" } else { "resizable" });
@@ -259,9 +294,9 @@ fn buffer_class<const S: bool>(vm: &mut Vm, name: &str, p: P) {
     }
     vm.add_fn(c, "isView", 1, |vm, a| {
         let v = vm.arg(a, 0);
-        let is = v.obj().is_some_and(|o| {
-            matches!(vm.heap.obj(o).kind, Kind::Typed(_) | Kind::View(_))
-        });
+        let is = v
+            .obj()
+            .is_some_and(|o| matches!(vm.heap.obj(o).kind, Kind::Typed(_) | Kind::View(_)));
         Ok(is.into())
     });
     let k = vm.atom("detached");
@@ -325,7 +360,11 @@ fn this_buffer<const S: bool>(vm: &mut Vm, a: Args, name: &str) -> Res<ObjId> {
     match vm.this(a) {
         Value::Obj(o) if vm.buffer(o).is_some_and(|b| b.shared == S) => Ok(o),
         _ => {
-            let what = if S { "SharedArrayBuffer" } else { "ArrayBuffer" };
+            let what = if S {
+                "SharedArrayBuffer"
+            } else {
+                "ArrayBuffer"
+            };
             vm.wrong_this(a, &format!("{what}.prototype.{name}"))
         }
     }
@@ -345,7 +384,11 @@ fn slice_buffer<const S: bool>(vm: &mut Vm, a: Args) -> Res<Value> {
     let from = place(vm, &x, len, 0.0)?;
     let to = place(vm, &y, len, len)?;
     let size = (to - from).max(0.0) as usize;
-    let name = if S { "SharedArrayBuffer" } else { "ArrayBuffer" };
+    let name = if S {
+        "SharedArrayBuffer"
+    } else {
+        "ArrayBuffer"
+    };
     let k = vm.atom(name);
     let g = vm.global;
     let usual = vm.method_named(g, k);
@@ -358,7 +401,10 @@ fn slice_buffer<const S: bool>(vm: &mut Vm, a: Args) -> Res<Value> {
     if !ok || new == o {
         return vm.type_error("The species constructor did not return a new ArrayBuffer");
     }
-    let state = |vm: &Vm, o: ObjId| vm.buffer(o).map_or((true, 0), |b| (b.detached, b.data.len()));
+    let state = |vm: &Vm, o: ObjId| {
+        vm.buffer(o)
+            .map_or((true, 0), |b| (b.detached, b.data.len()))
+    };
     if state(vm, new).0 || state(vm, o).0 {
         return detached(vm);
     }
@@ -368,7 +414,10 @@ fn slice_buffer<const S: bool>(vm: &mut Vm, a: Args) -> Res<Value> {
     let from = from as usize;
     let end = (from + size).min(state(vm, o).1);
     if from < end {
-        let part = vm.buffer(o).map(|b| b.data[from..end].to_vec()).unwrap_or_default();
+        let part = vm
+            .buffer(o)
+            .map(|b| b.data[from..end].to_vec())
+            .unwrap_or_default();
         if let Some(b) = vm.buffer_mut(new) {
             b.data[..part.len()].copy_from_slice(&part);
         }
@@ -383,12 +432,16 @@ fn resize<const S: bool>(vm: &mut Vm, a: Args) -> Res<Value> {
     };
     let v = vm.arg(a, 0);
     let size = vm.to_index(&v)?;
-    let Some(b) = vm.buffer(o) else { return Ok(Value::Undefined) };
+    let Some(b) = vm.buffer(o) else {
+        return Ok(Value::Undefined);
+    };
     if b.detached {
         return detached(vm);
     }
     let now = b.data.len();
-    if size > max || (S && size < now) {
+    // A WebAssembly memory only grows, by whole pages.
+    let memory = b.memory && (size < now || size % 65536 != 0);
+    if size > max || (S && size < now) || memory {
         return vm.range_error("Invalid array buffer length");
     }
     if size > now {
@@ -408,9 +461,14 @@ fn transfer(vm: &mut Vm, a: Args, fixed: bool) -> Res<Value> {
     } else {
         vm.to_index(&v)?
     };
-    let Some(b) = vm.buffer(o) else { return Ok(Value::Undefined) };
+    let Some(b) = vm.buffer(o) else {
+        return Ok(Value::Undefined);
+    };
     if b.detached {
         return detached(vm);
+    }
+    if b.memory {
+        return vm.type_error("Cannot perform ArrayBuffer.prototype.transfer on a WebAssembly.Memory's buffer");
     }
     let (now, max) = (b.data.len(), if fixed { None } else { b.max });
     if size > max.unwrap_or(MOST) {
@@ -424,7 +482,9 @@ fn transfer(vm: &mut Vm, a: Args, fixed: bool) -> Res<Value> {
         max,
         ..Default::default()
     };
-    Ok(Value::Obj(vm.alloc_as(P::ArrayBuffer, Kind::Buffer(Box::new(b)))))
+    Ok(Value::Obj(
+        vm.alloc_as(P::ArrayBuffer, Kind::Buffer(Box::new(b))),
+    ))
 }
 
 impl Vm {
@@ -503,8 +563,14 @@ fn constructor(vm: &mut Vm, a: Args) -> Res<Value> {
                 "start offset of {name} should be a multiple of {size}"
             ));
         }
-        let len = if y.is_undefined() { None } else { Some(vm.to_index(&y)?) };
-        let Some(b) = vm.buffer(o) else { unreachable!() };
+        let len = if y.is_undefined() {
+            None
+        } else {
+            Some(vm.to_index(&y)?)
+        };
+        let Some(b) = vm.buffer(o) else {
+            unreachable!()
+        };
         if b.detached {
             return detached(vm);
         }
@@ -624,7 +690,8 @@ fn made(vm: &mut Vm, c: ObjId, args: &[Value]) -> Res<(ObjId, Typed)> {
     let (o, t, len) = check(vm, &v)?;
     if let [Value::Num(l)] = args {
         if (len as f64) < *l {
-            return vm.type_error("Derived TypedArray constructor created an array which was too small");
+            return vm
+                .type_error("Derived TypedArray constructor created an array which was too small");
         }
     }
     Ok((o, t))
@@ -748,7 +815,9 @@ fn copy_within(vm: &mut Vm, a: Args) -> Res<Value> {
             return detached(vm);
         };
         let (from, to) = (from as usize, to as usize);
-        let count = (count as usize).min(now.saturating_sub(from)).min(now.saturating_sub(to));
+        let count = (count as usize)
+            .min(now.saturating_sub(from))
+            .min(now.saturating_sub(to));
         let size = t.elem.size();
         let part = vm.typed_bytes(&t).get(from * size..(from + count) * size);
         let part = part.map(<[u8]>::to_vec).unwrap_or_default();
@@ -788,7 +857,9 @@ fn every(vm: &mut Vm, a: Args) -> Res<Value> {
     Ok(r.unwrap_or(true.into()))
 }
 fn some(vm: &mut Vm, a: Args) -> Res<Value> {
-    let r = each(vm, a, "some", false, |_, _, _, r| Ok(r.truthy().then_some(true.into())))?;
+    let r = each(vm, a, "some", false, |_, _, _, r| {
+        Ok(r.truthy().then_some(true.into()))
+    })?;
     Ok(r.unwrap_or(false.into()))
 }
 fn for_each(vm: &mut Vm, a: Args) -> Res<Value> {
@@ -898,14 +969,20 @@ fn last_index_of(vm: &mut Vm, a: Args) -> Res<Value> {
     }
     vm.tick(len as u32 / 8)?;
     let now = vm.typed_len(&t).unwrap_or(0);
-    let r = (0..(end as usize + 1).min(now)).rev().find(|i| read(vm, &t, *i).same(&x));
+    let r = (0..(end as usize + 1).min(now))
+        .rev()
+        .find(|i| read(vm, &t, *i).same(&x));
     Ok(r.map_or((-1).into(), Value::from))
 }
 
 fn join(vm: &mut Vm, a: Args) -> Res<Value> {
     let (_, t, len) = valid(vm, a, "join")?;
     let s = vm.arg(a, 0);
-    let sep = if s.is_undefined() { ",".into() } else { vm.to_str(&s)? };
+    let sep = if s.is_undefined() {
+        ",".into()
+    } else {
+        vm.to_str(&s)?
+    };
     let mut out = Builder::default();
     for i in 0..len {
         vm.tick(1)?;
@@ -960,7 +1037,10 @@ fn fold(vm: &mut Vm, a: Args, back: bool) -> Res<Value> {
 
 fn reversed(vm: &Vm, t: &Typed) -> Vec<u8> {
     let all = vm.typed_bytes(t);
-    all.rchunks_exact(t.elem.size()).flatten().copied().collect()
+    all.rchunks_exact(t.elem.size())
+        .flatten()
+        .copied()
+        .collect()
 }
 
 fn reverse(vm: &mut Vm, a: Args) -> Res<Value> {
@@ -1147,7 +1227,11 @@ fn with(vm: &mut Vm, a: Args) -> Res<Value> {
     let o = vm.new_typed(t.elem, len)?;
     let to = vm.typed(&Value::Obj(o)).unwrap_or(t);
     for k in 0..len {
-        let e = if k as f64 == i { v.clone() } else { read(vm, &t, k) };
+        let e = if k as f64 == i {
+            v.clone()
+        } else {
+            read(vm, &t, k)
+        };
         let e = vm.elem_value(t.elem, &e)?;
         vm.typed_write(&to, k, &e);
     }
@@ -1435,7 +1519,9 @@ fn to_hex(vm: &mut Vm, a: Args) -> Res<Value> {
     }
     let digits = b"0123456789abcdef";
     let b = vm.typed_bytes(&t).iter();
-    let out = b.flat_map(|b| [digits[(b >> 4) as usize], digits[(b & 15) as usize]]).collect();
+    let out = b
+        .flat_map(|b| [digits[(b >> 4) as usize], digits[(b & 15) as usize]])
+        .collect();
     Ok(Value::Str(JsStr::from_latin1(out)))
 }
 
@@ -1489,13 +1575,18 @@ fn new_view(vm: &mut Vm, a: Args) -> Res<Value> {
     };
     let (x, y) = (vm.arg(a, 1), vm.arg(a, 2));
     let offset = vm.to_index(&x)?;
-    let sizes = |vm: &Vm| vm.buffer(buffer).map_or((true, 0, None), |b| (b.detached, b.data.len(), b.max));
+    let sizes = |vm: &Vm| {
+        vm.buffer(buffer)
+            .map_or((true, 0, None), |b| (b.detached, b.data.len(), b.max))
+    };
     let (gone, size, max) = sizes(vm);
     if gone {
         return detached(vm);
     }
     if offset > size {
-        return vm.range_error(&format!("Start offset {offset} is outside the bounds of the buffer"));
+        return vm.range_error(&format!(
+            "Start offset {offset} is outside the bounds of the buffer"
+        ));
     }
     let length = if y.is_undefined() {
         max.is_none().then(|| size - offset)
@@ -1587,7 +1678,10 @@ fn atomics(vm: &mut Vm) {
     let k = vm.atom("Atomics");
     vm.def(g, k, o, WC);
     vm.add_tag(o, "Atomics");
-    for (i, name) in ["add", "and", "exchange", "or", "sub", "xor"].into_iter().enumerate() {
+    for (i, name) in ["add", "and", "exchange", "or", "sub", "xor"]
+        .into_iter()
+        .enumerate()
+    {
         let k = vm.atom(name);
         let f = vm.native(k, 3, atomic_change, vec![i.into()]);
         vm.def(o, k, f, WC);

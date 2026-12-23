@@ -121,7 +121,11 @@ impl Vm {
         let mut parts = Vec::new();
         let mut open = "{";
         let mut close = "}";
-        let mut head = if class == "Object" { String::new() } else { class.clone() };
+        let mut head = if class == "Object" {
+            String::new()
+        } else {
+            class.clone()
+        };
         enum More {
             Nothing,
             Pairs(Vec<(Value, Value)>, bool),
@@ -151,7 +155,11 @@ impl Vm {
                     Value::Str(s) => s.to_rust(),
                     _ => self.error_text(v),
                 };
-                return if depth > 0 { format!("[{}]", s.lines().next().unwrap_or("")) } else { s };
+                return if depth > 0 {
+                    format!("[{}]", s.lines().next().unwrap_or(""))
+                } else {
+                    s
+                };
             }
             Kind::Array => {
                 (open, close) = ("[", "]");
@@ -212,7 +220,11 @@ impl Vm {
             _ => {}
         }
         if depth > 2 {
-            return if open == "[" { "[Array]".into() } else { format!("[{class}]") };
+            return if open == "[" {
+                "[Array]".into()
+            } else {
+                format!("[{class}]")
+            };
         }
         seen.push(o);
         if open == "[" {
@@ -274,8 +286,13 @@ impl Vm {
                 k => {
                     let t = self.key_text(*k);
                     let simple = !t.is_empty()
-                        && t.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$');
-                    if simple { t } else { format!("'{t}'") }
+                        && t.chars()
+                            .all(|c| c.is_alphanumeric() || c == '_' || c == '$');
+                    if simple {
+                        t
+                    } else {
+                        format!("'{t}'")
+                    }
                 }
             };
             let v = match self.heap.obj(o).slots[slot as usize].clone() {
@@ -315,7 +332,10 @@ impl Vm {
         }
         let pad = "  ".repeat(depth + 1);
         let end = "  ".repeat(depth);
-        format!("{head}{open}\n{pad}{}\n{end}{close}", parts.join(&format!(",\n{pad}")))
+        format!(
+            "{head}{open}\n{pad}{}\n{end}{close}",
+            parts.join(&format!(",\n{pad}"))
+        )
     }
 }
 

@@ -431,7 +431,9 @@ impl Vm {
                     let shape = self.heap.plain_shape();
                     let o = self.heap.alloc_with(shape, 0, Kind::Ordinary);
                     if room > 0 {
-                        self.heap.objs[o.0 as usize].slots.reserve_exact(room as usize);
+                        self.heap.objs[o.0 as usize]
+                            .slots
+                            .reserve_exact(room as usize);
                     }
                     r!(d) = Value::Obj(o);
                     continue;
@@ -493,9 +495,8 @@ impl Vm {
                                 let next = c.proto.code.get().filter(|c| c.quick);
                                 let room = at + argc + 2 * WINDOW < stack.len()
                                     && self.frames.len() < self.limits.frames;
-                                let fits = |c: &Code| {
-                                    !c.old_this || matches!(stack[at], Value::Obj(_))
-                                };
+                                let fits =
+                                    |c: &Code| !c.old_this || matches!(stack[at], Value::Obj(_));
                                 if let (Some(next), true, 0) =
                                     (next.filter(|c| fits(c)), room, x.flags & flag::CLASS)
                                 {
@@ -648,13 +649,16 @@ impl Vm {
                 Op::Div { d, a, b } => arith!(d, a, b, |x, y| x / y),
                 Op::Mod { d, a, b } => arith!(d, a, b, |x, y| modulo(x, y)),
                 Op::BitAnd { d, a, b } => {
-                    arith!(d, a, b, |x, y| (conv::to_int32(x) & conv::to_int32(y)) as f64)
+                    arith!(d, a, b, |x, y| (conv::to_int32(x) & conv::to_int32(y))
+                        as f64)
                 }
                 Op::BitOr { d, a, b } => {
-                    arith!(d, a, b, |x, y| (conv::to_int32(x) | conv::to_int32(y)) as f64)
+                    arith!(d, a, b, |x, y| (conv::to_int32(x) | conv::to_int32(y))
+                        as f64)
                 }
                 Op::BitXor { d, a, b } => {
-                    arith!(d, a, b, |x, y| (conv::to_int32(x) ^ conv::to_int32(y)) as f64)
+                    arith!(d, a, b, |x, y| (conv::to_int32(x) ^ conv::to_int32(y))
+                        as f64)
                 }
                 Op::Shl { d, a, b } => arith!(d, a, b, |x, y| {
                     conv::to_int32(x).wrapping_shl(conv::to_int32(y) as u32) as f64
@@ -893,7 +897,7 @@ impl Vm {
                 }
                 _ => {}
             }
-            self.pc = pc - 1;
+            self.pc = if safe { pc } else { pc - 1 };
             self.stack = stack;
             let mut at = pc;
             let op = if safe { Op::Safe } else { ops[pc - 1] };
@@ -1057,15 +1061,16 @@ impl Vm {
             }
             Op::CheckUnset { s } => {
                 if !r!(s).is_empty() {
-                    return self
-                        .throw(P::ReferenceError, "Super constructor may only be called once");
+                    return self.throw(
+                        P::ReferenceError,
+                        "Super constructor may only be called once",
+                    );
                 }
             }
             Op::ConstError { name } => {
                 let a = name_of(code, name);
                 if a == n::EMPTY {
-                    return self
-                        .throw(P::ReferenceError, "Invalid left-hand side in assignment");
+                    return self.throw(P::ReferenceError, "Invalid left-hand side in assignment");
                 }
                 return self.type_error("Assignment to constant variable.");
             }
@@ -1073,8 +1078,7 @@ impl Vm {
             Op::GetGlobal { d, ic } => {
                 let c = code.caches[ic as usize].get();
                 let g = self.heap.obj(self.global);
-                r!(d) = if c.holder == LEXICAL && !self.lexical[c.slot as usize].1.is_empty()
-                {
+                r!(d) = if c.holder == LEXICAL && !self.lexical[c.slot as usize].1.is_empty() {
                     self.lexical[c.slot as usize].1.clone()
                 } else if c.shape == g.shape && c.epoch == self.lexical.len() as u32 {
                     g.slots[c.slot as usize].clone()
@@ -1213,8 +1217,7 @@ impl Vm {
                     let x = &mut self.heap.objs[id.0 as usize];
                     if c.shape == x.shape {
                         if c.holder == OWN {
-                            x.slots[c.slot as usize] =
-                                self.stack[base + s as usize].clone();
+                            x.slots[c.slot as usize] = self.stack[base + s as usize].clone();
                             return Ok(Flow::Next);
                         }
                         let busy = flag::FIXED | flag::PROTO;
@@ -1314,7 +1317,8 @@ impl Vm {
                 let (o, k) = (r!(o).clone(), r!(k).clone());
                 let (Value::Obj(o), Value::Sym(k)) = (&o, k) else {
                     let s = self.show(&o);
-                    let m = format!("Cannot use 'in' operator to search for a private field in {s}");
+                    let m =
+                        format!("Cannot use 'in' operator to search for a private field in {s}");
                     return self.type_error(&m);
                 };
                 r!(d) = Value::Bool(self.heap.find(*o, Key::Sym(k)).is_some());
@@ -1336,9 +1340,7 @@ impl Vm {
                 }
             }
             Op::AddPrivateMethod { o, k, f, kind } => {
-                if let (Value::Obj(o), Value::Sym(k), Value::Obj(f)) =
-                    (&r!(o), &r!(k), &r!(f))
-                {
+                if let (Value::Obj(o), Value::Sym(k), Value::Obj(f)) = (&r!(o), &r!(k), &r!(f)) {
                     let (o, k, f) = (*o, *k, *f);
                     self.add_private_method(o, k, f, kind)?;
                 }
@@ -1725,7 +1727,8 @@ impl Vm {
                 let f = self.stack[at - 1].clone();
                 if !self.is_constructor(&f) {
                     let s = self.show(&f);
-                    let m = format!("Super constructor {s} of anonymous class is not a constructor");
+                    let m =
+                        format!("Super constructor {s} of anonymous class is not a constructor");
                     return self.type_error(&m);
                 }
                 let args = self.stack[at + 1..at + 1 + n as usize].to_vec();
@@ -1739,7 +1742,8 @@ impl Vm {
                 let f = r!(b).clone();
                 if !self.is_constructor(&f) {
                     let s = self.show(&f);
-                    let m = format!("Super constructor {s} of anonymous class is not a constructor");
+                    let m =
+                        format!("Super constructor {s} of anonymous class is not a constructor");
                     return self.type_error(&m);
                 }
                 let args = self.list_in(&r!(b + 2).clone());
@@ -1785,9 +1789,8 @@ impl Vm {
                         v
                     }
                     _ => {
-                        return self.type_error(
-                            "Derived constructors may only return object or undefined",
-                        )
+                        return self
+                            .type_error("Derived constructors may only return object or undefined")
                     }
                 };
                 self.signal = Signal::Done;
@@ -1833,8 +1836,7 @@ impl Vm {
             Op::Shr { d, a, b } => arith!(d, a, b, Math::Shr, |x, y| conv::to_int32(x)
                 .wrapping_shr(conv::to_int32(y) as u32)
                 as f64),
-            Op::UShr { d, a, b } => arith!(d, a, b, Math::UShr, |x, y| (conv::to_int32(x)
-                as u32)
+            Op::UShr { d, a, b } => arith!(d, a, b, Math::UShr, |x, y| (conv::to_int32(x) as u32)
                 .wrapping_shr(conv::to_int32(y) as u32)
                 as f64),
             Op::AddI { d, a, v } => {
@@ -1895,9 +1897,7 @@ impl Vm {
                 let x = r!(a).clone();
                 r!(d) = self.add(&x, &Value::Num(v as f64))?;
             }
-            Op::Lt { d, a, b } => {
-                r!(d) = Value::Bool(compare!(a, b, |x, y| x < y, Ordering::Less))
-            }
+            Op::Lt { d, a, b } => r!(d) = Value::Bool(compare!(a, b, |x, y| x < y, Ordering::Less)),
             Op::Le { d, a, b } => {
                 r!(d) = Value::Bool(compare!(
                     a,
@@ -2670,10 +2670,9 @@ impl Vm {
                 }
                 let y = self.heap.obj(id);
                 let added = y.flags & flag::DICT == 0
-                    && self
-                        .heap
-                        .find(id, k)
-                        .is_some_and(|(s, a)| a == WEC && s as usize + 1 == self.heap.obj(id).slots.len());
+                    && self.heap.find(id, k).is_some_and(|(s, a)| {
+                        a == WEC && s as usize + 1 == self.heap.obj(id).slots.len()
+                    });
                 // Only if this one property was all that changed.
                 if added && self.heap.follows(before, self.heap.obj(id).shape) {
                     code.caches[ic as usize].set(Cache {
@@ -2752,7 +2751,8 @@ impl Vm {
     fn define_slow(&mut self, code: &Code, o: ObjId, v: Value, ic: u32) -> Res<()> {
         let k = Key::Str(code.names[ic as usize]);
         let x = self.heap.obj(o);
-        let plain = flag::EXOTIC | flag::ARRAY | flag::DICT | flag::FIXED | flag::LAZY | flag::PROTO;
+        let plain =
+            flag::EXOTIC | flag::ARRAY | flag::DICT | flag::FIXED | flag::LAZY | flag::PROTO;
         if x.flags & plain == 0 && self.heap.find(o, k).is_none() {
             let before = self.heap.obj(o).shape;
             self.heap.add(o, k, v, WEC);
@@ -2943,13 +2943,13 @@ impl Vm {
         match (&code.constants[k as usize], args.first()) {
             (Constant::Scope(s), Some(Value::Str(text))) => {
                 let (s, text) = (s.clone(), text.clone());
-                self.direct_eval(&text, &s, code)
+                self.direct_eval(&text, &s)
             }
             _ => Ok(args.into_iter().next().unwrap_or_default()),
         }
     }
 
-    fn direct_eval(&mut self, text: &JsStr, s: &EvalScope, code: &Rc<Code>) -> Res<Value> {
+    fn direct_eval(&mut self, text: &JsStr, s: &EvalScope) -> Res<Value> {
         let source = self.source_within(text.clone());
         let f = self.frames.last().expect("a frame");
         let (env, func, target) = (EnvId(f.env), f.func, f.target);
@@ -3151,7 +3151,9 @@ impl Vm {
                     Value::Null => None,
                     p => {
                         let s = self.show(&p);
-                        let m = format!("Class extends value does not have valid prototype property {s}");
+                        let m = format!(
+                            "Class extends value does not have valid prototype property {s}"
+                        );
                         return self.type_error(&m);
                     }
                 };
@@ -3205,7 +3207,11 @@ impl Vm {
             x.flags |= flag::EXOTIC;
         }
         if let Some((shape, last)) = &self.arguments_shapes[old as usize] {
-            let last = if old { Value::Obj(ObjId(func)) } else { last.clone() };
+            let last = if old {
+                Value::Obj(ObjId(func))
+            } else {
+                last.clone()
+            };
             let values = Value::Obj(self.intr.array_values);
             let x = self.heap.obj_mut(o);
             x.shape = *shape;
@@ -3224,7 +3230,11 @@ impl Vm {
         }
         let x = self.heap.obj(o);
         if x.flags & flag::DICT == 0 && x.slots.len() == 3 {
-            let last = if old { Value::Undefined } else { x.slots[2].clone() };
+            let last = if old {
+                Value::Undefined
+            } else {
+                x.slots[2].clone()
+            };
             self.arguments_shapes[old as usize] = Some((x.shape, last));
         }
         o
@@ -3273,9 +3283,13 @@ impl Vm {
                     continue;
                 };
                 let v = match self.heap.obj(o).slots[slot as usize].clone() {
-                    v @ Value::Accessor(_) => {
-                        self.read_prop(crate::object::Prop { value: v, attrs: ACC }, from)?
-                    }
+                    v @ Value::Accessor(_) => self.read_prop(
+                        crate::object::Prop {
+                            value: v,
+                            attrs: ACC,
+                        },
+                        from,
+                    )?,
                     v => v,
                 };
                 match self.heap.find(to, *k) {
@@ -3417,11 +3431,7 @@ impl Vm {
 
     /// Run `f` on everything `v` goes over; an error in it closes the
     /// iterator.
-    pub fn iterate(
-        &mut self,
-        v: &Value,
-        mut f: impl FnMut(&mut Vm, Value) -> Res<()>,
-    ) -> Res<()> {
+    pub fn iterate(&mut self, v: &Value, mut f: impl FnMut(&mut Vm, Value) -> Res<()>) -> Res<()> {
         let (a, mut b) = self.iterator_of(v)?;
         self.keep(&a);
         self.iterate_record(&a, &mut b, &mut f)
@@ -3556,9 +3566,7 @@ impl Vm {
                 }
                 let same = plain == Some(self.heap.obj(o).shape);
                 let shown = match k {
-                    Key::Str(_) if same => {
-                        self.heap.find(o, k).is_some_and(|(_, a)| a & E != 0)
-                    }
+                    Key::Str(_) if same => self.heap.find(o, k).is_some_and(|(_, a)| a & E != 0),
                     _ => self.get_own(o, k)?.is_some_and(|p| p.attrs & E != 0),
                 };
                 if shown {
@@ -3846,7 +3854,10 @@ impl Vm {
     }
 
     pub fn suppressed_error(&mut self, error: Value, earlier: Value) -> Value {
-        let e = self.make_error(P::SuppressedError, "An error was suppressed during disposal");
+        let e = self.make_error(
+            P::SuppressedError,
+            "An error was suppressed during disposal",
+        );
         if let Value::Obj(o) = e {
             let k = self.atom("error");
             self.def(o, k, error, WC);
@@ -3895,10 +3906,14 @@ pub mod stats {
             let mut one: Vec<_> = one.into_iter().collect();
             one.sort_by_key(|x| std::cmp::Reverse(x.1));
             eprintln!("{} instructions", a.2);
-            one.iter().take(30).for_each(|x| eprintln!("{:5.1} {}", share(x.1), x.0));
+            one.iter()
+                .take(30)
+                .for_each(|x| eprintln!("{:5.1} {}", share(x.1), x.0));
             let mut two: Vec<_> = a.0.iter().collect();
             two.sort_by_key(|x| std::cmp::Reverse(x.1));
-            two.iter().take(40).for_each(|x| eprintln!("{:5.1} {} {}", share(*x.1), x.0 .0, x.0 .1));
+            two.iter()
+                .take(40)
+                .for_each(|x| eprintln!("{:5.1} {} {}", share(*x.1), x.0 .0, x.0 .1));
         });
     }
 }
