@@ -137,7 +137,9 @@ impl Vm {
     /// Nobody asks for the realm by its number any more. What is in it lives
     /// on for as long as something uses it.
     pub fn let_go(&mut self, realm: u32) {
-        if let Some(Some(w)) = self.worlds.0.get_mut(realm as usize) {
+        if realm == self.realm {
+            self.realm_let_go = true;
+        } else if let Some(Some(w)) = self.worlds.0.get_mut(realm as usize) {
             w.let_go = true;
             w.host = None;
         }
