@@ -1,0 +1,64 @@
+name: Test
+
+# Every push and pull request: checks and tests on Linux, macOS and Windows.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.97.0"
+          components: rustfmt, clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      # Without machine code there is no unsafe code, and the compiler sees to it.
+      - run: cargo clippy --all-targets --locked --no-default-features -- -D warnings
+
+  test:
+    name: ${{ matrix.system.name }}
+    runs-on: ${{ matrix.system.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        system:
+          - { name: linux-x86_64, os: ubuntu-24.04 }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
+          - { name: macos-arm64, os: macos-latest }
+          - { name: windows-x64, os: windows-latest }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.97.0"
+      # First, as nothing else can work when it doesn't: up to 0.3.1 every
+      # program with the engine's allocator ended on macOS before `main`.
+      - name: The engine starts
+        run: |
+          cargo build --release --locked --bin cjs
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test "$(target/release/cjs --version | tr -d '\r')" = "$version"
+          echo 'console.log([1, 2, 3].map(x => x * 2).join())' > "$RUNNER_TEMP/start.js"
+          test "$(target/release/cjs "$RUNNER_TEMP/start.js" | tr -d '\r')" = "2,4,6"
+      - name: Tests
+        run: cargo test --release --locked
+      - name: Tests with machine code made at once
+        run: cargo test --release --locked --features eager
+      - name: Tests without machine code
+        run: cargo test --release --locked --no-default-features

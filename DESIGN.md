@@ -57,7 +57,8 @@ the registers of all running functions, globals, jobs that wait, and
 `vm.temps`.
 
 Small pieces come from `alloc.rs` if the program that uses the engine says so
-(`cjs` does): lists of free pieces, one for each size and thread.
+(`cjs` does): lists of free pieces, one for each size and thread. Nothing in
+that file may allocate, not even `std::sync::Mutex`, which does on macOS.
 
 **The rule for functions written in Rust:** an object you hold in a Rust
 variable while you allocate or call anything must be reachable, so give it to

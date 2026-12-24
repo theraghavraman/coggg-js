@@ -2,8 +2,9 @@
 
 A JavaScript engine written from scratch, in Rust, with **no dependencies**,
 and with **its own compiler to machine code** for Intel, AMD and ARM
-processors, Apple's among them. It is the engine inside the CoGgg browser,
-and it works on its own.
+processors, Apple's among them. It is the engine inside the
+[CoGgg browser](https://github.com/theraghavraman/coggg), and it works on its
+own.
 
 - **Today's JavaScript, but for `Temporal` and `Intl`.** Of the official suite
   (test262) it passes 82,499 of the 82,500 runs it tries; what is left out is
@@ -30,7 +31,12 @@ and it works on its own.
     ./target/release/cjs module.wasm fib 20   # one exported function
     ./target/release/cjs --no-jit program.js  # without machine code
 
-In a program of your own (see `examples/embed.rs`):
+In a program of your own (see `examples/embed.rs`), with this in its
+`Cargo.toml`:
+
+```toml
+coggg-js = { git = "https://github.com/theraghavraman/coggg-js", tag = "v0.3.2" }
+```
 
 ```rust
 let mut vm = coggg_js::vm::Vm::new();
@@ -101,6 +107,8 @@ WebAssembly is still interpreted, and regular expressions are too.
   own and send each other messages.
 
 ## Tests
+
+They run on Linux, macOS and Windows after every change.
 
     cargo test --release
     # the official suites; clone them first
