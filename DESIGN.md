@@ -1,4 +1,4 @@
-# How Cognet JS works
+# How CoGgg JS works
 
 For those who want to work on it. Sizes and names are of version 0.2.
 

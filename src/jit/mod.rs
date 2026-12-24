@@ -338,7 +338,7 @@ impl Default for Jit {
 impl Jit {
     /// Turn it on, if everything it needs is there.
     fn start(&mut self) -> Option<()> {
-        if !asm::Asm::supported() || std::env::var_os("COGNET_JS_NO_JIT").is_some() {
+        if !asm::Asm::supported() || std::env::var_os("COGGG_JS_NO_JIT").is_some() {
             return None;
         }
         layout::known()?;

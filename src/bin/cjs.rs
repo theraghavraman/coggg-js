@@ -1,14 +1,14 @@
 //! Run JavaScript, TypeScript and WebAssembly from the command line.
 
-use cognet_js::cli::{describe, Files};
-use cognet_js::vm::{Halt, Vm};
+use coggg_js::cli::{describe, Files};
+use coggg_js::vm::{Halt, Vm};
 use std::io::{BufRead, Write};
 
 #[cfg(feature = "jit")]
 #[global_allocator]
-static MEMORY: cognet_js::alloc::Quick = cognet_js::alloc::Quick;
+static MEMORY: coggg_js::alloc::Quick = coggg_js::alloc::Quick;
 
-const HELP: &str = "Cognet JS
+const HELP: &str = "CoGgg JS
 
   cjs FILE [ARGUMENTS]   run a file (.js, .mjs, .ts, .mts, .wasm)
   cjs -e TEXT            run some text and show its value
@@ -31,7 +31,7 @@ fn main() {
 }
 
 fn run() -> i32 {
-    cognet_js::stack::set_room(240 << 20);
+    coggg_js::stack::set_room(240 << 20);
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut flag = |name: &str| {
         let i = args
@@ -76,7 +76,7 @@ fn run() -> i32 {
         }
     };
     #[cfg(feature = "stats")]
-    cognet_js::stats::show();
+    coggg_js::stats::show();
     if time {
         eprintln!("{:.1} ms", start.elapsed().as_secs_f64() * 1000.0);
     }

@@ -3,10 +3,10 @@
 //!
 //!     wasmspec FOLDER [--collect-every BYTES] [PART-OF-A-NAME…]
 
-use cognet_js::value::{ObjId, Value};
-use cognet_js::vm::{Halt, Vm};
-use cognet_js::wasm::{refs, Extern, Found, HeapType, Instance, Module, Provide, Ref, Ty, WasmObj};
-use cognet_js::wasm::{Store, What};
+use coggg_js::value::{ObjId, Value};
+use coggg_js::vm::{Halt, Vm};
+use coggg_js::wasm::{refs, Extern, Found, HeapType, Instance, Module, Provide, Ref, Ty, WasmObj};
+use coggg_js::wasm::{Store, What};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -159,7 +159,7 @@ impl Run {
         }
         let mut spectest = HashMap::new();
         let nothing = vm.native(
-            cognet_js::names::EMPTY,
+            coggg_js::names::EMPTY,
             0,
             |_, _| Ok(Value::Undefined),
             vec![],
@@ -188,7 +188,7 @@ impl Run {
         ] {
             spectest.insert(name, vm.new_global(ty, false, [bits, 0]));
         }
-        let limits = |min, max, wide, shared| cognet_js::wasm::Limits {
+        let limits = |min, max, wide, shared| coggg_js::wasm::Limits {
             min,
             max: Some(max),
             wide,
@@ -199,7 +199,7 @@ impl Run {
             heap: HeapType::Func,
         };
         for (name, wide) in [("table", false), ("table64", true)] {
-            let t = cognet_js::wasm::TableType {
+            let t = coggg_js::wasm::TableType {
                 ty,
                 limits: limits(10, 20, wide, false),
             };
@@ -226,7 +226,7 @@ impl Run {
     }
 
     fn error(&mut self, h: Halt) -> String {
-        let s = cognet_js::cli::describe(&mut self.vm, &h);
+        let s = coggg_js::cli::describe(&mut self.vm, &h);
         s.lines().next().unwrap_or_default().to_string()
     }
 
@@ -528,7 +528,7 @@ fn main() {
         let run = std::thread::Builder::new()
             .stack_size(64 << 20)
             .spawn(move || {
-                cognet_js::stack::set_room(48 << 20);
+                coggg_js::stack::set_room(48 << 20);
                 let json = parse(&text, &mut 0);
                 let mut run = Run::new(dir, every);
                 let mut counts = (0, 0);

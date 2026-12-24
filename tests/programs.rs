@@ -56,7 +56,7 @@ fn webassembly() {
 /// Random programs do the same with and without machine code.
 #[test]
 fn random_programs() {
-    let dir = std::env::temp_dir().join(format!("cognet-js-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("coggg-js-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for seed in 1..=30 {
         let (program, _) = cjs(&["random.js", &seed.to_string()]);
@@ -64,7 +64,7 @@ fn random_programs() {
         std::fs::write(&file, program).unwrap();
         let file = file.to_str().unwrap();
         let with = cjs(&[file]);
-        let without = run(&[file], &[("COGNET_JS_NO_JIT", "1")]);
+        let without = run(&[file], &[("COGGG_JS_NO_JIT", "1")]);
         assert!(with == without, "random.js {seed}");
         assert!(with.0.lines().count() >= 3, "random.js {seed}: {}", with.1);
     }

@@ -1,4 +1,4 @@
-//! Cognet JS: a JavaScript engine written from scratch.
+//! CoGgg JS: a JavaScript engine written from scratch.
 //!
 //! There is no unsafe code in it, except in [`jit`], which makes machine code;
 //! without the feature of that name, there is none at all.

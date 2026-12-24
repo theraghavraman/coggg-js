@@ -1,7 +1,7 @@
 //! Realms: programs with built-in objects of their own that use each other's.
 
-use cognet_js::value::Value;
-use cognet_js::vm::Vm;
+use coggg_js::value::Value;
+use coggg_js::vm::Vm;
 
 fn text(vm: &mut Vm, v: Value) -> String {
     vm.to_str(&v).map(|s| s.to_rust()).unwrap_or_default()
@@ -10,7 +10,7 @@ fn text(vm: &mut Vm, v: Value) -> String {
 fn run(vm: &mut Vm, code: &str) -> String {
     match vm.run_script(code, "") {
         Ok(v) => text(vm, v),
-        Err(e) => cognet_js::cli::describe(vm, &e),
+        Err(e) => coggg_js::cli::describe(vm, &e),
     }
 }
 

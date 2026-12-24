@@ -1,8 +1,8 @@
 //! Put the engine in a program of your own: a function written in Rust, a
 //! limit on time, and a value back.
 
-use cognet_js::value::Value;
-use cognet_js::vm::{Halt, Vm};
+use coggg_js::value::Value;
+use coggg_js::vm::{Halt, Vm};
 use std::time::{Duration, Instant};
 
 fn main() {

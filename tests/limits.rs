@@ -1,6 +1,6 @@
 //! Programs that never end or eat all memory are stopped, whatever they do.
 
-use cognet_js::vm::{Halt, Vm};
+use coggg_js::vm::{Halt, Vm};
 use std::time::{Duration, Instant};
 
 fn stopped(code: &str) -> &'static str {

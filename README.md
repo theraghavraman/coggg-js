@@ -1,8 +1,8 @@
-# Cognet JS
+# CoGgg JS
 
 A JavaScript engine written from scratch, in Rust, with **no dependencies**,
 and with **its own compiler to machine code** for Intel, AMD and ARM
-processors, Apple's among them. It is the engine inside the Cognet browser,
+processors, Apple's among them. It is the engine inside the CoGgg browser,
 and it works on its own.
 
 - **Today's JavaScript, but for `Temporal` and `Intl`.** Of the official suite
@@ -33,7 +33,7 @@ and it works on its own.
 In a program of your own (see `examples/embed.rs`):
 
 ```rust
-let mut vm = cognet_js::vm::Vm::new();
+let mut vm = coggg_js::vm::Vm::new();
 vm.limits.until = Some(Instant::now() + Duration::from_secs(2));
 let v = vm.run_script("[1, 2, 3].map(x => x * 2).join()", "hello.js")?;
 println!("{}", vm.inspect(&v));   // '2,4,6'
@@ -60,7 +60,7 @@ WebAssembly was not run here.
 Octane scores, higher is better, all measured on the same two-core cloud
 machine; runs vary by some 15 %:
 
-| | Cognet JS 0.3 | only interpreted | version 0.1 | QuickJS-ng | Boa 0.22 | V8 12.4 (Node 22) |
+| | CoGgg JS 0.3 | only interpreted | version 0.1 | QuickJS-ng | Boa 0.22 | V8 12.4 (Node 22) |
 |---|--:|--:|--:|--:|--:|--:|
 | Richards | 8600 | 1085 | 1156 | 932 | 253 | 49,197 |
 | DeltaBlue | 5851 | 1262 | 1220 | 945 | 232 | 105,200 |

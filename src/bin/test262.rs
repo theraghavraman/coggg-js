@@ -2,10 +2,10 @@
 //!
 //!     test262 PATH-TO-TEST262 [--jobs N] [--quiet] [--collect-every BYTES] [PART-OF-A-NAME…]
 
-use cognet_js::cli::{describe, Files};
-use cognet_js::heap::{Args, WC};
-use cognet_js::value::Value;
-use cognet_js::vm::{Halt, Host, ModuleAnswer, Res, Vm};
+use coggg_js::cli::{describe, Files};
+use coggg_js::heap::{Args, WC};
+use coggg_js::value::Value;
+use coggg_js::vm::{Halt, Host, ModuleAnswer, Res, Vm};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 #[cfg(feature = "jit")]
 #[global_allocator]
-static MEMORY: cognet_js::alloc::Quick = cognet_js::alloc::Quick;
+static MEMORY: coggg_js::alloc::Quick = coggg_js::alloc::Quick;
 
 /// Proposals that aren't part of the language yet, or parts that this
 /// engine doesn't have.
@@ -154,7 +154,7 @@ fn create_realm(vm: &mut Vm, _: Args) -> Res<Value> {
 }
 
 /// What tests find as `$262` in the realm that runs.
-fn helpers(vm: &mut Vm) -> cognet_js::value::ObjId {
+fn helpers(vm: &mut Vm) -> coggg_js::value::ObjId {
     let g = vm.global;
     vm.add_fn(g, "print", 1, print);
     let o = vm.new_object();
@@ -219,7 +219,7 @@ fn run(s: &Suite, path: &str, text: &str, m: &Meta, strict: bool) -> Result<(), 
                 let r = vm.run_module(id).map_err(|h| ("resolution", h))?;
                 vm.run_jobs().map_err(|h| ("runtime", h))?;
                 match vm.promise_state(r) {
-                    Some((cognet_js::heap::State::Rejected, e)) => Err(("runtime", Halt::Throw(e))),
+                    Some((coggg_js::heap::State::Rejected, e)) => Err(("runtime", Halt::Throw(e))),
                     _ => Ok(()),
                 }
             })
@@ -326,7 +326,7 @@ fn main() {
             let (suite, files, next, counts) =
                 (suite.clone(), files.clone(), next.clone(), counts.clone());
             let go = move || {
-                cognet_js::stack::set_room(100 << 20);
+                coggg_js::stack::set_room(100 << 20);
                 loop {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(f) = files.get(i) else { return };

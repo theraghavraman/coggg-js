@@ -7,7 +7,7 @@
 //! passes some on to a list for all. Large blocks are the system's business.
 //!
 //! A program turns it on with
-//! `#[global_allocator] static A: cognet_js::alloc::Quick = cognet_js::alloc::Quick;`
+//! `#[global_allocator] static A: coggg_js::alloc::Quick = coggg_js::alloc::Quick;`
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::UnsafeCell;
