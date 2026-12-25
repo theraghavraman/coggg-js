@@ -288,6 +288,8 @@ pub struct Module {
     pub builtins: QuickMap<u32, u8>,
     /// The module name whose imports are texts.
     pub texts: Option<String>,
+    /// Machine code, once there is some.
+    pub native: std::cell::OnceCell<crate::jit::wa::Native>,
 }
 
 /// Marks a global that others can see change.

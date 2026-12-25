@@ -24,6 +24,7 @@ pub const WEC: u8 = W | E | C;
 pub const WC: u8 = W | C;
 
 /// What is special about an object.
+pub const KIND_ARRAY: u8 = 1;
 pub const KIND_FUNCTION: u8 = 8;
 pub const KIND_BUFFER: u8 = 64;
 pub const KIND_TYPED: u8 = 65;
@@ -62,6 +63,9 @@ struct Shape {
     next_map: Option<Box<QuickMap<(Key, u8), u32>>>,
     table: Option<Box<QuickMap<Key, (u32, u8)>>>,
     keys: Option<Rc<Vec<(Key, u8)>>>,
+    /// Whether all are properties like those that are written down, once
+    /// somebody has asked.
+    simple: Option<bool>,
 }
 
 /// Properties of an object with a shape of its own.
@@ -99,7 +103,7 @@ pub struct Obj {
 pub enum Kind {
     #[default]
     Ordinary,
-    Array,
+    Array = KIND_ARRAY,
     Arguments,
     /// `arguments` that change with the parameters.
     Mapped(Box<Mapped>),
@@ -175,6 +179,8 @@ pub struct Made {
     pub room: u32,
     /// `instanceof` has nothing to ask but the prototype.
     pub direct: bool,
+    /// Its objects are made by `super()`.
+    pub derived: bool,
 }
 
 impl Made {
@@ -187,6 +193,7 @@ impl Made {
         shape: 0,
         room: 0,
         direct: false,
+        derived: false,
     };
 }
 
@@ -585,7 +592,7 @@ pub struct Env {
     pub parent: u32,
     pub vals: Vec<Value>,
     mark: bool,
-    free: bool,
+    pub(crate) free: bool,
 }
 
 /// The objects built-in prototypes are, by number.
@@ -621,6 +628,7 @@ pub struct HeapWorld {
     pub protos: Protos,
     plain_shape: u32,
     array_shape: u32,
+    function_shape: u32,
 }
 
 impl Default for HeapWorld {
@@ -629,15 +637,22 @@ impl Default for HeapWorld {
             protos: Protos([ObjId(0); PROTOS]),
             plain_shape: u32::MAX,
             array_shape: u32::MAX,
+            function_shape: u32::MAX,
         }
     }
 }
 
 pub struct Heap {
     pub objs: Vec<Obj>,
-    free: Vec<u32>,
+    /// Objects nobody uses: without anything but room, of no shape and with
+    /// the flag `FREE` alone. Machine code takes them from here itself.
+    pub free: Vec<u32>,
+    /// The same for those that have room for elements, for arrays.
+    pub free_arrays: Vec<u32>,
     pub envs: Vec<Env>,
-    env_free: Vec<u32>,
+    /// Scopes nobody uses, empty but for some room; machine code takes them
+    /// from here.
+    pub(crate) env_free: Vec<u32>,
     shapes: Vec<Shape>,
     roots: QuickMap<(u32, bool), u32>,
     own_shapes: u32,
@@ -651,10 +666,10 @@ pub struct Heap {
     pub bytes: usize,
     pub collect_at: usize,
     every: Option<usize>,
-    /// How many objects there are.
-    pub live: usize,
-    plain_shape: u32,
-    array_shape: u32,
+    pub(crate) plain_shape: u32,
+    pub(crate) array_shape: u32,
+    /// That of functions nobody has looked at yet.
+    function_shape: u32,
     /// Realms with functions that were alive at the last collection.
     pub realms: Vec<bool>,
     /// The prototypes of each realm.
@@ -669,6 +684,12 @@ impl Default for Heap {
 
 /// How many values' room a freed object keeps.
 const KEPT_ROOM: usize = 8;
+/// So many places for objects are never too many.
+const MANY_FREE: usize = 1 << 16;
+/// So many objects are made ready at once.
+const BATCH: usize = 32;
+/// What an object weighs without its properties.
+pub const OBJ_WEIGHT: usize = std::mem::size_of::<Obj>() + 32;
 /// How much is allocated before the first collection. Little enough to stay in
 /// the memory that is near the processor.
 const FIRST_COLLECTION: usize = 8 << 20;
@@ -678,6 +699,7 @@ impl Heap {
         std::mem::swap(&mut self.protos, &mut w.protos);
         std::mem::swap(&mut self.plain_shape, &mut w.plain_shape);
         std::mem::swap(&mut self.array_shape, &mut w.array_shape);
+        std::mem::swap(&mut self.function_shape, &mut w.function_shape);
     }
 
     pub fn new() -> Heap {
@@ -693,6 +715,7 @@ impl Heap {
         Heap {
             objs: Vec::with_capacity(4096),
             free: Vec::new(),
+            free_arrays: Vec::new(),
             envs: Vec::with_capacity(256),
             env_free: Vec::new(),
             shapes: Vec::with_capacity(1024),
@@ -705,9 +728,9 @@ impl Heap {
             bytes: 0,
             collect_at: FIRST_COLLECTION,
             every: None,
-            live: 0,
             plain_shape: u32::MAX,
             array_shape: u32::MAX,
+            function_shape: u32::MAX,
             realms: Vec::new(),
             all_protos: Vec::new(),
         }
@@ -766,6 +789,7 @@ impl Heap {
             next_map: None,
             table: None,
             keys: None,
+            simple: None,
         });
         self.roots.insert((proto, lazy), s);
         s
@@ -838,8 +862,76 @@ impl Heap {
             next_map: None,
             table,
             keys: None,
+            simple: None,
         });
         id
+    }
+
+    /// The shape and room for what `new` makes with `f`, if it did before.
+    #[inline]
+    pub fn made(&self, f: ObjId) -> Option<Made> {
+        let x = self.objs.get(f.0 as usize)?;
+        let Kind::Function(c) = &x.kind else {
+            return None;
+        };
+        let m = c.made;
+        let known = m.of == x.shape
+            && m.room != Made::NOT_MADE
+            && matches!(x.slots.get(m.slot as usize), Some(Value::Obj(p)) if p.0 == m.proto);
+        known.then_some(m)
+    }
+
+    /// How many properties objects of a shape have.
+    pub fn properties(&self, shape: u32) -> u32 {
+        self.shapes[shape as usize].count
+    }
+
+    /// The prototype of a shape that objects share.
+    pub fn proto_of_shape(&self, shape: u32) -> Option<ObjId> {
+        let p = self.shapes.get(shape as usize)?.proto;
+        (p != NOBODY).then_some(ObjId(p))
+    }
+
+    /// `{...o}` for the usual objects: with the same prototype and only
+    /// properties like those that are written down. `false`, with nothing
+    /// done, for others.
+    pub fn copy_whole(&mut self, to: ObjId, o: ObjId) -> bool {
+        const ODD: u16 = flag::EXOTIC | flag::DICT | flag::LAZY | flag::SPARSE | flag::PROTO;
+        let (a, b) = (self.obj(to), self.obj(o));
+        if a.shape != self.plain_shape || (a.flags | b.flags) & (ODD | flag::FIXED) != 0 {
+            return false;
+        }
+        if !b.elems.is_empty() || !a.elems.is_empty() || to == o {
+            return false;
+        }
+        let shape = b.shape;
+        let s = &self.shapes[shape as usize];
+        if s.proto != self.shapes[self.plain_shape as usize].proto {
+            return false;
+        }
+        let simple = match s.simple {
+            Some(yes) => yes,
+            None => {
+                let all = self.shape_keys(shape);
+                let yes = all.iter().all(|(k, a)| *a == WEC && !self.is_private(*k));
+                self.shapes[shape as usize].simple = Some(yes);
+                yes
+            }
+        };
+        if !simple {
+            return false;
+        }
+        let mut slots = std::mem::take(&mut self.objs[to.0 as usize].slots);
+        let from = &self.objs[o.0 as usize].slots;
+        let before = slots.capacity();
+        // Usually some more follow.
+        slots.reserve(from.len() + from.len().min(2));
+        slots.extend_from_slice(from);
+        self.bytes += (slots.capacity() - before) * 16;
+        let x = &mut self.objs[to.0 as usize];
+        x.slots = slots;
+        x.shape = shape;
+        true
     }
 
     /// Whether shape `b` is `a` with one property more.
@@ -940,47 +1032,112 @@ impl Heap {
         self.alloc_with(shape, 0, kind)
     }
 
+    #[inline]
     pub fn alloc_with(&mut self, shape: u32, flags: u16, kind: Kind) -> ObjId {
-        self.bytes += std::mem::size_of::<Obj>() + 32;
-        self.live += 1;
-        match self.free.pop() {
-            Some(i) => {
-                // It may have kept some room for its properties.
-                let o = &mut self.objs[i as usize];
-                o.shape = shape;
-                o.flags = flags;
-                o.kind = kind;
-                ObjId(i)
-            }
-            None => {
-                self.objs.push(Obj {
-                    shape,
-                    flags,
-                    slots: Vec::new(),
-                    elems: Vec::new(),
-                    kind,
-                    ext: None,
-                });
-                ObjId(self.objs.len() as u32 - 1)
-            }
-        }
+        self.alloc_room(shape, flags, kind, 0)
     }
 
-    pub fn alloc_array(&mut self, elems: Vec<Value>) -> ObjId {
+    /// An object with room for so many properties.
+    #[inline]
+    pub fn alloc_room(&mut self, shape: u32, flags: u16, kind: Kind, room: usize) -> ObjId {
+        self.bytes += OBJ_WEIGHT + room * 16;
+        let i = match self.free.pop() {
+            Some(i) => i,
+            None => self.more_objects(room, 0),
+        };
+        let o = &mut self.objs[i as usize];
+        o.shape = shape;
+        o.flags = flags;
+        if !matches!(kind, Kind::Ordinary) {
+            o.kind = kind;
+        }
+        if o.slots.capacity() < room {
+            o.slots.reserve_exact(room);
+        }
+        ObjId(i)
+    }
+
+    /// Make some free objects, with room, and take one of them.
+    #[cold]
+    #[inline(never)]
+    fn more_objects(&mut self, room: usize, elems: usize) -> u32 {
+        if let Some(i) = self.free.pop() {
+            return i;
+        }
+        if let Some(i) = self.free_arrays.pop() {
+            self.objs[i as usize].elems = Vec::new();
+            return i;
+        }
+        let n = self.objs.len() as u32;
+        let list = match elems {
+            0 => &mut self.free,
+            _ => &mut self.free_arrays,
+        };
+        list.extend((n + 1..n + BATCH as u32).rev());
+        let (room, elems) = (room.min(KEPT_ROOM), elems.min(KEPT_ROOM));
+        self.objs.extend((0..BATCH).map(|_| Obj {
+            shape: 0,
+            flags: flag::FREE,
+            slots: Vec::with_capacity(room),
+            elems: Vec::with_capacity(elems),
+            kind: Kind::Ordinary,
+            ext: None,
+        }));
+        n
+    }
+
+    /// How many objects there are.
+    pub fn live(&self) -> usize {
+        self.objs.len() - self.free.len() - self.free_arrays.len()
+    }
+
+    /// The shape of `[]`.
+    pub fn array_shape(&mut self) -> u32 {
         if self.array_shape == u32::MAX {
             let p = self.proto(P::Array);
             self.array_shape = self.root_shape(Some(p));
         }
-        let shape = self.array_shape;
+        self.array_shape
+    }
+
+    pub fn alloc_array(&mut self, elems: Vec<Value>) -> ObjId {
+        let shape = self.array_shape();
         self.bytes += elems.capacity() * 16;
         let id = self.alloc_with(shape, flag::ARRAY, Kind::Array);
         self.obj_mut(id).elems = elems;
         id
     }
 
+    /// An array without elements, but with room for some.
+    pub fn alloc_empty_array(&mut self, room: usize) -> ObjId {
+        let shape = self.array_shape();
+        self.bytes += OBJ_WEIGHT + room * 16;
+        let i = match self.free_arrays.pop() {
+            Some(i) => i,
+            None => self.more_objects(0, room),
+        };
+        let o = &mut self.objs[i as usize];
+        o.shape = shape;
+        o.flags = flag::ARRAY;
+        o.kind = Kind::Array;
+        if o.elems.capacity() < room {
+            o.elems.reserve_exact(room);
+        }
+        ObjId(i)
+    }
+
     pub fn alloc_function(&mut self, proto: ObjId, flags: u16, kind: Kind) -> ObjId {
-        let p = self.note_proto(Some(proto));
-        let shape = self.root(p, true);
+        let usual = proto == self.proto(P::Function);
+        let shape = match self.function_shape {
+            s if usual && s != u32::MAX => s,
+            _ => {
+                let p = self.note_proto(Some(proto));
+                self.root(p, true)
+            }
+        };
+        if usual {
+            self.function_shape = shape;
+        }
         self.bytes += 64;
         self.alloc_with(shape, flags | flag::CALLABLE | flag::LAZY, kind)
     }
@@ -989,20 +1146,44 @@ impl Heap {
     /// used yet.
     pub fn alloc_scope(&mut self, parent: EnvId, vars: usize, total: usize) -> EnvId {
         self.bytes += std::mem::size_of::<Env>() + total * 16;
-        let i = match self.env_free.pop() {
-            Some(i) => i as usize,
-            None => {
-                self.envs.push(Env::default());
-                self.envs.len() - 1
-            }
-        };
-        let e = &mut self.envs[i];
+        let i = self.free_scope(total);
+        let e = &mut self.envs[i as usize];
         e.parent = parent.0;
         e.free = false;
         e.vals.reserve_exact(total);
         e.vals.resize(vars, Value::Undefined);
         e.vals.resize(total, Value::Empty);
-        EnvId(i as u32)
+        EnvId(i)
+    }
+
+    fn free_scope(&mut self, room: usize) -> u32 {
+        if let Some(i) = self.env_free.pop() {
+            return i;
+        }
+        let n = self.envs.len() as u32;
+        self.env_free.extend((n + 1..n + BATCH as u32).rev());
+        self.envs.extend((0..BATCH).map(|_| Env {
+            parent: NO_ENV.0,
+            vals: Vec::with_capacity(room.min(KEPT_ROOM)),
+            mark: false,
+            free: true,
+        }));
+        n
+    }
+
+    /// Another scope like this one, for the next round of a loop.
+    pub fn copy_scope(&mut self, env: EnvId) -> EnvId {
+        let n = self.envs[env.0 as usize].vals.len();
+        self.bytes += std::mem::size_of::<Env>() + n * 16;
+        let i = self.free_scope(n);
+        let mut e = std::mem::take(&mut self.envs[i as usize]);
+        let old = &self.envs[env.0 as usize];
+        e.parent = old.parent;
+        e.free = false;
+        e.vals.reserve_exact(n);
+        e.vals.extend_from_slice(&old.vals);
+        self.envs[i as usize] = e;
+        EnvId(i)
     }
 
     pub fn alloc_env(&mut self, parent: EnvId, vals: Vec<Value>) -> EnvId {
@@ -1587,17 +1768,26 @@ impl Heap {
     fn sweep(&mut self) {
         let mut bytes = 0;
         let mut proto_gone = false;
-        let size = std::mem::size_of::<Obj>() + 32;
-        for i in 0..self.objs.len() {
-            let o = &mut self.objs[i];
+        let (free, free_arrays) = (&mut self.free, &mut self.free_arrays);
+        free.clear();
+        free_arrays.clear();
+        // How far those go that are in use.
+        let mut last = 0;
+        // From the end, so that the first ones are taken first: they stay
+        // together, and what is behind them can be given back.
+        for (i, o) in self.objs.iter_mut().enumerate().rev() {
             if o.flags & flag::MARK != 0 {
                 o.flags &= !flag::MARK;
-                bytes += size + (o.slots.capacity() + o.elems.capacity()) * 16 + o.kind.weight();
+                last = last.max(i);
+                bytes +=
+                    OBJ_WEIGHT + (o.slots.capacity() + o.elems.capacity()) * 16 + o.kind.weight();
                 if let Some(e) = &o.ext {
                     bytes += e.sparse.len() * 48;
                     bytes += e.dict.as_ref().map_or(0, |d| d.keys.len() * 48);
                 }
-            } else if o.flags & flag::FREE == 0 {
+                continue;
+            }
+            if o.flags & flag::FREE == 0 {
                 proto_gone |= o.flags & flag::PROTO != 0;
                 o.flags = flag::FREE;
                 o.shape = 0;
@@ -1607,27 +1797,49 @@ impl Heap {
                 } else {
                     o.slots = Vec::new();
                 }
-                o.elems = Vec::new();
-                o.kind = Kind::Ordinary;
-                o.ext = None;
-                self.free.push(i as u32);
-                self.live -= 1;
+                match o.elems.capacity() {
+                    0 => {}
+                    1..=KEPT_ROOM if o.slots.capacity() == 0 => o.elems.clear(),
+                    _ => o.elems = Vec::new(),
+                }
+                if o.ext.is_some() {
+                    o.ext = None;
+                }
+                if !matches!(o.kind, Kind::Ordinary) {
+                    o.kind = Kind::Ordinary;
+                }
+            }
+            match o.elems.capacity() {
+                0 => free.push(i as u32),
+                _ => free_arrays.push(i as u32),
             }
         }
-        for i in 0..self.envs.len() {
-            let e = &mut self.envs[i];
+        let n = last + 1;
+        if self.objs.len() > 4 * n + MANY_FREE {
+            // It was much more once.
+            self.objs.truncate(n + MANY_FREE);
+            self.objs.shrink_to_fit();
+            for list in [&mut *free, free_arrays] {
+                list.retain(|i| (*i as usize) < n + MANY_FREE);
+                list.shrink_to_fit();
+            }
+        }
+        self.env_free.clear();
+        for (i, e) in self.envs.iter_mut().enumerate().rev() {
             if e.mark {
                 e.mark = false;
                 bytes += std::mem::size_of::<Env>() + e.vals.capacity() * 16;
-            } else if !e.free {
+                continue;
+            }
+            if !e.free {
                 e.free = true;
                 if e.vals.capacity() <= KEPT_ROOM {
                     e.vals.clear();
                 } else {
                     e.vals = Vec::new();
                 }
-                self.env_free.push(i as u32);
             }
+            self.env_free.push(i as u32);
         }
         if proto_gone {
             self.epoch += 1;
@@ -1635,7 +1847,10 @@ impl Heap {
         self.bytes = bytes;
         self.collect_at = match self.every {
             Some(n) => bytes + n,
-            None => (bytes * 2).max(FIRST_COLLECTION),
+            // Looking through all places takes time too, used or not.
+            None => (bytes * 2)
+                .max(bytes + self.objs.len() * OBJ_WEIGHT / 2)
+                .max(FIRST_COLLECTION),
         };
     }
 }

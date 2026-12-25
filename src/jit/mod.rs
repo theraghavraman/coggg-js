@@ -26,6 +26,8 @@ mod comp;
 mod flow;
 mod layout;
 mod mem;
+pub(crate) mod re;
+pub(crate) mod wa;
 #[cfg(target_arch = "x86_64")]
 mod x64;
 
@@ -41,6 +43,15 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::rc::{Rc, Weak};
+
+/// Text of 16 bits a character, byte by byte.
+pub(crate) fn bytes(text: &[u16]) -> &[u8] {
+    // SAFETY: the same memory; bytes may be anywhere and have any value.
+    unsafe { std::slice::from_raw_parts(text.as_ptr().cast(), text.len() * 2) }
+}
+
+/// How many properties an object that has no room left gets room for.
+const MORE_ROOM: usize = 4;
 
 /// Functions called from machine code always take their arguments in the same
 /// places, whatever the system's own custom.
@@ -579,13 +590,16 @@ impl Vm {
             code.registers as usize
         };
         let peek = &self.stack[base..base + peek];
-        let func = self.frames[self.frames.len() - 1].func;
+        let top = &self.frames[self.frames.len() - 1];
+        let (func, target) = (top.func, top.target);
         let env = match self.heap.objs.get(func as usize).map(|x| &x.kind) {
             Some(Kind::Function(c)) => Some(c.env.0),
             _ => None,
         };
         let id = &*v as *const Version as usize;
-        let done = comp::Comp::new(self, code, l, peek, env, id, self.jit.out)?.run()?;
+        let mut done = comp::Comp::new(self, code, l, peek, env, id, self.jit.out)?;
+        done.runs(func, target);
+        let done = done.run()?;
         self.jit
             .pins
             .extend(done.pins.iter().map(|p| (*p, Rc::downgrade(code))));
@@ -665,9 +679,7 @@ impl Vm {
                 }
                 FAILED => return Err(self.jit.halt.take().expect("an error")),
                 LANDED => {
-                    // SAFETY: machine code has just put the two words of a
-                    // value there, which nobody else has.
-                    let mut v = unsafe { std::ptr::read(self.jit.spare.as_ptr().cast::<Value>()) };
+                    let mut v = self.landed();
                     let f = self.frames.top();
                     if f.flags & CONSTRUCT != 0 && !matches!(v, Value::Obj(_)) {
                         v = self.stack[f.base as usize].clone();
@@ -687,6 +699,22 @@ impl Vm {
                     None => unreachable!("machine code came back with {how:#x}"),
                 },
             }
+        }
+    }
+
+    /// What a function gave that is done. Its two words were just written one
+    /// by one, and a processor is slow to read them as one thing.
+    #[inline]
+    fn landed(&self) -> Value {
+        let [kind, bits] = self.jit.spare;
+        match kind as i32 {
+            tag::UNDEFINED => Value::Undefined,
+            tag::NUM => Value::Num(f64::from_bits(bits)),
+            tag::OBJ => Value::Obj(ObjId(bits as u32)),
+            tag::BOOL => Value::Bool(bits as u8 != 0),
+            // SAFETY: machine code has put the two words of a value there,
+            // which nobody else has.
+            _ => unsafe { std::ptr::read(self.jit.spare.as_ptr().cast::<Value>()) },
         }
     }
 
@@ -1031,6 +1059,15 @@ impl Vm {
         Some((f, argc))
     }
 
+    /// What `this` is when a constructor begins.
+    fn begun(&mut self, m: &Made) -> Value {
+        if m.derived {
+            return Value::Empty;
+        }
+        let room = m.room as usize;
+        Value::Obj(self.heap.alloc_room(m.shape, 0, Kind::Ordinary, room))
+    }
+
     /// Begin a call the way machine code does, with `new` if there is a
     /// `target`. `false`, with nothing changed, if there is more to do.
     fn begin(&mut self, f: ObjId, at: usize, argc: usize, d: u8, target: Option<ObjId>) -> bool {
@@ -1313,16 +1350,11 @@ impl Vm {
         match op {
             NewObject { d, room } => {
                 let shape = self.heap.plain_shape();
-                let o = self.heap.alloc_with(shape, 0, Kind::Ordinary);
-                if room > 0 {
-                    let slots = &mut self.heap.objs[o.0 as usize].slots;
-                    slots.reserve_exact(room as usize);
-                }
-                r!(d) = Value::Obj(o);
+                let room = room as usize;
+                r!(d) = Value::Obj(self.heap.alloc_room(shape, 0, Kind::Ordinary, room));
             }
             NewArray { d, room } => {
-                let v = Vec::with_capacity(room as usize);
-                r!(d) = Value::Obj(self.heap.alloc_array(v));
+                r!(d) = Value::Obj(self.heap.alloc_empty_array(room as usize));
             }
             Push { a, s } => {
                 if let Value::Obj(o) = r!(a) {
@@ -1353,9 +1385,7 @@ impl Vm {
                 self.frames.top().env = env;
             }
             CloneEnv => {
-                let e = &self.heap.envs[env as usize];
-                let (parent, vals) = (EnvId(e.parent), e.vals.clone());
-                self.frames.top().env = self.heap.alloc_env(parent, vals).0;
+                self.frames.top().env = self.heap.copy_scope(EnvId(env)).0;
             }
             SaveEnv { d } => r!(d) = Value::Env(EnvId(env)),
             RestoreEnv { s } => {
@@ -1718,7 +1748,7 @@ native! {
                 return vm.long(pc, back);
             };
             let x = &vm.heap.objs[id.0 as usize];
-            let Kind::Function(c) = &x.kind else {
+            if !matches!(x.kind, Kind::Function(_)) {
                 let known = vm.jit.known.iter().find(|k| k.0 == id.0);
                 if n == 0 && known.is_some_and(|k| k.1 == Known::Array) {
                     let a = vm.heap.alloc_array(Vec::new());
@@ -1727,24 +1757,47 @@ native! {
                     return vm.done(r, false, 0, 0);
                 }
                 return vm.long(pc, back);
-            };
-            let m = c.made;
-            let known = m.of == x.shape
-                && m.room != Made::NOT_MADE
-                && matches!(x.slots[m.slot as usize], Value::Obj(p) if p.0 == m.proto);
-            if !known {
-                return vm.long(pc, back);
             }
+            let Some(m) = vm.heap.made(id) else {
+                return vm.long(pc, back);
+            };
             #[cfg(feature = "stats")]
             crate::stats::asked("new", &vm.frames.top().code, pc);
-            let o = vm.heap.alloc_with(m.shape, 0, Kind::Ordinary);
-            if m.room > 0 {
-                vm.heap.objs[o.0 as usize].slots.reserve_exact(m.room as usize);
-            }
-            vm.stack[at] = Value::Obj(o);
+            vm.stack[at] = vm.begun(&m);
             let frames = vm.frames.len();
             vm.frames.top().pc = pc as u32 + 1;
             if !vm.begin(id, at, n as usize, d, Some(id)) {
+                return vm.long(pc, back);
+            }
+            let r = vm.step().map(|_| Flow::Reload);
+            vm.done(r, false, frames, back)
+        })
+    }
+
+    /// `super()`.
+    fn above(vm: *mut Vm, pc: usize, back: usize) -> u32 {
+        careful(vm, |vm| {
+            let f = vm.frames.top();
+            let base = f.base as usize;
+            let Op::Super { d, base: b, n, nt } = f.code.ops[pc] else {
+                return vm.long(pc, back);
+            };
+            let at = base + b as usize + 1;
+            let (Value::Obj(f), Value::Obj(t)) = (&vm.stack[at - 1], &vm.stack[base + nt as usize])
+            else {
+                return vm.long(pc, back);
+            };
+            let (f, t) = (*f, *t);
+            let Some(m) = vm.heap.made(t) else {
+                return vm.long(pc, back);
+            };
+            #[cfg(feature = "stats")]
+            crate::stats::asked("super", &vm.frames.top().code, pc);
+            let derived = vm.is_derived(f);
+            vm.stack[at] = vm.begun(&Made { derived, ..m });
+            let frames = vm.frames.len();
+            vm.frames.top().pc = pc as u32 + 1;
+            if !vm.begin(f, at, n as usize, d, Some(t)) {
                 return vm.long(pc, back);
             }
             let r = vm.step().map(|_| Flow::Reload);
@@ -1772,7 +1825,7 @@ native! {
 
     /// More room for an object's properties.
     fn grow(o: *mut Obj) {
-        (*o).slots.reserve(4);
+        (*o).slots.reserve(MORE_ROOM);
     }
 
     /// What a function that is done had besides the usual.
@@ -1873,6 +1926,7 @@ addresses! {
     get_address get
     set_address set
     new_address new
+    above_address above
     pause_address pause
     light_address light
     drop_address drop_value

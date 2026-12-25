@@ -389,6 +389,9 @@ pub struct Vm {
     pub typed_classes: Vec<ObjId>,
     /// When regular expressions were last seen to have their usual methods.
     pub regexp_epoch: u32,
+    /// When and in which realm arrays were last seen to be gone over the
+    /// usual way.
+    pub plain_arrays_at: Option<(u32, u32)>,
     /// Arrays that `join` is at work on.
     pub joining: Vec<ObjId>,
     /// Built-in functions that are written in JavaScript.
@@ -468,6 +471,7 @@ impl Vm {
             collections: 0,
             typed_classes: Vec::new(),
             regexp_epoch: 0,
+            plain_arrays_at: None,
             joining: Vec::new(),
             internal: Default::default(),
             wasm: Default::default(),
@@ -935,6 +939,37 @@ impl Vm {
         r
     }
 
+    /// Call the function that `forEach` and the like were given, with an
+    /// element, its place and the list.
+    pub fn call_each(
+        &mut self,
+        f: &Value,
+        this: &Value,
+        v: &Value,
+        i: f64,
+        list: ObjId,
+    ) -> Res<Value> {
+        let at = self.sp + 1;
+        if let (Value::Obj(id), Some(place)) = (f, self.stack.get_mut(at - 1..at + 4)) {
+            let id = *id;
+            place[0] = Value::Obj(id);
+            place[1] = this.clone();
+            place[2] = v.clone();
+            place[3] = Value::Num(i);
+            place[4] = Value::Obj(list);
+            let old = std::mem::replace(&mut self.sp, at + 4);
+            let r = self.call_quick(id, at, 3);
+            self.sp = old;
+            if let Some(r) = r {
+                if let Ok(v @ Value::Obj(_)) | Err(Halt::Throw(v)) = &r {
+                    self.keep(v);
+                }
+                return r;
+            }
+        }
+        self.call(f, this, &[v.clone(), Value::Num(i), Value::Obj(list)])
+    }
+
     /// Put a function, `this` and arguments on top of the stack. Returns the
     /// place of `this`.
     fn place_args(&mut self, f: &Value, this: &Value, args: &[Value]) -> Res<usize> {
@@ -1260,16 +1295,24 @@ impl Vm {
 
     /// The object `new` begins with, unless `super()` makes it.
     pub fn make_this(&mut self, f: ObjId, at: usize, target: ObjId) -> Res<()> {
-        let derived = matches!(&self.heap.obj(f).kind,
-            Kind::Function(c) if c.proto.kind == crate::ast::FnKind::DerivedCtor);
+        let derived = self.is_derived(f);
         self.stack[at] = if derived {
             Value::Empty
+        } else if let Some(m) = self.heap.made(target) {
+            let room = m.room as usize;
+            Value::Obj(self.heap.alloc_room(m.shape, 0, Kind::Ordinary, room))
         } else {
             let p = self.proto_from(target, P::Object)?;
             let shape = self.heap.root_shape(Some(p));
             Value::Obj(self.heap.alloc_with(shape, 0, Kind::Ordinary))
         };
         Ok(())
+    }
+
+    /// The constructor of a class that extends another.
+    pub(crate) fn is_derived(&self, f: ObjId) -> bool {
+        matches!(&self.heap.obj(f).kind,
+            Kind::Function(c) if c.proto.kind == crate::ast::FnKind::DerivedCtor)
     }
 
     /// A constructor is done for the first time: remember what its objects
@@ -1292,6 +1335,7 @@ impl Vm {
         let direct = self.heap.proto_of(f) == Some(self.heap.proto(P::Function))
             && !self.heap.has_flag(f, flag::DICT)
             && self.heap.find(f, Key::Sym(sym::HAS_INSTANCE)).is_none();
+        let derived = self.is_derived(f);
         if let Kind::Function(c) = &mut self.heap.obj_mut(f).kind {
             c.made = Made {
                 of,
@@ -1300,6 +1344,7 @@ impl Vm {
                 shape,
                 room,
                 direct,
+                derived,
             };
         }
     }
@@ -1550,7 +1595,7 @@ impl Vm {
         from: usize,
     ) -> Res<Option<crate::regexp::Captures>> {
         let mut halted = false;
-        let r = p.exec(text, from, &mut || {
+        let r = p.exec_with(text, from, self.jit.is_on(), &mut || {
             halted = self.tick(FUEL).is_err();
             !halted
         });

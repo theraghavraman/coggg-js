@@ -64,3 +64,60 @@ impl Vm {
     #[inline(always)]
     pub(crate) fn odd(&mut self, _: usize) {}
 }
+
+/// WebAssembly without machine code.
+pub mod wa {
+    use crate::vm::Vm;
+    use crate::wasm::module::Module;
+    use crate::wasm::{Instance, Trap};
+
+    #[allow(dead_code)]
+    pub enum How {
+        Done,
+        Once,
+        Turn,
+        Trap(Trap),
+        Go,
+        Begin,
+    }
+
+    /// There is never one, as nothing is ever on.
+    #[derive(Debug)]
+    pub struct Native;
+
+    impl Native {
+        pub fn new(_: &Module) -> Native {
+            Native
+        }
+        pub fn hot(&self, _: &mut Vm, _: &Module, _: u32, _: bool) -> bool {
+            false
+        }
+        pub fn has(&self, _: u32) -> bool {
+            false
+        }
+        pub fn way(&self, _: u32, _: usize) -> Option<usize> {
+            None
+        }
+    }
+
+    #[derive(Debug, Default)]
+    pub struct Places;
+
+    #[allow(dead_code)]
+    pub struct State<'a> {
+        pub stack: &'a mut Vec<u64>,
+        pub memory: &'a mut Vec<u8>,
+        pub globals: &'a mut Vec<u64>,
+        pub base: usize,
+        pub body: u32,
+        pub pc: usize,
+        pub entry: usize,
+        pub turns: u32,
+    }
+
+    impl Vm {
+        pub(crate) fn wasm_native(&mut self, _: &Instance, _: &mut State, _: usize) -> How {
+            How::Once
+        }
+    }
+}

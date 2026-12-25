@@ -190,6 +190,13 @@ fn canon(c: u32, full: bool) -> u32 {
     }
 }
 
+/// Everything that is equal to a character without regard to case.
+#[cfg(feature = "jit")]
+pub(crate) fn alike(c: u32, full: bool) -> Vec<u32> {
+    let mut group = case_groups(full).iter().filter(|g| g.contains(&c));
+    group.next().cloned().unwrap_or_else(|| vec![c])
+}
+
 /// Characters that are equal without regard to case, group by group.
 fn case_groups(full: bool) -> &'static [Vec<u32>] {
     static T: [OnceLock<Vec<Vec<u32>>>; 2] = [const { OnceLock::new() }; 2];
@@ -220,7 +227,7 @@ fn case_groups(full: bool) -> &'static [Vec<u32>] {
 
 /// A set as the matcher uses it.
 #[derive(Debug)]
-struct Set {
+pub(crate) struct Set {
     low: [u64; 4],
     ranges: Box<[(u32, u32)]>,
 }
@@ -239,8 +246,13 @@ impl Set {
             ranges: high.collect(),
         }
     }
+    /// The pieces that go beyond 255.
+    #[cfg(feature = "jit")]
+    pub(crate) fn high(&self) -> &[(u32, u32)] {
+        &self.ranges
+    }
     #[inline]
-    fn has(&self, c: u32) -> bool {
+    pub(crate) fn has(&self, c: u32) -> bool {
         if c < 256 {
             return self.low[c as usize / 64] >> (c % 64) & 1 == 1;
         }
@@ -1111,7 +1123,7 @@ impl Parser<'_> {
 // ---- compiling ----
 
 #[derive(Debug, Clone)]
-enum One {
+pub(crate) enum One {
     Char(u32),
     /// Compare without regard to case.
     Folded(u32),
@@ -1119,7 +1131,7 @@ enum One {
 }
 
 #[derive(Debug, Clone)]
-enum Op {
+pub(crate) enum Op {
     /// One character; the flag says to go backward.
     One(One, bool),
     /// As many of one kind of character as there are.
@@ -1157,15 +1169,18 @@ enum Op {
 /// A regular expression ready to use.
 #[derive(Debug)]
 pub struct Program {
-    ops: Vec<Op>,
+    pub(crate) ops: Vec<Op>,
     pub flags: Flags,
     pub groups: usize,
     pub names: Vec<(JsStr, Vec<usize>)>,
-    regs: usize,
+    pub(crate) regs: usize,
     /// What a match can begin with, if that says anything.
-    first: Option<Set>,
+    pub(crate) first: Option<Set>,
     /// It can only match at the start.
-    anchored: bool,
+    pub(crate) anchored: bool,
+    /// Machine code for text of 8 and of 16 bits.
+    #[cfg(feature = "jit")]
+    native: [crate::jit::re::Native; 2],
 }
 
 struct Compiler {
@@ -1419,6 +1434,8 @@ pub fn compile(body: &JsStr, flags: &JsStr) -> Res<Program> {
         regs: c.regs,
         first,
         anchored: starts_anchored(&node),
+        #[cfg(feature = "jit")]
+        native: Default::default(),
     })
 }
 
@@ -1886,6 +1903,17 @@ impl Program {
         from: usize,
         go_on: &mut dyn FnMut() -> bool,
     ) -> Result<Option<Captures>, Stopped> {
+        self.exec_with(text, from, false, go_on)
+    }
+
+    /// The same; `native`: with machine code, once that is worth it.
+    pub fn exec_with(
+        &self,
+        text: &JsStr,
+        from: usize,
+        native: bool,
+        go_on: &mut dyn FnMut() -> bool,
+    ) -> Result<Option<Captures>, Stopped> {
         fn go<T: Text>(
             p: &Program,
             text: T,
@@ -1904,6 +1932,21 @@ impl Program {
             };
             m.search(from)
         }
+        #[cfg(feature = "jit")]
+        if native && from <= text.len() {
+            let r = match text.flat() {
+                Flat::L(b) => self.native[0].search(self, b, false, from, go_on),
+                Flat::W(b) => {
+                    let b = crate::jit::bytes(b);
+                    self.native[1].search(self, b, true, from, go_on)
+                }
+            };
+            if let Some(r) = r {
+                return r;
+            }
+        }
+        #[cfg(not(feature = "jit"))]
+        let _ = native;
         match text.flat() {
             Flat::L(b) => go(self, &**b, from, go_on),
             Flat::W(b) => go(self, &**b, from, go_on),

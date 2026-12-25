@@ -157,6 +157,29 @@ impl Vm {
     }
 
     fn create_at(&mut self, o: ObjId, i: f64, v: Value) -> Res<()> {
+        const USUAL: u16 = flag::ARRAY;
+        const ODD: u16 = flag::FIXED
+            | flag::PROTO
+            | flag::SPARSE
+            | flag::EXOTIC
+            | flag::FROZEN
+            | flag::SEALED
+            | flag::LENGTH_FIXED;
+        let x = self.heap.obj_mut(o);
+        if x.flags & (USUAL | ODD) == USUAL {
+            let at = i as usize;
+            if let Some(place) = x.elems.get_mut(at) {
+                *place = v;
+                return Ok(());
+            }
+            if at == x.elems.len() && at < u32::MAX as usize - 1 {
+                let before = x.elems.capacity();
+                x.elems.push(v);
+                let more = x.elems.capacity() - before;
+                self.heap.bytes += more * 16;
+                return Ok(());
+            }
+        }
         let k = self.key_num(i);
         self.create(o, k, v)
     }
@@ -549,7 +572,6 @@ fn each(
     mut go: impl FnMut(&mut Vm, Value, f64, Value) -> Res<Option<Value>>,
 ) -> Res<Option<Value>> {
     let (f, this) = (vm.arg(a, 0), vm.arg(a, 1));
-    let me = Value::Obj(o);
     let mark = vm.temps.len();
     let mut n = 0.0;
     while n < len {
@@ -565,7 +587,7 @@ fn each(
             vm.elem_at(o, i)?
         };
         vm.keep(&v);
-        let r = vm.call(&f, &this, &[v.clone(), Value::Num(i), me.clone()])?;
+        let r = vm.call_each(&f, &this, &v, i, o)?;
         if let Some(r) = go(vm, v, i, r)? {
             return Ok(Some(r));
         }

@@ -6,6 +6,7 @@ use super::num::*;
 use super::simd;
 use super::*;
 use crate::heap::*;
+use crate::jit::wa::{How, Native, State};
 use crate::vm::*;
 use std::time::{Duration, Instant};
 
@@ -15,16 +16,18 @@ pub const WINDOW: usize = 1 << 16;
 /// Registers for all functions that are running: 8 MB.
 pub const STACK: usize = 1 << 20;
 /// Most functions calling one another.
-const MOST_FRAMES: usize = 200_000;
+pub const MOST_FRAMES: usize = 200_000;
 /// How many jumps back and calls go by between looks at the clock.
 const TURNS: u32 = 4096;
 
 /// A function that waits for the one it called.
 #[derive(Clone, Copy, Debug)]
 pub struct Frame {
-    pc: u32,
-    base: u32,
-    body: u32,
+    /// Where machine code goes on; 0 if the function is interpreted.
+    pub back: usize,
+    pub pc: u32,
+    pub base: u32,
+    pub body: u32,
 }
 
 /// Why the fast loop stopped.
@@ -44,6 +47,8 @@ enum Why {
     ThrowRef(u64),
     /// Anything else, which is the instruction before `pc`.
     Slow,
+    /// There may be machine code to go on with.
+    Native,
 }
 
 #[inline(always)]
@@ -84,6 +89,14 @@ impl Vm {
         let mut pc = b.entry as usize;
         self.wasm.stack[base + b.params as usize..base + b.locals as usize].fill(0);
         let mut turns = TURNS;
+        let native = self.jit.is_on() && {
+            let all = module.places.len() - inst.shared.borrow().len();
+            all == inst.globals_there()
+        };
+        let native = native.then(|| module.native.get_or_init(|| Native::new(&module)));
+        if let Some(n) = native {
+            n.hot(self, &module, first, false);
+        }
 
         // While the loop runs, these belong to it; everything else that
         // wants them gets them back first.
@@ -108,8 +121,53 @@ impl Vm {
         }
 
         loop {
+            // With machine code, what it leaves is done here, one instruction
+            // at a time.
+            let mut only = false;
+            let mut early = None;
+            if let Some(at) = native.and_then(|n| n.way(body, pc)) {
+                let mut state = State {
+                    stack: &mut stack,
+                    memory: &mut mem,
+                    globals: &mut globals,
+                    base,
+                    body,
+                    pc,
+                    entry,
+                    turns,
+                };
+                let how = self.wasm_native(inst, &mut state, at);
+                (base, body, pc, turns) = (state.base, state.body, state.pc, state.turns);
+                match how {
+                    How::Done => early = Some(Why::Done),
+                    How::Once => only = true,
+                    How::Turn => early = Some(Why::Turn),
+                    How::Trap(t) => early = Some(Why::Trap(t)),
+                    How::Go => continue,
+                    How::Begin => {
+                        let b = &module.bodies[body as usize];
+                        pc = b.entry as usize;
+                        let regs = window(&mut stack, base);
+                        regs[b.params as usize..b.locals as usize].fill(0);
+                        if let Some(n) = native {
+                            n.hot(self, &module, body, false);
+                        }
+                        continue;
+                    }
+                }
+            }
             let mut regs = window(&mut stack, base);
+            let mut done = false;
             let why = loop {
+                if only {
+                    if done {
+                        break Why::Native;
+                    }
+                    done = true;
+                }
+                if let Some(w) = early {
+                    break w;
+                }
                 let op = ops[pc];
                 pc += 1;
                 macro_rules! r {
@@ -235,6 +293,7 @@ impl Vm {
                             break Why::Deep;
                         }
                         self.wasm.frames.push(Frame {
+                            back: 0,
                             pc: pc as u32,
                             base: base as u32,
                             body,
@@ -247,6 +306,11 @@ impl Vm {
                         turns -= 1;
                         if turns == 0 {
                             break Why::Turn;
+                        }
+                        if let Some(n) = native {
+                            if n.hot(self, &module, f, false) {
+                                break Why::Native;
+                            }
                         }
                         continue;
                     }};
@@ -276,6 +340,9 @@ impl Vm {
                         }
                         let f = self.wasm.frames.pop().expect("a frame");
                         (base, body, pc) = (f.base as usize, f.body, f.pc as usize);
+                        if native.is_some_and(|n| n.has(body)) {
+                            break Why::Native;
+                        }
                         regs = window(&mut stack, base);
                         continue;
                     }};
@@ -1067,8 +1134,12 @@ impl Vm {
                     give!();
                     return Ok(());
                 }
+                Why::Native => continue,
                 Why::Turn => {
                     turns = TURNS;
+                    if let Some(n) = native {
+                        n.hot(self, &module, body, true);
+                    }
                     give!();
                     let r = self.wasm_turn();
                     take!();
@@ -1178,6 +1249,135 @@ impl Vm {
             self.temps.truncate(mark);
             take!();
         }
+    }
+
+    /// Instructions that machine code leaves to the engine, though they need
+    /// nothing but registers and objects. `None` if it is an error, for which
+    /// the interpreter has to do it again; else whether it jumps.
+    #[cfg(feature = "jit")]
+    pub(crate) fn wasm_aid(
+        &mut self,
+        module: &Module,
+        pc: usize,
+        regs: &mut [u64; WINDOW],
+    ) -> Option<bool> {
+        macro_rules! r {
+            ($i:expr) => {
+                regs[$i as usize]
+            };
+        }
+        macro_rules! wide {
+            ($i:expr) => {
+                (r!($i) as u128) | ((r!($i as usize as u16 + 1) as u128) << 64)
+            };
+        }
+        macro_rules! put_wide {
+            ($d:expr, $v:expr) => {{
+                let v: u128 = $v;
+                r!($d) = v as u64;
+                r!($d + 1) = (v >> 64) as u64;
+            }};
+        }
+        macro_rules! object {
+            ($s:expr) => {{
+                let o = refs::as_object(r!($s))?;
+                match &mut self.heap.objs[o.0 as usize].kind {
+                    Kind::Wasm(w) => &mut **w,
+                    _ => return None,
+                }
+            }};
+        }
+        let more = match module.code.get(pc + 1) {
+            Some(Op::More { x, v }) => (*x, *v),
+            _ => (0, 0),
+        };
+        match module.code[pc] {
+            Op::I31 { d, s } => r!(d) = refs::i31(r!(s) as u32),
+            Op::I31Get { d, s, signed } => {
+                let v = refs::as_i31(r!(s))?;
+                r!(d) = if signed {
+                    (((v << 1) as i32) >> 1) as u32 as u64
+                } else {
+                    v as u64
+                };
+            }
+            Op::StructGet { d, s, i } => {
+                let WasmObj::Struct(_, f) = object!(s) else {
+                    return None;
+                };
+                r!(d) = f[i as usize];
+            }
+            Op::StructSet { s, v, i } => {
+                let WasmObj::Struct(_, f) = object!(s) else {
+                    return None;
+                };
+                f[i as usize] = r!(v);
+            }
+            Op::ArrayLen { d, s } => {
+                let WasmObj::Array(_, a) = object!(s) else {
+                    return None;
+                };
+                r!(d) = a.len() as u64;
+            }
+            Op::ArrayGet { d, s, i } => {
+                let WasmObj::Array(_, a) = object!(s) else {
+                    return None;
+                };
+                r!(d) = a.get(r!(i) as u32 as usize)? as u64;
+            }
+            Op::ArraySet { s, i, v } => {
+                let WasmObj::Array(_, a) = object!(s) else {
+                    return None;
+                };
+                a.set(r!(i) as u32 as usize, r!(v) as u128)?;
+            }
+            Op::BrCast { s, .. } => return Some(self.ref_test(r!(s), more.0 != 0, more.1)),
+            Op::BrCastFail { s, .. } => return Some(!self.ref_test(r!(s), more.0 != 0, more.1)),
+            Op::Test { d, s } => r!(d) = self.ref_test(r!(s), more.0 != 0, more.1) as u64,
+            Op::Cast { s } => {
+                if !self.ref_test(r!(s), more.0 != 0, more.1) {
+                    return None;
+                }
+            }
+            Op::V1 { op, d, a } => {
+                let v = if op < 21 { r!(a) as u128 } else { wide!(a) };
+                let v = simd::v1(op, v);
+                if matches!(op, 83 | 99 | 100 | 131 | 132 | 163 | 164 | 195 | 196) {
+                    r!(d) = v as u64;
+                } else {
+                    put_wide!(d, v);
+                }
+            }
+            Op::V2 { op, d, a, b } => {
+                let shift = matches!(op, 107..=109 | 139..=141 | 171..=173 | 203..=205);
+                let y = if shift { r!(b) as u128 } else { wide!(b) };
+                put_wide!(d, simd::v2(op, wide!(a), y));
+            }
+            Op::V3 { d, a, b, .. } => {
+                put_wide!(d, simd::select(wide!(a), wide!(b), wide!(more.0)))
+            }
+            Op::Relaxed2 { op, d, a, b } => {
+                put_wide!(d, simd::relaxed2(op, wide!(a), wide!(b)))
+            }
+            Op::Relaxed3 { op, d, a, b } => {
+                put_wide!(d, simd::relaxed3(op, wide!(a), wide!(b), wide!(more.0)))
+            }
+            Op::VLane { op, d, a, b } => {
+                let v = simd::lane(op, wide!(a), b as u32, r!(more.0));
+                if matches!(op, 23 | 26 | 28 | 30 | 32 | 34) {
+                    put_wide!(d, v);
+                } else {
+                    r!(d) = v as u64;
+                }
+            }
+            Op::Shuffle { d, a } => {
+                let i = more.1 as usize;
+                let lanes = module.pool[i] as u128 | (module.pool[i + 1] as u128) << 64;
+                put_wide!(d, simd::shuffle(wide!(a), wide!(more.0), lanes));
+            }
+            _ => return None,
+        }
+        Some(false)
     }
 
     fn take_memory(&mut self, m: Option<ObjId>) -> Vec<u8> {

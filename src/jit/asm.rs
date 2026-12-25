@@ -49,6 +49,8 @@ pub enum Round {
     Down,
     Up,
     Zero,
+    /// To the nearest, and in the middle to the even one.
+    Even,
 }
 
 /// How two whole numbers compare; the last four without a sign.
@@ -63,6 +65,7 @@ pub enum Cond {
     Below,
     Above,
     AboveEq,
+    BelowEq,
 }
 
 /// How two numbers compare. `NotLt` isn't `Ge`: with NaN neither `Lt` nor
@@ -121,6 +124,9 @@ impl Asm {
     pub fn bind(&mut self, l: Label) {
         debug_assert_eq!(self.labels[l.0 as usize], UNKNOWN);
         self.labels[l.0 as usize] = self.buf.len() as u32;
+    }
+    pub fn is_bound(&self, l: Label) -> bool {
+        self.labels[l.0 as usize] != UNKNOWN
     }
     pub fn place(&self, l: Label) -> usize {
         self.labels[l.0 as usize] as usize

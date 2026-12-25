@@ -501,18 +501,12 @@ impl Vm {
 
                 Op::NewObject { d, room } => {
                     let shape = self.heap.plain_shape();
-                    let o = self.heap.alloc_with(shape, 0, Kind::Ordinary);
-                    if room > 0 {
-                        self.heap.objs[o.0 as usize]
-                            .slots
-                            .reserve_exact(room as usize);
-                    }
-                    r!(d) = Value::Obj(o);
+                    let room = room as usize;
+                    r!(d) = Value::Obj(self.heap.alloc_room(shape, 0, Kind::Ordinary, room));
                     continue;
                 }
                 Op::NewArray { d, room } => {
-                    let v = Vec::with_capacity(room as usize);
-                    r!(d) = Value::Obj(self.heap.alloc_array(v));
+                    r!(d) = Value::Obj(self.heap.alloc_empty_array(room as usize));
                     continue;
                 }
                 Op::Push { a, s } => {
@@ -642,12 +636,13 @@ impl Vm {
                                     Value::Obj(p) if p.0 == m.proto);
                             if known && room {
                                 let new = c.env.0;
-                                let o = self.heap.alloc_with(m.shape, 0, Kind::Ordinary);
-                                if m.room > 0 {
-                                    let slots = &mut self.heap.objs[o.0 as usize].slots;
-                                    slots.reserve_exact(m.room as usize);
-                                }
-                                stack[at] = Value::Obj(o);
+                                stack[at] = if m.derived {
+                                    Value::Empty
+                                } else {
+                                    let room = m.room as usize;
+                                    let kind = Kind::Ordinary;
+                                    Value::Obj(self.heap.alloc_room(m.shape, 0, kind, room))
+                                };
                                 let Kind::Function(c) = &self.heap.objs[id.0 as usize].kind else {
                                     unreachable!()
                                 };
@@ -1121,9 +1116,7 @@ impl Vm {
             }
             Op::CloneEnv => {
                 let f = self.frames.last_mut().expect("a frame");
-                let e = &self.heap.envs[f.env as usize];
-                let (parent, vals) = (EnvId(e.parent), e.vals.clone());
-                f.env = self.heap.alloc_env(parent, vals).0;
+                f.env = self.heap.copy_scope(EnvId(f.env)).0;
             }
             Op::SaveEnv { d } => {
                 r!(d) = Value::Env(EnvId(self.frames.last().expect("a frame").env))
@@ -1523,8 +1516,7 @@ impl Vm {
                 r!(d) = Value::Obj(self.heap.alloc_with(shape, 0, Kind::Ordinary));
             }
             Op::NewArray { d, room } => {
-                let v = Vec::with_capacity(room as usize);
-                r!(d) = Value::Obj(self.heap.alloc_array(v));
+                r!(d) = Value::Obj(self.heap.alloc_empty_array(room as usize));
             }
             Op::Push { a, s } => {
                 if let Value::Obj(o) = r!(a) {
@@ -1802,7 +1794,7 @@ impl Vm {
                 let Value::Obj(id) = f else { unreachable!() };
                 if let Kind::Function(_) = &self.heap.objs[id.0 as usize].kind {
                     self.make_this(id, at, id)?;
-                    let learn = if let (Value::Obj(_), Kind::Function(c)) =
+                    let learn = if let (Value::Obj(_) | Value::Empty, Kind::Function(c)) =
                         (&self.stack[at], &self.heap.obj(id).kind)
                     {
                         c.proto.code.get().is_some_and(|c| c.plain) as u8 * LEARN
@@ -1922,6 +1914,9 @@ impl Vm {
                 };
                 self.signal = Signal::Done;
                 let f = self.frames.pop().expect("a frame");
+                if let (Value::Obj(o), true) = (&v, f.flags & LEARN != 0) {
+                    self.learn(ObjId(f.func), Some(*o));
+                }
                 leave!(f, v);
             }
 
@@ -3454,6 +3449,9 @@ impl Vm {
             return Ok(());
         }
         let o = self.to_object(from)?;
+        if without.is_empty() && self.heap.copy_whole(to, o) {
+            return Ok(());
+        }
         if !self.heap.has_flag(o, flag::EXOTIC) {
             // Plain values can be copied without running any code.
             for (i, a) in self.heap.elem_keys(o) {
@@ -3502,26 +3500,40 @@ impl Vm {
 
     // ---- iterators ----
 
+    /// Whether arrays are gone over the usual way: nobody has changed what
+    /// does it.
+    pub fn plain_arrays(&mut self) -> bool {
+        let now = (self.heap.epoch, self.realm);
+        if self.plain_arrays_at != Some(now) {
+            let is = |vm: &mut Vm, o: ObjId, k: Key, f: ObjId| match vm.heap.find(o, k) {
+                Some((slot, _)) => vm.heap.obj(o).slots[slot as usize].obj() == Some(f),
+                None => false,
+            };
+            let (p, i) = (self.heap.proto(P::Array), self.heap.proto(P::ArrayIterator));
+            let (values, next) = (self.intr.array_values, self.intr.array_iter_next);
+            let plain = is(self, p, Key::Sym(sym::ITERATOR), values)
+                && is(self, i, Key::Str(n::NEXT), next);
+            self.plain_arrays_at = plain.then_some(now);
+        }
+        self.plain_arrays_at.is_some()
+    }
+
     /// Whether going over this array is certain to give its elements.
     pub fn plain_array(&mut self, o: ObjId) -> bool {
         if !self.heap.has_flag(o, flag::ARRAY) || self.heap.has_flag(o, flag::EXOTIC) {
             return false;
         }
-        let p = self.heap.proto(P::Array);
-        if self.heap.proto_of(o) != Some(p) {
-            return false;
+        if self.heap.obj(o).shape != self.heap.array_shape {
+            let p = self.heap.proto(P::Array);
+            if self.heap.proto_of(o) != Some(p) {
+                return false;
+            }
+            let k = Key::Sym(sym::ITERATOR);
+            if !self.heap.obj(o).slots.is_empty() && self.heap.find(o, k).is_some() {
+                return false;
+            }
         }
-        let k = Key::Sym(sym::ITERATOR);
-        if !self.heap.obj(o).slots.is_empty() && self.heap.find(o, k).is_some() {
-            return false;
-        }
-        let is = |vm: &mut Vm, o: ObjId, k: Key, f: ObjId| match vm.heap.find(o, k) {
-            Some((slot, _)) => vm.heap.obj(o).slots[slot as usize].obj() == Some(f),
-            None => false,
-        };
-        let i = self.heap.proto(P::ArrayIterator);
-        let (values, next) = (self.intr.array_values, self.intr.array_iter_next);
-        is(self, p, k, values) && is(self, i, Key::Str(n::NEXT), next)
+        self.plain_arrays()
     }
 
     /// The iterator of a value and its `next`; a plain array is its own,

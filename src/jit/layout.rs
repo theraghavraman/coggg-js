@@ -21,6 +21,7 @@ pub mod tag {
     pub const NUM: i32 = 3;
     pub const OBJ: i32 = 4;
     pub const EMPTY: i32 = 6;
+    pub const ENV: i32 = 7;
     /// From here on, values point to something that counts its users.
     pub const STR: i32 = 8;
 }
@@ -91,7 +92,12 @@ fn find_out() -> Option<List> {
     let sizes = size_of::<Obj>() == OBJ_SIZE
         && size_of::<Kind>() == 16
         && size_of::<Env>() == 32
-        && size_of::<Value>() == 16;
+        && size_of::<Value>() == 16
+        // These are written together.
+        && offset_of!(Obj, flags) == offset_of!(Obj, shape) + 4
+        && offset_of!(Obj, flags) + 4 == OBJ_SIZE
+        && offset_of!(Frame, flags) == offset_of!(Frame, ret) + 1
+        && offset_of!(Frame, ret) + 4 == size_of::<Frame>();
     // Values, word by word.
     let first = |v: &Value| words::<_, 2>(v).map(|w| w[0] as i32);
     let s = JsStr::from("text");
@@ -102,6 +108,7 @@ fn find_out() -> Option<List> {
         (Value::Empty, tag::EMPTY),
         (Value::Obj(ObjId(0x1234_5678)), tag::OBJ),
         (Value::Num(1.5), tag::NUM),
+        (Value::Env(EnvId(5)), tag::ENV),
         (Value::Bool(true), tag::BOOL),
     ]
     .iter()
@@ -194,6 +201,7 @@ pub const OBJ_SHAPE: i32 = offset_of!(Obj, shape) as i32;
 pub const OBJ_FLAGS: i32 = offset_of!(Obj, flags) as i32;
 pub const OBJ_KIND: i32 = offset_of!(Obj, kind) as i32;
 pub const ENV_PARENT: i32 = offset_of!(Env, parent) as i32;
+pub const ENV_FREE: i32 = offset_of!(Env, free) as i32;
 pub const FRAME_SIZE: i32 = size_of::<Frame>() as i32;
 pub const LEXICAL_SIZE: i32 = size_of::<(crate::string::Atom, Value, bool)>() as i32;
 pub const LEXICAL_VALUE: i32 = offset_of!((crate::string::Atom, Value, bool), 1) as i32;
@@ -209,7 +217,10 @@ places! {
     obj_slots_cap = offset_of!(Obj, slots) as i32 + list().cap;
     obj_elems = offset_of!(Obj, elems) as i32 + list().ptr;
     obj_elems_len = offset_of!(Obj, elems) as i32 + list().len;
+    obj_elems_cap = offset_of!(Obj, elems) as i32 + list().cap;
     env_vals = offset_of!(Env, vals) as i32 + list().ptr;
+    env_vals_len = offset_of!(Env, vals) as i32 + list().len;
+    env_vals_cap = offset_of!(Env, vals) as i32 + list().cap;
     typed_elem = offset_of!(Typed, elem);
     typed_length = offset_of!(Typed, length);
     typed_buffer = offset_of!(Typed, buffer);
@@ -221,6 +232,7 @@ places! {
     text_length = COUNTED + JsStr::LENGTH_AT;
     closure_proto = offset_of!(Closure, proto);
     closure_env = offset_of!(Closure, env);
+    closure_fields = offset_of!(Closure, fields);
     proto_code = COUNTED + offset_of!(Proto, code);
     code_how = COUNTED + offset_of!(Code, jit) + offset_of!(CodeJit, how);
     code_entry = COUNTED + offset_of!(Code, jit) + offset_of!(CodeJit, entry);
@@ -238,7 +250,14 @@ places! {
     vm_bytes = offset_of!(Vm, heap) + offset_of!(Heap, bytes);
     vm_epoch = offset_of!(Vm, heap) + offset_of!(Heap, epoch);
     vm_objs = (offset_of!(Vm, heap) + offset_of!(Heap, objs)) as i32 + list().ptr;
+    vm_free = (offset_of!(Vm, heap) + offset_of!(Heap, free)) as i32 + list().ptr;
+    vm_free_len = (offset_of!(Vm, heap) + offset_of!(Heap, free)) as i32 + list().len;
+    vm_free_arrays = (offset_of!(Vm, heap) + offset_of!(Heap, free_arrays)) as i32 + list().ptr;
+    vm_free_arrays_len =
+        (offset_of!(Vm, heap) + offset_of!(Heap, free_arrays)) as i32 + list().len;
     vm_envs = (offset_of!(Vm, heap) + offset_of!(Heap, envs)) as i32 + list().ptr;
+    vm_env_free = (offset_of!(Vm, heap) + offset_of!(Heap, env_free)) as i32 + list().ptr;
+    vm_env_free_len = (offset_of!(Vm, heap) + offset_of!(Heap, env_free)) as i32 + list().len;
     vm_lexical = offset_of!(Vm, lexical) as i32 + list().ptr;
     vm_lexical_len = offset_of!(Vm, lexical) as i32 + list().len;
     vm_frames_len = offset_of!(Vm, frames) + Frames::LEN_AT;

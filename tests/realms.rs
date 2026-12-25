@@ -89,12 +89,12 @@ fn one_that_is_let_go_stays_while_it_is_used() {
         assert!(vm.has_realm(r));
         assert_eq!(run(&mut vm, "tell()"), "1,2,3true");
     }
-    let before = vm.heap.live;
+    let before = vm.heap.live();
     run(&mut vm, "tell = null; 1");
     vm.temps.clear();
     vm.collect();
     assert!(!vm.has_realm(r));
-    assert!(vm.heap.live + 500 < before, "{} {before}", vm.heap.live);
+    assert!(vm.heap.live() + 500 < before, "{} {before}", vm.heap.live());
     // Its number is free for the next.
     assert_eq!(vm.new_realm(), r);
     assert_eq!(

@@ -61,6 +61,10 @@ const NONE: u8 = u8::MAX;
 /// The object's elements are where one expects them; and they can be changed.
 const PLAIN: u8 = 1;
 const OPEN: u8 = 2;
+/// It may get more properties, and isn't a prototype.
+const GROWS: u8 = 4;
+/// It is an array.
+const LIST: u8 = 8;
 
 /// What is known about a register.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -79,6 +83,8 @@ struct Rs {
     /// The home for whole numbers has the address of the object.
     addr: bool,
     plain: u8,
+    /// The object has room for at least so many properties.
+    room: u8,
     shape: u32,
 }
 
@@ -91,6 +97,7 @@ const ANY: Rs = Rs {
     tagged: false,
     addr: false,
     plain: 0,
+    room: 0,
     shape: NO_SHAPE,
 };
 
@@ -258,6 +265,9 @@ pub struct Comp<'a> {
     /// How many scopes were begun since the function did.
     scopes: Option<u16>,
     env: Option<u32>,
+    /// The function that runs now, and what `new` was used with.
+    func: Option<ObjId>,
+    target: Option<ObjId>,
     /// Functions that are called directly, and their code.
     pins: Vec<u32>,
     codes: Vec<Rc<Code>>,
@@ -349,9 +359,17 @@ impl<'a> Comp<'a> {
             guesses: Vec::new(),
             scopes: None,
             env,
+            func: None,
+            target: None,
             pins: Vec::new(),
             codes: Vec::new(),
         })
+    }
+
+    /// Whose code it is, to guess from.
+    pub fn runs(&mut self, func: u32, target: Option<ObjId>) {
+        self.func = Some(ObjId(func)).filter(|f| (f.0 as usize) < self.vm.heap.objs.len());
+        self.target = target;
     }
 
     /// Make the code. What comes back is where the function begins.
@@ -571,6 +589,16 @@ impl<'a> Comp<'a> {
                 };
                 x.elems.get(i).or(x.elems.first())?
             }
+            Op::Itself { .. } => &Value::Obj(self.func?),
+            Op::NewTarget { .. } => &Value::Obj(self.target?),
+            Op::SuperClass { f, .. } => {
+                let x = self.guess_object(f)?;
+                &Value::Obj(heap.proto_of_shape(x.shape)?)
+            }
+            Op::GetFields { class, .. } => match &self.guess_object(class)?.kind {
+                Kind::Function(c) => &Value::Obj(c.fields?),
+                _ => return None,
+            },
             _ => return None,
         };
         Some(v.clone())
@@ -600,7 +628,11 @@ impl<'a> Comp<'a> {
             | Op::GetGlobal { d, .. }
             | Op::GetEnv { d, .. }
             | Op::GetEnvChecked { d, .. }
-            | Op::GetAt { d, .. },
+            | Op::GetAt { d, .. }
+            | Op::Itself { d }
+            | Op::NewTarget { d }
+            | Op::SuperClass { d, .. }
+            | Op::GetFields { d, .. },
         ) = (new, op)
         {
             self.guesses[d as usize] = v;
@@ -688,6 +720,7 @@ impl<'a> Comp<'a> {
                 tagged: p.tagged && q.tagged,
                 addr: p.addr && q.addr && ty == Ty::Obj,
                 plain: if ty == Ty::Obj { p.plain & q.plain } else { 0 },
+                room: if ty == Ty::Obj { p.room.min(q.room) } else { 0 },
                 shape: if ty == Ty::Obj && p.shape == q.shape {
                     p.shape
                 } else {
@@ -1128,6 +1161,7 @@ impl<'a> Comp<'a> {
             }
             Stub::Grow { at, back, g } => {
                 self.a.bind(at);
+                self.a.add_mem(VM, vm_bytes(), MORE_ROOM as i32 * 16);
                 self.a.mov(S3, g);
                 self.aid(Aid::Grow);
                 self.a.jump(back);
@@ -1274,7 +1308,7 @@ impl<'a> Comp<'a> {
         for (i, s) in self.st.regs.iter_mut().enumerate() {
             (s.hf, s.hg, s.addr, s.m) = (false, false, false, true);
             s.shape = NO_SHAPE;
-            s.plain &= PLAIN;
+            s.plain &= PLAIN | LIST;
             if i > 255 || e.writes.has(i as R) {
                 *s = ANY;
             }
@@ -1681,6 +1715,174 @@ impl<'a> Comp<'a> {
 
     // ---- objects ----
 
+    /// Take an object that nobody uses: its number is in S1 then, its
+    /// address in S2. On to `none` if there is no such, with nothing done.
+    /// Uses S0 and S3.
+    fn take(&mut self, shape: u32, room: u8, array: bool, none: Label) {
+        let (list, len, cap) = match array && room > 0 {
+            true => (vm_free_arrays(), vm_free_arrays_len(), obj_elems_cap()),
+            false => (vm_free(), vm_free_len(), obj_slots_cap()),
+        };
+        self.a.load(Width::W64, S0, VM, len);
+        self.a.cmp64_zero(S0);
+        self.a.jump_if(Cond::Eq, none);
+        self.a.load(Width::W64, S1, VM, list);
+        self.a.index(S1, S1, S0, 2);
+        self.a.load(Width::W32, S1, S1, -4);
+        self.a.load(Width::W64, S3, VM, vm_objs());
+        self.a.object(S2, S3, S1);
+        if room > 0 {
+            self.a.cmp_mem_imm(S2, cap, room as i32);
+            self.a.jump_if(Cond::Below, none);
+        }
+        self.a.count(VM, len, false);
+        self.a.store32_imm(shape as i32, S2, OBJ_SHAPE);
+        let flags = if array { flag::ARRAY } else { 0 };
+        self.a.store32_imm(flags as i32, S2, OBJ_FLAGS);
+        if array {
+            self.a.store32_imm(KIND_ARRAY as i32, S2, OBJ_KIND);
+        }
+        let weight = OBJ_WEIGHT + room as usize * 16;
+        self.a.add_mem(VM, vm_bytes(), weight as i32);
+    }
+
+    /// Whether the register probably has an array that is gone over the
+    /// usual way.
+    fn is_list(&self, s: R) -> bool {
+        let shape = self.vm.heap.array_shape;
+        let now = Some((self.vm.heap.epoch, self.vm.realm));
+        let known = self.st.regs[s as usize].shape == shape;
+        let looks = |o: &Obj| o.shape == shape && o.flags & flag::ARRAY != 0;
+        shape != u32::MAX
+            && self.vm.plain_arrays_at == now
+            && (known || self.guess_object(s).is_some_and(looks))
+    }
+
+    /// A scope for `vars` variables that are undefined, and more that may
+    /// not be used yet.
+    fn push_env(&mut self, pc: usize, vars: i32, total: i32) {
+        if total > 8 {
+            return self.light(pc);
+        }
+        let (none, back) = (self.a.label(), self.a.label());
+        self.a.load(Width::W64, S0, VM, vm_env_free_len());
+        self.a.cmp64_zero(S0);
+        self.a.jump_if(Cond::Eq, none);
+        self.a.load(Width::W64, S1, VM, vm_env_free());
+        self.a.index(S1, S1, S0, 2);
+        self.a.load(Width::W32, S1, S1, -4);
+        self.a.load(Width::W64, S3, VM, vm_envs());
+        self.a.index(S2, S3, S1, 5);
+        self.a.cmp_mem_imm(S2, env_vals_cap(), total);
+        self.a.jump_if(Cond::Below, none);
+        self.a.count(VM, vm_env_free_len(), false);
+        self.a.load(Width::W32, S0, FRAME, frame_env());
+        self.a.store(Width::W32, S0, S2, ENV_PARENT);
+        self.a.imm(S0, 0);
+        self.a.store(Width::U8, S0, S2, ENV_FREE);
+        self.a.store_imm(total, S2, env_vals_len());
+        self.a.store(Width::W32, S1, FRAME, frame_env());
+        if total > 0 {
+            self.a.load(Width::W64, S2, S2, env_vals());
+        }
+        for i in 0..total {
+            let tag = if i < vars { tag::UNDEFINED } else { tag::EMPTY };
+            self.a.store_imm(tag, S2, i * 16);
+        }
+        let weight = std::mem::size_of::<Env>() as i32 + total * 16;
+        self.a.add_mem(VM, vm_bytes(), weight);
+        self.a.bind(back);
+        self.aside(none, back, pc, &[]);
+    }
+
+    /// Let go of what is in a register's place, and say so there: the engine
+    /// may write over it next.
+    fn vacate(&mut self, d: R) {
+        if !self.st.regs[d as usize].clean {
+            self.scrub(d);
+            self.a.store_imm(tag::UNDEFINED, REGS, slot(d));
+        }
+    }
+
+    fn new_object(&mut self, pc: usize, d: R, room: u8) {
+        let shape = self.vm.heap.plain_shape;
+        self.fresh_object(pc, d, shape, room, false);
+        self.st.regs[d as usize].plain = PLAIN | OPEN | GROWS;
+        self.st.regs[d as usize].room = room;
+    }
+
+    fn new_array(&mut self, pc: usize, d: R, room: u32) {
+        let shape = self.vm.heap.array_shape;
+        let few = room.min(255) as u8;
+        self.fresh_object(pc, d, shape, few, true);
+        self.st.regs[d as usize].plain = PLAIN | OPEN | LIST;
+    }
+
+    fn fresh_object(&mut self, pc: usize, d: R, shape: u32, room: u8, array: bool) {
+        self.vacate(d);
+        if shape == u32::MAX {
+            self.light(pc);
+            return self.have(d, Ty::Obj);
+        }
+        let (none, back) = (self.a.label(), self.a.label());
+        self.take(shape, room, array, none);
+        self.a.store_imm(tag::OBJ, REGS, slot(d));
+        self.a.store(Width::W64, S1, REGS, slot(d) + 8);
+        self.a.bind(back);
+        self.aside(none, back, pc, &[]);
+        for s in &mut self.st.regs {
+            // The list of objects may be somewhere else now.
+            s.addr = false;
+        }
+        self.have(d, Ty::Obj);
+        self.st.regs[d as usize].shape = shape;
+    }
+
+    /// One more element for an array that is being written down.
+    fn push(&mut self, pc: usize, a: R, s: R) {
+        if self.ty(a) != Ty::Obj {
+            return self.light(pc);
+        }
+        // All ways bring the value along in the same state.
+        if self.ty(s).numeric() {
+            self.float(s, X0);
+        }
+        let g = self.object_of(a, S2);
+        let (full, back) = (self.a.label(), self.a.label());
+        self.a.load(Width::W64, S0, g, obj_elems_len());
+        self.a.cmp64_mem(S0, g, obj_elems_cap());
+        self.a.jump_if(Cond::Eq, full);
+        self.a.add64_imm(S1, S0, 1);
+        self.a.store(Width::W64, S1, g, obj_elems_len());
+        self.a.load(Width::W64, S1, g, obj_elems());
+        self.a.index(S2, S1, S0, 4);
+        self.store_to(s, S2, 0, false);
+        self.a.bind(back);
+        self.aside(full, back, pc, &[s]);
+    }
+
+    /// `d` is the object whose number is at an address, or undefined: an
+    /// `Option<ObjId>`.
+    fn maybe_object(&mut self, d: R, b: G, off: i32) {
+        self.a.load(Width::W64, S2, b, off);
+        if !self.st.regs[d as usize].clean {
+            self.scrub(d);
+        }
+        let (none, done) = (self.a.label(), self.a.label());
+        self.a.cmp32_imm(S2, 0);
+        self.a.jump_if(Cond::Eq, none);
+        self.a.store_imm(tag::OBJ, REGS, slot(d));
+        // The upper half is the number.
+        self.a.shr64(S2, 32);
+        self.a.store(Width::W64, S2, REGS, slot(d) + 8);
+        self.a.jump(done);
+        self.a.bind(none);
+        self.a.store_imm(tag::UNDEFINED, REGS, slot(d));
+        self.a.bind(done);
+        self.have(d, Ty::Any);
+        self.st.regs[d as usize].clean = true;
+    }
+
     /// The address of the object in `r`. Leaves if it isn't one. The result
     /// is its home, or `x`; uses S3.
     fn object_of(&mut self, r: R, x: G) -> G {
@@ -1861,7 +2063,7 @@ impl<'a> Comp<'a> {
                 self.a.load(Width::W64, S2, g, obj_slots());
                 self.store_to(s, S2, c.slot as i32 * 16, true);
             } else {
-                self.add_property(g, s, &c, true);
+                self.add_property(g, o, s, &c, true);
                 self.st.regs[o as usize].shape = c.slot;
             }
             return;
@@ -1885,7 +2087,7 @@ impl<'a> Comp<'a> {
                 self.a.load(Width::W64, S2, g, obj_slots());
                 self.store_to(s, S2, c.slot as i32 * 16, true);
             } else {
-                self.add_property(g, s, c, true);
+                self.add_property(g, o, s, c, true);
                 added = true;
             }
             self.st.epoch = epoch;
@@ -1908,32 +2110,32 @@ impl<'a> Comp<'a> {
     }
 
     /// One more property for the object at `g`.
-    fn add_property(&mut self, g: G, s: R, c: &Cache, look: bool) {
+    fn add_property(&mut self, g: G, o: R, s: R, c: &Cache, look: bool) {
         if look {
             let l = self.leave(What::Shape);
             if !self.st.epoch {
                 self.look_epoch(l);
             }
-            self.a.load(Width::U16, S0, g, OBJ_FLAGS);
-            self.a.test_imm(S0, (flag::FIXED | flag::PROTO) as i32);
-            self.a.jump_if(Cond::Ne, l);
+            if self.st.regs[o as usize].plain & GROWS == 0 {
+                self.a.load(Width::U16, S0, g, OBJ_FLAGS);
+                self.a.test_imm(S0, (flag::FIXED | flag::PROTO) as i32);
+                self.a.jump_if(Cond::Ne, l);
+                self.st.regs[o as usize].plain |= GROWS;
+            }
         }
-        // Is there room in its list?
-        let (at, back) = (self.a.label(), self.a.label());
-        self.a.load(Width::W64, S0, g, obj_slots_len());
-        self.a.cmp64_mem(S0, g, obj_slots_cap());
-        self.a.jump_if(Cond::Eq, at);
-        self.a.bind(back);
-        self.stubs.push(Stub::Grow { at, back, g });
-        self.a.add64_imm(S1, S0, 1);
-        self.a.store(Width::W64, S1, g, obj_slots_len());
+        // The properties it has already are those of its shape.
+        let n = self.vm.heap.properties(c.shape) as i32;
+        if self.st.regs[o as usize].room as i32 <= n {
+            let (at, back) = (self.a.label(), self.a.label());
+            self.a.cmp_mem_imm(g, obj_slots_cap(), n);
+            self.a.jump_if(Cond::Eq, at);
+            self.a.bind(back);
+            self.stubs.push(Stub::Grow { at, back, g });
+        }
+        self.a.store_imm(n + 1, g, obj_slots_len());
         self.a.store32_imm(c.slot as i32, g, OBJ_SHAPE);
-        self.a.load(Width::W64, S1, VM, vm_bytes());
-        self.a.add64_imm(S1, S1, 16);
-        self.a.store(Width::W64, S1, VM, vm_bytes());
-        self.a.load(Width::W64, S1, g, obj_slots());
-        self.a.index(S2, S1, S0, 4);
-        self.store_to(s, S2, 0, false);
+        self.a.load(Width::W64, S2, g, obj_slots());
+        self.store_to(s, S2, n * 16, false);
         self.forget_shapes();
     }
 
@@ -2301,17 +2503,124 @@ impl Comp<'_> {
             GetAt { d, o, k } => self.get_at(pc, d, o, k),
             SetAt { o, k, s } => self.set_at(pc, o, k, s),
 
-            NewObject { d, .. } | NewArray { d, .. } | Closure { d, .. } => {
+            NewObject { d, room } => self.new_object(pc, d, room),
+            NewArray { d, room } => self.new_array(pc, d, room),
+            Push { a, s } => self.push(pc, a, s),
+            Closure { d, .. } => {
                 self.light(pc);
                 self.have(d, Ty::Obj);
-                if matches!(op, NewArray { .. }) {
-                    self.st.regs[d as usize].plain = PLAIN | OPEN;
+            }
+            PushEnv { vars, total } => self.push_env(pc, vars as i32, total as i32),
+            PopEnv { n: n @ 0..=3 } => {
+                self.a.load(Width::W32, S0, FRAME, frame_env());
+                for _ in 0..n {
+                    self.a.load(Width::W64, S3, VM, vm_envs());
+                    self.a.index(S2, S3, S0, 5);
+                    self.a.load(Width::W32, S0, S2, ENV_PARENT);
                 }
+                self.a.store(Width::W32, S0, FRAME, frame_env());
             }
-            Push { .. } | PushEnv { .. } | PopEnv { .. } | CloneEnv | SaveEnv { .. } => {
-                self.light(pc)
+            PopEnv { .. } | CloneEnv => self.light(pc),
+            SaveEnv { d } => {
+                if !self.st.regs[d as usize].clean {
+                    self.scrub(d);
+                }
+                self.a.load(Width::W32, S0, FRAME, frame_env());
+                self.a.store_imm(tag::ENV, REGS, slot(d));
+                self.a.store(Width::W64, S0, REGS, slot(d) + 8);
+                self.have(d, Ty::Any);
+                self.st.regs[d as usize].clean = true;
             }
-            RestoreEnv { .. } | GetFields { .. } => self.light(pc),
+            RestoreEnv { s } => {
+                let l = self.leave(What::Op);
+                self.a.cmp_mem_imm(REGS, slot(s), tag::ENV);
+                self.a.jump_if(Cond::Ne, l);
+                self.a.load(Width::W32, S0, REGS, slot(s) + 8);
+                self.a.store(Width::W32, S0, FRAME, frame_env());
+            }
+            Iter { d, s } if !self.hint(pc, LONG) && self.is_list(s) => {
+                let g = self.object_of(s, S2);
+                let (shape, known) = (self.vm.heap.array_shape, self.st.regs[s as usize]);
+                let l = self.leave(What::Guess);
+                if known.shape != shape {
+                    self.a.cmp_mem_imm(g, OBJ_SHAPE, shape as i32);
+                    self.a.jump_if(Cond::Ne, l);
+                    self.st.regs[s as usize].shape = shape;
+                }
+                const BOTH: u8 = PLAIN | LIST;
+                if known.plain & BOTH != BOTH {
+                    self.a.load(Width::U16, S0, g, OBJ_FLAGS);
+                    let bits = (flag::ARRAY | flag::EXOTIC) as i32;
+                    self.a.op32_imm(Alu::And, S0, S0, bits);
+                    self.a.cmp32_imm(S0, flag::ARRAY as i32);
+                    self.a.jump_if(Cond::Ne, l);
+                    self.st.regs[s as usize].plain |= BOTH;
+                }
+                if !self.st.epoch {
+                    self.look_epoch(l);
+                }
+                self.copy(d, s);
+                self.op(pc, Int { d: d + 1, v: 0 });
+                self.op(pc, Bool { d: d + 2, v: false });
+            }
+            Close { it, .. } if !self.hint(pc, LONG) => {
+                // With an array there is nothing to close.
+                self.spill_all(pc);
+                let (slow, done) = (self.a.label(), self.a.label());
+                self.a.cmp_mem_imm(REGS, slot(it + 1), tag::NUM);
+                self.a.jump_if(Cond::Ne, slow);
+                self.a.store_imm(tag::BOOL, REGS, slot(it + 2));
+                self.a.store_imm(1, REGS, slot(it + 2) + 8);
+                self.a.jump(done);
+                self.a.bind(slow);
+                self.heavy(pc);
+                self.a.bind(done);
+            }
+            GetFields { d, class } => {
+                let g = self.object_of(class, S2);
+                let l = self.leave(What::Op);
+                self.a.load(Width::U8, S0, g, OBJ_KIND);
+                self.a.cmp32_imm(S0, KIND_FUNCTION as i32);
+                self.a.jump_if(Cond::Ne, l);
+                self.a.load(Width::W64, S2, g, OBJ_KIND + 8);
+                self.maybe_object(d, S2, closure_fields());
+            }
+            NewTarget { d } => self.maybe_object(d, FRAME, frame_target()),
+            SuperClass { d, f } => {
+                let parent = self.guess_object(f).and_then(|x| {
+                    let p = self.vm.heap.proto_of_shape(x.shape)?;
+                    (x.flags & (flag::DICT | flag::EXOTIC) == 0).then_some((x.shape, p))
+                });
+                let Some((shape, parent)) = parent.filter(|_| !self.hint(pc, MANY)) else {
+                    return self.heavy(pc);
+                };
+                let g = self.object_of(f, S2);
+                let l = self.leave(What::Shape);
+                self.a.cmp_mem_imm(g, OBJ_SHAPE, shape as i32);
+                self.a.jump_if(Cond::Ne, l);
+                self.have_tag(d, Ty::Obj);
+                self.a.imm(S0, parent.0 as u64);
+                self.a.store(Width::W64, S0, REGS, slot(d) + 8);
+            }
+            CheckUnset { s } => {
+                let l = self.leave(What::Op);
+                self.a.cmp_mem_imm(REGS, slot(s), tag::EMPTY);
+                self.a.jump_if(Cond::Ne, l);
+            }
+            RetThis { s, this } => match self.ty(s) {
+                Ty::Obj => self.ret(Some(s)),
+                _ => {
+                    if self.ty(s) != Ty::Undef {
+                        let l = self.leave(What::Op);
+                        self.guard(s, Ty::Undef, l);
+                    }
+                    let l = self.leave(What::Op);
+                    if self.ty(this) != Ty::Obj {
+                        self.guard(this, Ty::Obj, l);
+                    }
+                    self.ret(Some(this));
+                }
+            },
             Args { d, .. } => {
                 self.light(pc);
                 self.have(d, Ty::Obj);
@@ -2372,7 +2681,7 @@ impl Comp<'_> {
                     self.a.cmp_mem_imm(g, OBJ_SHAPE, c.shape as i32);
                     self.a.jump_if(Cond::Ne, l);
                 }
-                self.add_property(g, s, &c, false);
+                self.add_property(g, o, s, &c, false);
                 self.st.regs[o as usize].shape = c.slot;
             }
             Itself { d } => {
@@ -2385,8 +2694,20 @@ impl Comp<'_> {
             }
 
             Call { d, base, n } => self.call(pc, d, base, n),
-            New { d, base, .. } => self.begin(pc, new_address(), d, base, true),
-            Super { d, base, .. } => self.begin(pc, long_address(), d, base, true),
+            New { d, base, n } => {
+                let target = match self.guess(base) {
+                    Some(Value::Obj(id)) => Some((*id, base)),
+                    _ => None,
+                };
+                self.construct(pc, d, base, n, target, new_address());
+            }
+            Super { d, base, n, nt } => {
+                let target = match self.guess(nt) {
+                    Some(Value::Obj(id)) => Some((*id, nt)),
+                    _ => None,
+                };
+                self.construct(pc, d, base, n, target, above_address());
+            }
             Ret { s } => self.ret(Some(s)),
             RetUndef => self.ret(None),
 
@@ -3286,7 +3607,7 @@ impl Comp<'_> {
         let b = base;
         let direct = known
             .filter(|_| !self.hint(pc, GENERAL))
-            .and_then(|id| self.direct(id));
+            .and_then(|id| self.direct(id, false));
         // S3: its code. 1: may be called as it is, 2: with an object as
         // `this`.
         let sure = if let Some((id, env, code)) = direct {
@@ -3335,12 +3656,37 @@ impl Comp<'_> {
             self.a.cmp_mem_imm(REGS, slot(b + 1), tag::OBJ);
             self.a.jump_if(Cond::Ne, long);
         }
-        // Room for one more, here and on the stack?
+        let from = sure.map(|(_, id, env)| (id, env));
+        self.have_room(b, long);
+        self.jump_in(pc, d, b, n, from, None, back, long);
+        self.a.bind(long);
+        self.long(pc, call_address(), Some(back));
+        self.called(pc, d, base, false, back);
+    }
+
+    /// Is there room for one more function, here and on the stack?
+    fn have_room(&mut self, b: R, long: Label) {
         self.a.cmp64_mem(FRAME, VM, jit_last_frame());
         self.a.jump_if(Cond::AboveEq, long);
         self.a.add64_imm(S0, REGS, slot(b + 1));
         self.a.cmp64_mem(S0, VM, jit_last_regs());
         self.a.jump_if(Cond::AboveEq, long);
+    }
+
+    /// Begin a function whose code S3 points to. If it isn't known (`sure`:
+    /// its number and scope), S2 has the address of its closure.
+    #[allow(clippy::too_many_arguments)]
+    fn jump_in(
+        &mut self,
+        pc: usize,
+        d: R,
+        b: R,
+        n: u8,
+        sure: Option<(u32, u32)>,
+        target: Option<ObjId>,
+        back: Label,
+        long: Label,
+    ) {
         // The place still has the code of whoever used it before. That is
         // counted, and might be the last of its kind.
         let same = self.a.label();
@@ -3360,7 +3706,7 @@ impl Comp<'_> {
         self.a.op32_imm(Alu::Add, S0, S0, b as i32 + 1);
         self.a
             .store(Width::W32, S0, FRAME, FRAME_SIZE + frame_base());
-        if let Some((_, id, env)) = sure {
+        if let Some((id, env)) = sure {
             self.a
                 .store32_imm(env as i32, FRAME, FRAME_SIZE + frame_env());
             self.a
@@ -3373,12 +3719,21 @@ impl Comp<'_> {
             self.a
                 .store(Width::W32, S0, FRAME, FRAME_SIZE + frame_func());
         }
-        self.a.store_imm(0, FRAME, FRAME_SIZE + frame_target());
+        match target {
+            Some(t) => {
+                self.a.imm(S0, (t.0 as u64) << 32 | 1);
+                self.a
+                    .store(Width::W64, S0, FRAME, FRAME_SIZE + frame_target());
+            }
+            None => self.a.store_imm(0, FRAME, FRAME_SIZE + frame_target()),
+        }
         self.a.store32_imm(0, FRAME, FRAME_SIZE + frame_pc());
         self.a
             .store32_imm(n as i32, FRAME, FRAME_SIZE + frame_argc());
+        // Where the result goes, and the flags.
+        let flags = target.map_or(0, |_| CONSTRUCT) as i32;
         self.a
-            .store32_imm(d as i32, FRAME, FRAME_SIZE + frame_ret());
+            .store32_imm(d as i32 | flags << 8, FRAME, FRAME_SIZE + frame_ret());
         self.a.address(S0, back);
         self.a
             .store(Width::W64, S0, FRAME, FRAME_SIZE + frame_back());
@@ -3397,9 +3752,55 @@ impl Comp<'_> {
         self.a.bind(slow);
         self.a.imm(S0, CALLED as u64);
         self.a.jump(self.out_label);
+    }
+
+    /// `new` and `super()`: `target` is what `new` was used with, and the
+    /// register that has it.
+    fn construct(&mut self, pc: usize, d: R, b: R, n: u8, target: Option<(ObjId, R)>, how: u64) {
+        let f = match self.guess(b) {
+            Some(Value::Obj(id)) => self.direct(*id, true).zip(Some(*id)),
+            _ => None,
+        };
+        let known = f.zip(target).and_then(|((f, id), (t, r))| {
+            let m = self.vm.heap.made(t)?;
+            let derived = self.vm.is_derived(id);
+            (m.room <= 255 && !self.hint(pc, GENERAL)).then_some((f, t, r, m, derived))
+        });
+        let Some(((id, env, code), t, r, m, derived)) = known else {
+            return self.begin(pc, how, d, b, true);
+        };
+        self.spill_all(pc);
+        let (long, back) = (self.a.label(), self.a.label());
+        self.is_function(b, id);
+        if r != b {
+            self.is_function(r, t.0);
+        }
+        self.pins.extend([id, t.0]);
+        // The prototype may have been exchanged.
+        self.known_object(t.0, S2);
+        self.a.cmp_mem_imm(S2, OBJ_SHAPE, m.of as i32);
+        self.a.jump_if(Cond::Ne, long);
+        self.a.load(Width::W64, S2, S2, obj_slots());
+        let at = m.slot as i32 * 16;
+        self.a.cmp_mem_imm(S2, at, tag::OBJ);
+        self.a.jump_if(Cond::Ne, long);
+        self.a.cmp_mem_imm(S2, at + 8, m.proto as i32);
+        self.a.jump_if(Cond::Ne, long);
+        self.have_room(b, long);
+        self.vacate(b + 1);
+        if derived {
+            self.a.store_imm(tag::EMPTY, REGS, slot(b + 1));
+        } else {
+            self.take(m.shape, m.room as u8, false, long);
+            self.a.store_imm(tag::OBJ, REGS, slot(b + 1));
+            self.a.store(Width::W64, S1, REGS, slot(b + 1) + 8);
+        }
+        self.a.imm(S3, Rc::as_ptr(&code) as u64 - COUNTED as u64);
+        self.codes.push(code);
+        self.jump_in(pc, d, b, n, Some((id, env)), Some(t), back, long);
         self.a.bind(long);
-        self.long(pc, call_address(), Some(back));
-        self.called(pc, d, base, false, back);
+        self.long(pc, how, Some(back));
+        self.called(pc, d, b, true, back);
     }
 
     /// Have the engine do something that may turn out to be a call.
@@ -3423,14 +3824,16 @@ impl Comp<'_> {
 
     /// A function that can be called without looking at it again: it is known
     /// and stays.
-    fn direct(&self, id: ObjId) -> Option<(u32, u32, Rc<Code>)> {
+    /// With `new`, it may be a class.
+    fn direct(&self, id: ObjId, new: bool) -> Option<(u32, u32, Rc<Code>)> {
         let x = self.vm.heap.objs.get(id.0 as usize)?;
         let Kind::Function(c) = &x.kind else {
             return None;
         };
         let code = c.proto.code.get()?;
-        let fine =
-            x.flags & flag::CLASS == 0 && code.jit.how.get() != 0 && code.realm == self.vm.realm;
+        let fine = (new || x.flags & flag::CLASS == 0)
+            && code.jit.how.get() != 0
+            && code.realm == self.vm.realm;
         fine.then(|| (id.0, c.env.0, code.clone()))
     }
 
@@ -3546,6 +3949,7 @@ fn fits(has: &Rs, want: &Rs) -> bool {
         && has.tagged >= want.tagged
         && has.addr >= want.addr
         && has.plain & want.plain == want.plain
+        && has.room >= want.room
         && (want.shape == NO_SHAPE || want.shape == has.shape)
 }
 

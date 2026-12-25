@@ -41,6 +41,7 @@ programs! {
     generators_and_promises "generators.js";
     old_regular_expressions "old-regexps.js";
     regular_expressions "regexps.js";
+    webassembly_kernels "kernels.js";
     values_and_library "values.js";
     machine_code "machine-code.js";
     modules "main.mjs";
@@ -69,4 +70,16 @@ fn random_programs() {
         assert!(with.0.lines().count() >= 3, "random.js {seed}: {}", with.1);
     }
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// And random regular expressions.
+#[test]
+fn random_expressions() {
+    for seed in 1..=8 {
+        let args = ["random-regexps.js", &seed.to_string()];
+        let with = cjs(&args);
+        let without = run(&args, &[("COGGG_JS_NO_JIT", "1")]);
+        assert!(with == without, "random-regexps.js {seed}");
+        assert!(with.0.lines().count() > 5000, "{seed}: {}", with.1);
+    }
 }

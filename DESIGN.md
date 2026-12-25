@@ -1,6 +1,6 @@
 # How CoGgg JS works
 
-For those who want to work on it. Sizes and names are of version 0.2.
+For those who want to work on it. Sizes and names are of version 0.4.
 
 ## The way of a program
 
@@ -69,6 +69,13 @@ bytes.
 
 Generators and async functions keep a copy of their registers while they wait.
 
+An object nobody uses stays on the heap's list, empty but for a little room for
+properties or elements, and its number goes to `Heap::free` or
+`Heap::free_arrays`; scopes do the same with `env_free`. Making an object is
+taking the last number off such a list. The lowest numbers are taken first, so
+that objects stay together, and when much more is free than used the end of the
+list is given back.
+
 ## Several worlds: realms
 
 A page and the frames in it may use each other's objects, but each has its
@@ -134,6 +141,11 @@ interpreter goes on.
 - Where things are in memory is looked up at the start (`layout.rs`), and if
   something isn't as expected there is no machine code.
 
+**Making objects** needs no call in the usual case: `Comp::take` takes a free
+one from the heap's list, `construct` does all that `new` and `super()` do when
+the constructor is known, and `Rs::room` remembers that a new object has room,
+so that its properties are only written down.
+
 Memory for code can be written or run, never both at once. On macOS a signed
 program needs the entitlement `com.apple.security.cs.allow-jit`; without it,
 or where a system forbids it, everything is interpreted.
@@ -157,6 +169,14 @@ backtracking and a stack in the heap. It counts its steps, so that an endless
 search is stopped like an endless loop. A look at the first characters a match
 can begin with skips most places.
 
+What is used often, or on long text, is compiled further by `jit/re.rs`, once
+for text of 8 bits a character and once for 16. It goes back over its choices
+just the same, but each entry of its list ends with the address of the code
+that deals with it. It knows a few things more: a run whose characters can't
+begin what follows leaves no choices, and fixed text is compared four bytes at a
+time. What it can't do stays with the matcher: the `u` and `v` flags on text of
+16 bits, runs in a look behind, references without regard to case.
+
 ## Modules
 
 `modules.rs` follows the language's own algorithm, with cycles and top-level
@@ -179,6 +199,18 @@ moving about. `wasm/run.rs` runs the result.
 - Types that are the same in shape are one type (`types.rs`), as the garbage
   collection proposal says, so that a cast is a comparison of two numbers and
   a short list.
+
+Functions that are called often, or have loops that go on, are compiled from
+those instructions to machine code by `jit/wa.rs`. The registers a function
+uses most have a home in the processor. Each instruction is done in one of
+three ways (`uses` says which): *here*, by *aid* of a function of the engine
+that works on the registers in memory (vectors, objects), or by *leaving*: the
+interpreter does this one instruction and hands over again. So the interpreter
+stays the only place that knows how imports, exceptions, growing a memory and
+the like work, and the two can take turns at every instruction. `liveness`
+knows which homes are still wanted, so that only those go to memory before a
+call or when leaving. A frame on the interpreter's own list has the address to
+come back to (`Frame::back`).
 
 `wasi.js` has as much of WASI preview 1 as programs need that print, read
 their input, look at the clock and end; there are no files.

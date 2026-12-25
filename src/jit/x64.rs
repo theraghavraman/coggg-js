@@ -162,6 +162,9 @@ impl Asm {
     pub fn add64(&mut self, d: G, s: G) {
         self.rr(0, true, &[0x01], s, d, false);
     }
+    pub fn sub64(&mut self, d: G, s: G) {
+        self.rr(0, true, &[0x29], s, d, false);
+    }
     pub fn add64_imm(&mut self, d: G, s: G, v: i32) {
         if d == s {
             self.group1(true, 0, d, v);
@@ -172,6 +175,10 @@ impl Asm {
     /// Shift 64 bits to the left.
     pub fn shl64(&mut self, d: G, by: u8) {
         self.shift64(d, by);
+    }
+    pub fn shr64(&mut self, d: G, by: u8) {
+        self.rr(0, true, &[0xC1], 5, d, false);
+        self.u8(by);
     }
     fn group1(&mut self, w: bool, op: u8, d: G, v: i32) {
         if i8::try_from(v).is_ok() {
@@ -280,6 +287,9 @@ impl Asm {
             self.group1(false, 7, a, v);
         }
     }
+    pub fn cmp64(&mut self, a: G, b: G) {
+        self.rr(0, true, &[0x3B], a, b, false);
+    }
     pub fn cmp64_zero(&mut self, a: G) {
         self.rr(0, true, &[0x85], a, a, false);
     }
@@ -313,6 +323,7 @@ impl Asm {
             Cond::Below => 2,
             Cond::AboveEq => 3,
             Cond::Above => 7,
+            Cond::BelowEq => 6,
         }
     }
     fn jcc(&mut self, n: u8, t: Label) {
@@ -364,6 +375,11 @@ impl Asm {
     /// One more (or fewer) of 64 bits in memory; compares with 0.
     pub fn count(&mut self, b: G, off: i32, up: bool) {
         self.rm(0, true, &[0xFF], !up as u8, b, off, false);
+    }
+    /// Add to 64 bits in memory.
+    pub fn add_mem(&mut self, b: G, off: i32, v: i32) {
+        self.rm(0, true, &[0x81], 0, b, off, false);
+        self.u32(v as u32);
     }
     /// One fewer of 32 bits in memory; compares with 0.
     pub fn count32_down(&mut self, b: G, off: i32) {
@@ -423,6 +439,7 @@ impl Asm {
             Round::Down => 9,
             Round::Up => 10,
             Round::Zero => 11,
+            Round::Even => 8,
         });
     }
     pub fn supported() -> bool {
@@ -499,31 +516,9 @@ impl Asm {
     /// Compare, and go to `t` if it is so. What isn't a number is never less,
     /// equal or more.
     pub fn fjump(&mut self, r: Rel, a: F, b: F, t: Label) {
-        let (x, y, n) = match r {
-            Rel::Lt => (b, a, 7),
-            Rel::Le => (b, a, 3),
-            Rel::Gt => (a, b, 7),
-            Rel::Ge => (a, b, 3),
-            Rel::NotLt => (b, a, 6),
-            Rel::NotLe => (b, a, 2),
-            Rel::NotGt => (a, b, 6),
-            Rel::NotGe => (a, b, 2),
-            Rel::Eq | Rel::Ne => (a, b, 0),
-        };
+        let (x, y, n) = Self::sides(r, a, b);
         self.rr(0x66, false, &[0x0F, 0x2E], x, y, false);
-        match r {
-            Rel::Eq => {
-                let no = self.label();
-                self.jcc(10, no);
-                self.jcc(4, t);
-                self.bind(no);
-            }
-            Rel::Ne => {
-                self.jcc(10, t);
-                self.jcc(5, t);
-            }
-            _ => self.jcc(n, t),
-        }
+        self.fjump_by(r, n, t);
     }
     /// 1 or 0 instead of going somewhere. Not for `Eq` and `Ne`.
     pub fn fset(&mut self, r: Rel, d: G, a: F, b: F) {
@@ -619,5 +614,324 @@ impl Asm {
     pub(super) fn patch(&mut self, at: u32, _: u8, target: u32) {
         let v = target.wrapping_sub(at + 4);
         self.buf[at as usize..][..4].copy_from_slice(&v.to_le_bytes());
+    }
+}
+
+/// What WebAssembly needs besides: whole numbers of 64 bits, and fractions of
+/// 32, which are in the lower half of a register with zeros above.
+impl Asm {
+    /// A register and memory at `b + i + off`. `i` isn't the stack.
+    #[allow(clippy::too_many_arguments)]
+    fn rx(&mut self, pre: u8, w: bool, op: &[u8], reg: u8, b: G, i: G, off: i32, byte: bool) {
+        if pre != 0 {
+            self.u8(pre);
+        }
+        let rex = 0x40 | (w as u8) << 3 | (reg >> 3) << 2 | (i >> 3) << 1 | (b >> 3);
+        if rex != 0x40 || (byte && reg >= 4) {
+            self.u8(rex);
+        }
+        self.buf.extend(op);
+        let small = i8::try_from(off).is_ok();
+        let mode = match off {
+            0 if b & 7 != 5 => 0,
+            _ if small => 1,
+            _ => 2,
+        };
+        self.u8(mode << 6 | (reg & 7) << 3 | 4);
+        self.u8((i & 7) << 3 | (b & 7));
+        match mode {
+            0 => {}
+            1 => self.u8(off as u8),
+            _ => self.u32(off as u32),
+        }
+    }
+    /// Read memory at `b + i + off`; `wide`: what has a sign keeps it in all
+    /// 64 bits.
+    pub fn load_x(&mut self, w: Width, wide: bool, d: G, b: G, i: G, off: i32) {
+        let (wide, op): (bool, &[u8]) = match w {
+            Width::W64 => (true, &[0x8B]),
+            Width::W32 if wide => (true, &[0x63]),
+            Width::W32 => (false, &[0x8B]),
+            Width::U16 => (false, &[0x0F, 0xB7]),
+            Width::S16 => (wide, &[0x0F, 0xBF]),
+            Width::U8 => (false, &[0x0F, 0xB6]),
+            Width::S8 => (wide, &[0x0F, 0xBE]),
+        };
+        self.rx(0, wide, op, d, b, i, off, false);
+    }
+    pub fn store_x(&mut self, w: Width, s: G, b: G, i: G, off: i32) {
+        match w {
+            Width::W64 => self.rx(0, true, &[0x89], s, b, i, off, false),
+            Width::W32 => self.rx(0, false, &[0x89], s, b, i, off, false),
+            Width::U16 | Width::S16 => self.rx(0x66, false, &[0x89], s, b, i, off, false),
+            Width::U8 | Width::S8 => self.rx(0, false, &[0x88], s, b, i, off, true),
+        }
+    }
+    pub fn fload_x(&mut self, double: bool, d: F, b: G, i: G, off: i32) {
+        self.rx(
+            Self::kind(double),
+            false,
+            &[0x0F, 0x10],
+            d,
+            b,
+            i,
+            off,
+            false,
+        );
+    }
+    pub fn fstore_x(&mut self, double: bool, s: F, b: G, i: G, off: i32) {
+        self.rx(
+            Self::kind(double),
+            false,
+            &[0x0F, 0x11],
+            s,
+            b,
+            i,
+            off,
+            false,
+        );
+    }
+    fn kind(double: bool) -> u8 {
+        if double {
+            0xF2
+        } else {
+            0xF3
+        }
+    }
+
+    pub fn op64(&mut self, op: Alu, d: G, a: G, b: G) {
+        let code: &[u8] = match op {
+            Alu::Add => &[0x03],
+            Alu::Sub => &[0x2B],
+            Alu::And => &[0x23],
+            Alu::Or => &[0x0B],
+            Alu::Xor => &[0x33],
+            Alu::Mul => &[0x0F, 0xAF],
+        };
+        if d == b && d != a {
+            if matches!(op, Alu::Sub) {
+                self.rr(0, true, &[0xF7], 3, d, false);
+                self.rr(0, true, &[0x03], d, a, false);
+            } else {
+                self.rr(0, true, code, d, a, false);
+            }
+        } else {
+            self.mov(d, a);
+            self.rr(0, true, code, d, b, false);
+        }
+    }
+    pub fn op64_imm(&mut self, op: Alu, d: G, a: G, v: i32) {
+        let n = match op {
+            Alu::Mul => {
+                self.rr(0, true, &[0x69], d, a, false);
+                return self.u32(v as u32);
+            }
+            Alu::Add => 0,
+            Alu::Or => 1,
+            Alu::And => 4,
+            Alu::Sub => 5,
+            Alu::Xor => 6,
+        };
+        self.mov(d, a);
+        self.group1(true, n, d, v);
+    }
+    /// Shift 32 or 64 bits by a register, of which only the lower bits count;
+    /// uses S1. `d` isn't `b` or S1.
+    pub fn shift(&mut self, wide: bool, op: Sh, d: G, a: G, b: G) {
+        self.mov32(S1, b);
+        self.mov(d, a);
+        self.rr(0, wide, &[0xD3], Self::shift_code(op), d, false);
+    }
+    pub fn shift_imm(&mut self, wide: bool, op: Sh, d: G, a: G, by: u8) {
+        self.mov(d, a);
+        if by != 0 {
+            self.rr(0, wide, &[0xC1], Self::shift_code(op), d, false);
+            self.u8(by);
+        }
+    }
+    /// The same for turning.
+    pub fn turn(&mut self, wide: bool, left: bool, d: G, a: G, b: G) {
+        self.mov32(S1, b);
+        self.mov(d, a);
+        self.rr(0, wide, &[0xD3], !left as u8, d, false);
+    }
+    pub fn turn_imm(&mut self, wide: bool, d: G, a: G, by: u8) {
+        self.mov(d, a);
+        if by != 0 {
+            self.rr(0, wide, &[0xC1], 0, d, false);
+            self.u8(by);
+        }
+    }
+    /// `d = a / b`, or the rest. `b` isn't 0, nor -1 if there are signs. Uses
+    /// S0, S1 and S2.
+    pub fn divide(&mut self, wide: bool, signed: bool, rest: bool, d: G, a: G, b: G) {
+        self.mov(S1, b);
+        self.mov(S0, a);
+        if signed {
+            if wide {
+                self.u8(0x48);
+            }
+            self.u8(0x99);
+        } else {
+            self.rr(0, false, &[0x31], S2, S2, false);
+        }
+        self.rr(0, wide, &[0xF7], 6 + signed as u8, S1, false);
+        self.mov(d, if rest { S2 } else { S0 });
+    }
+    /// Whether the processor has what the next three need.
+    pub fn counts_bits() -> bool {
+        std::arch::is_x86_feature_detected!("lzcnt")
+            && std::arch::is_x86_feature_detected!("bmi1")
+            && std::arch::is_x86_feature_detected!("popcnt")
+    }
+    pub fn leading_zeros(&mut self, wide: bool, d: G, s: G) {
+        self.rr(0xF3, wide, &[0x0F, 0xBD], d, s, false);
+    }
+    pub fn trailing_zeros(&mut self, wide: bool, d: G, s: G) {
+        self.rr(0xF3, wide, &[0x0F, 0xBC], d, s, false);
+    }
+    /// Of all 64 bits. Uses X0 on ARM.
+    pub fn ones(&mut self, d: G, s: G) {
+        self.rr(0xF3, true, &[0x0F, 0xB8], d, s, false);
+    }
+    /// Bring the sign of 8, 16 or 32 bits up to 32 or 64.
+    pub fn extend(&mut self, wide: bool, bits: u8, d: G, s: G) {
+        match bits {
+            8 => self.rr(0, wide, &[0x0F, 0xBE], d, s, true),
+            16 => self.rr(0, wide, &[0x0F, 0xBF], d, s, false),
+            _ => self.rr(0, true, &[0x63], d, s, false),
+        }
+    }
+    pub fn cmp64_imm(&mut self, a: G, v: i32) {
+        self.group1(true, 7, a, v);
+    }
+    /// `d = s` if so.
+    pub fn move_if(&mut self, c: Cond, d: G, s: G) {
+        self.rr(0, true, &[0x0F, 0x40 | Self::code(c)], d, s, false);
+    }
+
+    pub fn fop32(&mut self, op: Fop, d: F, a: F, b: F) {
+        let n = match op {
+            Fop::Add => 0x58,
+            Fop::Mul => 0x59,
+            Fop::Sub => 0x5C,
+            Fop::Div => 0x5E,
+        };
+        if d == b && d != a {
+            self.fmov(X0, b);
+            self.fmov(d, a);
+            self.rr(0xF3, false, &[0x0F, n], d, X0, false);
+            return;
+        }
+        self.fmov(d, a);
+        self.rr(0xF3, false, &[0x0F, n], d, b, false);
+    }
+    /// What the upper half of `d` had doesn't stay. `d` isn't X0 unless `s`
+    /// is.
+    fn fresh(&mut self, d: F, s: F) -> F {
+        if d == s {
+            self.fmov(X0, s);
+        }
+        self.rr(0, false, &[0x0F, 0x57], d, d, false);
+        if d == s {
+            X0
+        } else {
+            s
+        }
+    }
+    /// Square root and rounding; `d` isn't X0.
+    pub fn fsqrt32(&mut self, d: F, s: F) {
+        let s = self.fresh(d, s);
+        self.rr(0xF3, false, &[0x0F, 0x51], d, s, false);
+    }
+    pub fn fround32(&mut self, r: Round, d: F, s: F) {
+        let s = self.fresh(d, s);
+        self.rr(0x66, false, &[0x0F, 0x3A, 0x0A], d, s, false);
+        self.u8(match r {
+            Round::Down => 9,
+            Round::Up => 10,
+            Round::Zero => 11,
+            Round::Even => 8,
+        });
+    }
+    pub fn widen(&mut self, d: F, s: F) {
+        self.rr(0xF3, false, &[0x0F, 0x5A], d, s, false);
+    }
+    /// `d` isn't X0.
+    pub fn narrow(&mut self, d: F, s: F) {
+        let s = self.fresh(d, s);
+        self.rr(0xF2, false, &[0x0F, 0x5A], d, s, false);
+    }
+    /// The less or the more of two; what isn't a number stays, and 0 is more
+    /// than -0. Uses X1 and X0; neither is `a`, `b` or `d`.
+    pub fn fchoose(&mut self, double: bool, max: bool, d: F, a: F, b: F) {
+        let (k, p) = (Self::kind(double), if double { 0x66 } else { 0 });
+        let (odd, same, done) = (self.label(), self.label(), self.label());
+        self.fmov(X1, a);
+        self.rr(p, false, &[0x0F, 0x2E], X1, b, false);
+        self.jcc(10, odd);
+        self.jcc(4, same);
+        self.rr(k, false, &[0x0F, 0x5D | (max as u8) << 1], X1, b, false);
+        self.jump(done);
+        self.bind(same);
+        // Both are 0, or the same: only the signs may differ.
+        self.rr(
+            0,
+            false,
+            &[0x0F, if max { 0x54 } else { 0x56 }],
+            X1,
+            b,
+            false,
+        );
+        self.jump(done);
+        self.bind(odd);
+        self.rr(k, false, &[0x0F, 0x58], X1, b, false);
+        self.bind(done);
+        self.fmov(d, X1);
+    }
+    /// From 64 bits with a sign.
+    pub fn from_wide(&mut self, double: bool, d: F, s: G) {
+        self.rr(0, false, &[0x0F, 0x57], d, d, false);
+        self.rr(Self::kind(double), true, &[0x0F, 0x2A], d, s, false);
+    }
+    /// Without what is behind the point, as 64 bits with a sign; or on to `t`
+    /// if that isn't a number or too large.
+    pub fn truncate(&mut self, double: bool, d: G, s: F, t: Label) {
+        self.rr(Self::kind(double), true, &[0x0F, 0x2C], d, s, false);
+        self.group1(true, 7, d, 1);
+        self.jcc(0, t);
+    }
+    pub fn fjump32(&mut self, r: Rel, a: F, b: F, t: Label) {
+        let (x, y, n) = Self::sides(r, a, b);
+        self.rr(0, false, &[0x0F, 0x2E], x, y, false);
+        self.fjump_by(r, n, t);
+    }
+    fn sides(r: Rel, a: F, b: F) -> (F, F, u8) {
+        match r {
+            Rel::Lt => (b, a, 7),
+            Rel::Le => (b, a, 3),
+            Rel::Gt => (a, b, 7),
+            Rel::Ge => (a, b, 3),
+            Rel::NotLt => (b, a, 6),
+            Rel::NotLe => (b, a, 2),
+            Rel::NotGt => (a, b, 6),
+            Rel::NotGe => (a, b, 2),
+            Rel::Eq | Rel::Ne => (a, b, 0),
+        }
+    }
+    fn fjump_by(&mut self, r: Rel, n: u8, t: Label) {
+        match r {
+            Rel::Eq => {
+                let no = self.label();
+                self.jcc(10, no);
+                self.jcc(4, t);
+                self.bind(no);
+            }
+            Rel::Ne => {
+                self.jcc(10, t);
+                self.jcc(5, t);
+            }
+            _ => self.jcc(n, t),
+        }
     }
 }

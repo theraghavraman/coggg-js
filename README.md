@@ -13,7 +13,7 @@ own.
   calls and 64-bit memories. All 66,062 official checks that it runs pass.
 - **TypeScript files run as they are**, without a build step.
 - **What runs often becomes machine code** while it runs, on Linux, macOS and
-  Windows: up to eight times the speed of version 0.1.
+  Windows: JavaScript, regular expressions and WebAssembly.
 - **Several worlds in one memory.** Pages in frames each have their own
   `Array`, `Object` and so on, and still use each other's objects directly,
   as the language says (`Vm::new_realm`).
@@ -35,7 +35,7 @@ In a program of your own (see `examples/embed.rs`), with this in its
 `Cargo.toml`:
 
 ```toml
-coggg-js = { git = "https://github.com/theraghavraman/coggg-js", tag = "v0.3.2" }
+coggg-js = { git = "https://github.com/theraghavraman/coggg-js", tag = "v0.4.0" }
 ```
 
 ```rust
@@ -80,11 +80,42 @@ machine; runs vary by some 15 %:
 
 So: programs that mostly calculate run at a fifth to two fifths of Chrome's
 speed, those made of many small functions and objects at a twentieth to a
-sixth. Chrome's engine has had many more years of work, puts small functions
-inside others, and has a quicker way to make objects. Those are the next
-steps.
+sixth. Chrome's engine has had many more years of work and puts small
+functions inside others. That is the next step.
 
-What a single step takes, in billionths of a second:
+Version 0.4 is quicker at three things. Measured on another, slower machine,
+with 0.3 and 0.4 beside each other:
+
+| Octane | 0.3 | 0.4 |
+|---|--:|--:|
+| RegExp | 636 | 1149 |
+| EarleyBoyer | 3573 | 4642 |
+| RayTrace | 2779 | 3221 |
+| Splay | 2222 | 2581 |
+| DeltaBlue | 4251 | 4868 |
+
+| Making objects, billionths of a second | 0.3 | 0.4 |
+|---|--:|--:|
+| `new Point(x, y)` | 53 | 18 |
+| `new Derived(a, b)`, with `super(a)` | 259 | 53 |
+| `{x, y}` | 44 | 14 |
+| `[]` | 35 | 15 |
+| `{...o, z}` | 238 | 72 |
+| `[a, b] = [b, a]` | 283 | 63 |
+| one element in `map(x => ({v: x}))` | 321 | 133 |
+
+| WebAssembly, thousandths of a second | 0.3 | 0.4 | Node 22 |
+|---|--:|--:|--:|
+| multiplying matrices | 1411 | 176 | 51 |
+| SHA-256 | 991 | 61 | 147 |
+| sorting | 598 | 135 | 107 |
+| Mandelbrot | 117 | 13 | 17 |
+| calls through a table | 621 | 116 | 71 |
+
+(The kernels are in `tests/programs/kernels.c`. Node starts with its quick
+compiler and changes to the better one while they run.)
+
+What a single step took in version 0.3, in billionths of a second:
 
 | | machine code | interpreted | Node 22 |
 |---|--:|--:|--:|
@@ -95,11 +126,10 @@ What a single step takes, in billionths of a second:
 | `new Point(x, y)` | 40 | 54 | 3.0 |
 | one element in `forEach` | 70 | 101 | 2.0 |
 
-WebAssembly is still interpreted, and regular expressions are too.
-
 ## What it doesn't have
 
-- Machine code for WebAssembly and regular expressions.
+- Machine code of its own for WebAssembly's vectors: each instruction on them
+  is a call of the engine.
 - `Intl` and `Temporal`. The browser adds a small `Intl` for English.
 - In TypeScript: decorators, JSX, CommonJS forms.
 - Real threads that share memory: `SharedArrayBuffer` and `Atomics` work, but
@@ -122,8 +152,9 @@ time, which finds values that something forgot to keep; with
 Machine code is tested by making it at once instead of after a while
 (`--features eager`): the whole suite passes that way too, on x86-64 and, in
 an emulator, on ARM. `tests/programs/random.js` writes random programs that
-are mean to a compiler that guesses; what they print is compared with and
-without machine code, and with Node.
+are mean to a compiler that guesses, and `random-regexps.js` tries random
+regular expressions; what they print is compared with and without machine
+code, and with Node.
 
 The one that fails, `assign-to-global-undefined.js` in strict mode, wants an
 error for a variable that disappears between two halves of one assignment.

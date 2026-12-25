@@ -31,6 +31,12 @@ fn endless_programs_end() {
         "const f = () => { try { f(); } finally { f(); } }; f();",
         "function* g() { for (;;) yield; } for (const x of g());",
         "/^(a|a?)+$/.test('a'.repeat(40) + 'b');",
+        // The same once expressions have machine code.
+        "const r = /^(a|a?)+$/; for (let i = 0; i < 50; i++) r.test('a'); r.test('a'.repeat(40) + 'b');",
+        "const r = /a.*?b.*c/; for (let i = 0; i < 50; i++) r.test('abc'); for (;;) r.test('ab'.repeat(1 << 19));",
+        "const r = /(?:a+)+?\\1x/; for (let i = 0; i < 50; i++) r.test('ax'); r.test('a'.repeat(1 << 20));",
+        "const r = /(?=(x*))*y|(?:(x?)(x*))+z/; for (let i = 0; i < 50; i++) r.test('z'); for (;;) r.test('x'.repeat(5000));",
+        "const s = '\\u0416'.repeat(60) + 'b'; for (;;) /^(\\u0416|\\u0416?)+$/.test(s);",
         "'a'.repeat(1 << 20).split('').sort(() => { for (;;); });",
         "new Proxy({}, { get: () => { for (;;); } }).x;",
         "let n = 3n; for (;;) n = n * n;",

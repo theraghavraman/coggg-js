@@ -2,15 +2,15 @@
 //! functions, `run` runs them, and `api` is what programs see of it.
 
 mod api;
-mod code;
+pub(crate) mod code;
 mod compile;
 mod instance;
-mod module;
+pub(crate) mod module;
 mod num;
-mod run;
+pub(crate) mod run;
 mod simd;
 mod strings;
-mod types;
+pub(crate) mod types;
 
 pub use api::setup;
 pub use instance::Found;
@@ -170,9 +170,15 @@ pub struct Instance {
     pub dropped: RefCell<Vec<bool>>,
     /// The objects of globals that nobody sees change, once there are any.
     pub shown: RefCell<Vec<(u32, ObjId)>>,
+    /// For machine code: where the globals are that others see.
+    pub places: crate::jit::wa::Places,
 }
 
 impl Instance {
+    /// How many globals of its own it has by now.
+    fn globals_there(&self) -> usize {
+        self.globals.borrow().len()
+    }
     fn trace(&self, m: &mut Marker) {
         m.objs.extend(self.funcs.borrow().iter().flatten());
         for all in [&self.tables, &self.memories, &self.tags, &self.shared] {

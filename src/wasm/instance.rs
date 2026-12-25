@@ -592,6 +592,7 @@ impl Vm {
             elems: Default::default(),
             dropped: RefCell::new(vec![false; m.datas.len()]),
             shown: Default::default(),
+            places: Default::default(),
         });
         self.heap.obj_mut(me).kind = Kind::Wasm(Box::new(WasmObj::Instance(inst.clone())));
         let (mut funcs, mut globals) = (0, 0);

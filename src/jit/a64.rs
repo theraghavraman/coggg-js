@@ -175,12 +175,18 @@ impl Asm {
             self.rrr(0x0B00_0000 | w, d, s, T1);
         }
     }
+    pub fn sub64(&mut self, d: G, s: G) {
+        self.rrr(0xCB00_0000, d, d, s);
+    }
     pub fn add64_imm(&mut self, d: G, s: G, v: i32) {
         self.add_imm(true, false, d, s, v);
     }
     pub fn shl64(&mut self, d: G, by: u8) {
         let by = by as u32 & 63;
         self.rr(0xD340_0000 | ((64 - by) & 63) << 16 | (63 - by) << 10, d, d);
+    }
+    pub fn shr64(&mut self, d: G, by: u8) {
+        self.rr(0xD340_FC00 | (by as u32 & 63) << 16, d, d);
     }
     pub fn op32(&mut self, op: Alu, d: G, a: G, b: G) {
         let code = match op {
@@ -272,6 +278,9 @@ impl Asm {
             self.add_imm(false, true, ZERO, a, -v);
         }
     }
+    pub fn cmp64(&mut self, a: G, b: G) {
+        self.rrr(0xEB00_0000, ZERO, a, b);
+    }
     pub fn cmp64_zero(&mut self, a: G) {
         self.rr(0xF100_0000, ZERO, a);
     }
@@ -294,6 +303,7 @@ impl Asm {
             Cond::AboveEq => 2,
             Cond::Below => 3,
             Cond::Above => 8,
+            Cond::BelowEq => 9,
             Cond::Ge => 10,
             Cond::Lt => 11,
             Cond::Gt => 12,
@@ -340,6 +350,11 @@ impl Asm {
         self.add_imm(true, true, T0, T0, if up { 1 } else { -1 });
         self.store(Width::W64, T0, b, off);
     }
+    pub fn add_mem(&mut self, b: G, off: i32, v: i32) {
+        self.load(Width::W64, T0, b, off);
+        self.add_imm(true, false, T0, T0, v);
+        self.store(Width::W64, T0, b, off);
+    }
     pub fn count32_down(&mut self, b: G, off: i32) {
         self.load(Width::W32, T0, b, off);
         self.add_imm(false, true, T0, T0, -1);
@@ -384,6 +399,7 @@ impl Asm {
             Round::Down => 0x1E65_4000,
             Round::Up => 0x1E64_C000,
             Round::Zero => 0x1E65_C000,
+            Round::Even => 0x1E64_4000,
         };
         self.rr(code, d, s);
     }
@@ -543,5 +559,201 @@ impl Asm {
         let old = [0, 1, 2, 3].map(|i| self.buf[at + i]);
         let new = u32::from_le_bytes(old) | bits;
         self.buf[at..at + 4].copy_from_slice(&new.to_le_bytes());
+    }
+}
+
+/// What WebAssembly needs besides.
+impl Asm {
+    pub fn load_x(&mut self, w: Width, wide: bool, d: G, b: G, i: G, off: i32) {
+        self.rrr(0x8B00_0000, T0, b, i);
+        let (op, size) = match w {
+            Width::W64 => (0xF940_0000, 3),
+            Width::W32 if wide => (0xB980_0000, 2),
+            Width::W32 => (0xB940_0000, 2),
+            Width::U16 => (0x7940_0000, 1),
+            Width::S16 if wide => (0x7980_0000, 1),
+            Width::S16 => (0x79C0_0000, 1),
+            Width::U8 => (0x3940_0000, 0),
+            Width::S8 if wide => (0x3980_0000, 0),
+            Width::S8 => (0x39C0_0000, 0),
+        };
+        self.memory(op, size, d, T0, off);
+    }
+    pub fn store_x(&mut self, w: Width, s: G, b: G, i: G, off: i32) {
+        self.rrr(0x8B00_0000, T0, b, i);
+        self.store(w, s, T0, off);
+    }
+    pub fn fload_x(&mut self, double: bool, d: F, b: G, i: G, off: i32) {
+        self.rrr(0x8B00_0000, T0, b, i);
+        let (op, size) = if double {
+            (0xFD40_0000, 3)
+        } else {
+            (0xBD40_0000, 2)
+        };
+        self.memory(op, size, d, T0, off);
+    }
+    pub fn fstore_x(&mut self, double: bool, s: F, b: G, i: G, off: i32) {
+        self.rrr(0x8B00_0000, T0, b, i);
+        let (op, size) = if double {
+            (0xFD00_0000, 3)
+        } else {
+            (0xBD00_0000, 2)
+        };
+        self.memory(op, size, s, T0, off);
+    }
+
+    pub fn op64(&mut self, op: Alu, d: G, a: G, b: G) {
+        let code = match op {
+            Alu::Add => 0x8B00_0000,
+            Alu::Sub => 0xCB00_0000,
+            Alu::And => 0x8A00_0000,
+            Alu::Or => 0xAA00_0000,
+            Alu::Xor => 0xCA00_0000,
+            Alu::Mul => 0x9B00_7C00,
+        };
+        self.rrr(code, d, a, b);
+    }
+    pub fn op64_imm(&mut self, op: Alu, d: G, a: G, v: i32) {
+        match op {
+            Alu::Add => self.add_imm(true, false, d, a, v),
+            Alu::Sub if v != i32::MIN => self.add_imm(true, false, d, a, -v),
+            _ => {
+                self.imm(T0, v as i64 as u64);
+                self.op64(op, d, a, T0);
+            }
+        }
+    }
+    fn wide(wide: bool) -> u32 {
+        (wide as u32) << 31
+    }
+    pub fn shift(&mut self, wide: bool, op: Sh, d: G, a: G, b: G) {
+        let code = match op {
+            Sh::Left => 0x1AC0_2000,
+            Sh::Right => 0x1AC0_2400,
+            Sh::Signed => 0x1AC0_2800,
+        };
+        self.rrr(code | Self::wide(wide), d, a, b);
+    }
+    pub fn shift_imm(&mut self, wide: bool, op: Sh, d: G, a: G, by: u8) {
+        if !wide {
+            return self.shift32_imm(op, d, a, by);
+        }
+        let by = by as u32 & 63;
+        let code = match op {
+            _ if by == 0 => return self.mov(d, a),
+            Sh::Left => 0xD340_0000 | (64 - by) << 16 | (63 - by) << 10,
+            Sh::Right => 0xD340_FC00 | by << 16,
+            Sh::Signed => 0x9340_FC00 | by << 16,
+        };
+        self.rr(code, d, a);
+    }
+    pub fn turn(&mut self, wide: bool, left: bool, d: G, a: G, b: G) {
+        let w = Self::wide(wide);
+        let by = if left {
+            self.rrr(0x4B00_0000 | w, T0, ZERO, b);
+            T0
+        } else {
+            b
+        };
+        self.rrr(0x1AC0_2C00 | w, d, a, by);
+    }
+    pub fn turn_imm(&mut self, wide: bool, d: G, a: G, by: u8) {
+        let n = if wide { 64 } else { 32 };
+        // To the left, which is to the right by the rest.
+        let by = (n - by as u32 % n) % n;
+        let code = if wide { 0x93C0_0000 } else { 0x1380_0000 };
+        self.rrr(code | by << 10, d, a, a);
+    }
+    pub fn divide(&mut self, wide: bool, signed: bool, rest: bool, d: G, a: G, b: G) {
+        let w = Self::wide(wide);
+        let to = if rest { T0 } else { d };
+        self.rrr(0x1AC0_0800 | w | (signed as u32) << 10, to, a, b);
+        if rest {
+            self.rrr(0x1B00_8000 | w | (a as u32) << 10, d, T0, b);
+        }
+    }
+    pub fn counts_bits() -> bool {
+        true
+    }
+    pub fn leading_zeros(&mut self, wide: bool, d: G, s: G) {
+        self.rr(0x5AC0_1000 | Self::wide(wide), d, s);
+    }
+    pub fn trailing_zeros(&mut self, wide: bool, d: G, s: G) {
+        self.rr(0x5AC0_0000 | Self::wide(wide), d, s);
+        self.leading_zeros(wide, d, d);
+    }
+    pub fn ones(&mut self, d: G, s: G) {
+        self.fbits(TF, s);
+        self.rr(0x0E20_5800, TF, TF);
+        self.rr(0x0E31_B800, TF, TF);
+        self.rr(0x1E26_0000, d, TF);
+    }
+    pub fn extend(&mut self, wide: bool, bits: u8, d: G, s: G) {
+        let w = if wide || bits == 32 { 0x8040_0000 } else { 0 };
+        self.rr(0x1300_0000 | w | (bits as u32 - 1) << 10, d, s);
+    }
+    pub fn cmp64_imm(&mut self, a: G, v: i32) {
+        if v == i32::MIN {
+            self.imm(T1, v as i64 as u64);
+            self.cmp64(a, T1);
+        } else if v == 0 {
+            self.cmp64_zero(a);
+        } else {
+            self.add_imm(true, true, ZERO, a, -v);
+        }
+    }
+    pub fn move_if(&mut self, c: Cond, d: G, s: G) {
+        self.rrr(0x9A80_0000 | Self::code(c) << 12, d, s, d);
+    }
+
+    pub fn fop32(&mut self, op: Fop, d: F, a: F, b: F) {
+        let code = match op {
+            Fop::Add => 0x1E20_2800,
+            Fop::Sub => 0x1E20_3800,
+            Fop::Mul => 0x1E20_0800,
+            Fop::Div => 0x1E20_1800,
+        };
+        self.rrr(code, d, a, b);
+    }
+    pub fn fsqrt32(&mut self, d: F, s: F) {
+        self.rr(0x1E21_C000, d, s);
+    }
+    pub fn fround32(&mut self, r: Round, d: F, s: F) {
+        let code = match r {
+            Round::Down => 0x1E25_4000,
+            Round::Up => 0x1E24_C000,
+            Round::Zero => 0x1E25_C000,
+            Round::Even => 0x1E24_4000,
+        };
+        self.rr(code, d, s);
+    }
+    pub fn widen(&mut self, d: F, s: F) {
+        self.rr(0x1E22_C000, d, s);
+    }
+    pub fn narrow(&mut self, d: F, s: F) {
+        self.rr(0x1E62_4000, d, s);
+    }
+    fn double(double: bool) -> u32 {
+        (double as u32) << 22
+    }
+    pub fn fchoose(&mut self, double: bool, max: bool, d: F, a: F, b: F) {
+        let code = if max { 0x1E20_4800 } else { 0x1E20_5800 };
+        self.rrr(code | Self::double(double), d, a, b);
+    }
+    pub fn from_wide(&mut self, double: bool, d: F, s: G) {
+        self.rr(0x9E22_0000 | Self::double(double), d, s);
+    }
+    pub fn truncate(&mut self, double: bool, d: G, s: F, t: Label) {
+        self.rrr(0x1E20_2000 | Self::double(double), 0, s, s);
+        self.near(VS, t);
+        self.rr(0x9E38_0000 | Self::double(double), d, s);
+        // Too large ones have become the largest or smallest there is.
+        self.add_imm(true, true, ZERO, d, -1);
+        self.rr(0xBA41_7801, 0, d);
+        self.near(VS, t);
+    }
+    pub fn fjump32(&mut self, r: Rel, a: F, b: F, t: Label) {
+        self.rrr(0x1E20_2000, 0, a, b);
+        self.near(Self::rel(r), t);
     }
 }
