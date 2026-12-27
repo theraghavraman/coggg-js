@@ -1,0 +1,35 @@
+name: Retry macOS
+
+# GitHub cancels a job that no computer has taken after 15 minutes, which
+# happens with macOS when many ask at once. Nothing was tested then, so the
+# job is asked for again, up to four times. A job that ran and failed is left
+# as it is.
+on:
+  workflow_run:
+    workflows: [Test]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt < 5
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask again for the macOS jobs that never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+        run: |
+          gh api "$RUN/jobs?per_page=100" --jq '
+            .jobs[]
+            | select(.name | startswith("macos"))
+            | select(.conclusion == "cancelled" and (.runner_name // "") == "")
+            | .id' > jobs.txt
+          while read -r id; do
+            echo "no computer took job $id: asking again"
+            gh api -X POST "repos/${{ github.repository }}/actions/jobs/$id/rerun"
+          done < jobs.txt
