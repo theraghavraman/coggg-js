@@ -130,10 +130,11 @@ impl Frames {
     pub fn leave(&mut self) {
         self.len -= 1;
     }
-    /// Have room for one more, so that machine code needn't ask for it.
+    /// Have room for one more and some besides, so that machine code needn't
+    /// ask for it.
     #[cfg(feature = "jit")]
-    pub(crate) fn room(&mut self, nothing: &Rc<Code>, most: usize) {
-        if self.all.len() <= self.len && self.len < most {
+    pub(crate) fn room(&mut self, nothing: &Rc<Code>, besides: usize) {
+        if self.all.len() <= self.len + besides {
             for _ in 0..32 {
                 self.all.push(Frame::blank(nothing));
             }
@@ -305,6 +306,10 @@ pub trait Host {
         } else {
             println!("{text}");
         }
+    }
+    /// The name of the time zone, if the system tells it.
+    fn zone_name(&mut self) -> Option<String> {
+        crate::date::system_zone()
     }
     fn now(&mut self) -> f64 {
         use std::time::{SystemTime, UNIX_EPOCH};
@@ -780,7 +785,11 @@ impl Vm {
         self.fuel = FUEL;
         self.temps.truncate(self.temps_from);
         if self.heap.bytes > self.heap.collect_at {
-            self.collect();
+            let whole = self.heap.wants_whole();
+            self.collect_some(whole);
+            if self.heap.bytes > self.limits.heap && !whole {
+                self.collect();
+            }
             if self.heap.bytes > self.limits.heap {
                 return self.stop("too much memory");
             }
@@ -848,7 +857,14 @@ impl Vm {
     }
 
     pub fn collect(&mut self) {
+        self.collect_some(true);
+    }
+
+    /// Take back memory nobody uses: all of it, or what is new.
+    fn collect_some(&mut self, whole: bool) {
         self.collections += 1;
+        #[cfg(feature = "stats")]
+        let begun = (Instant::now(), self.heap.bytes);
         self.frames.tidy();
         let mut top = self.sp;
         if let Some(f) = self.frames.last() {
@@ -881,7 +897,7 @@ impl Vm {
             worlds,
             ..
         } = self;
-        let due = heap.collect(&mut |which, m| {
+        let due = heap.collect(whole, &mut |which, m| {
             worlds.trace(which, m);
             if which.is_some() {
                 return;
@@ -919,9 +935,22 @@ impl Vm {
             wasm.trace(m);
             internal.values().for_each(|v| m.value(v));
         });
-        let used = &self.heap.realms;
-        self.worlds.forget(&|r| used.get(r as usize) == Some(&true));
+        if whole {
+            let used = &self.heap.realms;
+            self.worlds.forget(&|r| used.get(r as usize) == Some(&true));
+        }
         self.unpin();
+        #[cfg(feature = "stats")]
+        if std::env::var_os("CJS_GC").is_some() {
+            eprintln!(
+                "gc {} {:.2} ms, {} -> {} KB, of {} objects",
+                if whole { "whole" } else { "young" },
+                begun.0.elapsed().as_secs_f64() * 1e3,
+                begun.1 >> 10,
+                self.heap.bytes >> 10,
+                self.heap.objs.len(),
+            );
+        }
         for (f, v) in due {
             self.jobs.push_back(Job::Call(Value::Obj(f), vec![v]));
         }
@@ -1091,7 +1120,7 @@ impl Vm {
                 c.settle(p.realm.get());
                 c.plain = p.is_gen || !p.is_async;
                 c.quick = c.plain && !c.extra;
-                c.jit.callable(c.quick, c.old_this, c.realm);
+                c.jit.callable(c.plain, c.old_this, c.realm);
                 self.heap.bytes += c.ops.len() * 16;
                 #[cfg(feature = "stats")]
                 if std::env::var("CJS_CODE").is_ok() {
@@ -1194,7 +1223,8 @@ impl Vm {
             return self.range_error("Maximum call stack size exceeded");
         }
         let params = code.params as usize;
-        self.reserve(at + argc.max(WINDOW) + 1)?;
+        // A function that is done in place has its registers behind.
+        self.reserve(at + argc.max(WINDOW) + WINDOW + 1)?;
         if code.old_this {
             match &self.stack[at] {
                 Value::Obj(_) => {}

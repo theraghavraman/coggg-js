@@ -39,3 +39,11 @@ closures: 5 6 2999
 switch: one text none more object bigint
 clamped: [0,2,2,0,254,255,255,255,0,255,0,0,255,0,255,99,255,0]
 inverted: 255,254,1,0,
+old: 44850000 44850000 299000 44850000 44850000 x299000 44850000 299000
+named: [undefined/4,a/1,undefined/3,undefined/b,f/2,undefined/2]
+named: [undefined/4,a/1,undefined/3,undefined/b,f/2,undefined/2]
+named: S/1
+named: undefined/1
+add: [{"k17":1,"a":6,"b":6},{"k18":1,"a":6,"b":6},{"k19":1,"a":6,"b":6}]
+setter: {"z":82,"b":4} {"a":4,"b":4} {"a":1} {"b":4} [1]
+many: 3:7230:8|2|48|undefined|13271

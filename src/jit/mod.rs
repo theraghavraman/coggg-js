@@ -24,6 +24,7 @@ mod a64;
 mod asm;
 mod comp;
 mod flow;
+mod inline;
 mod layout;
 mod mem;
 pub(crate) mod re;
@@ -100,6 +101,8 @@ const LONG: u16 = 2;
 const TEXT: u16 = 4;
 /// Elements are put at the end.
 const APPEND: u16 = 8;
+/// Reading a property of an object, though there were texts before.
+const THINGS: u16 = APPEND;
 /// Too many different shapes.
 const MANY: u16 = 16;
 /// Values aren't always of the kind the first ones were.
@@ -149,6 +152,8 @@ enum What {
     Op,
     /// Another kind of value, or another function.
     Guess,
+    /// It isn't text.
+    Text,
     Shape,
     Element,
     Global,
@@ -163,7 +168,11 @@ enum What {
 #[derive(Debug)]
 struct Exit {
     pc: u32,
+    /// The function it is in, if that is done in place.
+    unit: u16,
     what: What,
+    /// What was known about the instruction when the code was made.
+    had: u16,
     count: Cell<u32>,
 }
 
@@ -177,6 +186,9 @@ struct Version {
     /// Functions it calls, and their code, which stays with it.
     pins: Vec<u32>,
     _codes: Vec<Rc<Code>>,
+    /// Functions done in place, after this one. Machine code has their
+    /// addresses.
+    units: Box<[inline::Unit]>,
 }
 
 /// What is known about a function besides its instructions.
@@ -197,11 +209,11 @@ struct Learned {
 }
 
 impl Learned {
-    fn wide_head(&self, t: usize, r: usize) -> bool {
-        self.wide.contains(&(t as u32, r as u8))
+    fn wide_head(&self, t: u32, r: usize) -> bool {
+        self.wide.contains(&(t, r as u8))
     }
-    fn odd_head(&self, t: usize, r: usize) -> bool {
-        self.odd.contains(&(t as u32, r as u8))
+    fn odd_head(&self, t: u32, r: usize) -> bool {
+        self.odd.contains(&(t, r as u8))
     }
     fn hints(&mut self, n: usize) -> &mut Vec<u16> {
         if self.hints.is_empty() {
@@ -225,6 +237,10 @@ pub struct CodeJit {
     waited: Cell<bool>,
     versions: Cell<u32>,
     learned: RefCell<Option<Box<Learned>>>,
+    /// Whether it can be done in place of a call, once somebody asked.
+    small: Cell<Option<bool>>,
+    /// How it passes its arguments on, the same way.
+    pass: Cell<Option<Option<inline::Pass>>>,
 }
 
 impl Default for CodeJit {
@@ -236,6 +252,8 @@ impl Default for CodeJit {
             waited: Cell::new(false),
             versions: Cell::new(0),
             learned: RefCell::default(),
+            small: Cell::new(None),
+            pass: Cell::new(None),
         }
     }
 }
@@ -611,8 +629,9 @@ impl Vm {
             let (n, size) = (j.versions.get(), done.code.len());
             let ops = code.ops.len();
             eprintln!(
-                "made: line {line}, version {n}, {ops} -> {size}, epoch {}",
-                self.heap.epoch
+                "made: line {line}, version {n}, {ops} -> {size}, epoch {}, at {:x}",
+                self.heap.epoch,
+                piece.at(0)
             );
         }
         #[cfg(feature = "stats")]
@@ -625,6 +644,7 @@ impl Vm {
         v.exits = done.exits;
         v.pins = done.pins;
         v._codes = done.codes;
+        v.units = done.units;
         v.loops = done.loops;
         v.loops.sort_unstable();
         l.versions.push(v);
@@ -660,6 +680,7 @@ impl Vm {
                     if argc < params {
                         self.stack[base + 1 + argc..=base + params].fill(Value::Undefined);
                     }
+                    self.take_extra();
                     if self.fuel == 0 || self.heap.bytes > self.heap.collect_at {
                         self.pc = 0;
                         self.sp = base + registers;
@@ -744,7 +765,7 @@ impl Vm {
     /// Tell machine code where things are now.
     fn sync(&mut self) {
         let most = self.limits.frames;
-        self.frames.room(&self.nothing, most);
+        self.frames.room(&self.nothing, inline::DEEPEST);
         let base = self.frames.top().base as usize;
         let n = self.frames.len();
         let (frames, all) = self.frames.raw();
@@ -752,6 +773,8 @@ impl Vm {
         // and a function has a window of registers on the stack.
         unsafe {
             self.jit.frame = frames.add(n - 1);
+            // Some are left over for functions done in place.
+            let all = all - inline::DEEPEST;
             self.jit.last_frame = frames.add(all.min(most).max(n) - 1);
             let stack = self.stack.as_mut_ptr();
             self.jit.regs = stack.add(base);
@@ -768,6 +791,17 @@ impl Vm {
         let v = unsafe { &*self.jit.version };
         let e = &v.exits[i];
         let (pc, what) = (e.pc as usize, e.what);
+        let whole = self.frames.top().code.clone();
+        let unit = &v.units[e.unit as usize];
+        self.step_out(&v.units, e.unit as usize);
+        if let Some(p) = unit.pass.filter(|p| e.pc <= p.call) {
+            self.make_passed(unit, &p, e.pc);
+            // It isn't as easy as it looked: call it next time.
+            let caller = v.units[unit.parent as usize].code.clone();
+            let mut l = caller.jit.learned.borrow_mut();
+            let l = l.get_or_insert_default();
+            l.hints(caller.ops.len())[unit.call as usize] |= GENERAL;
+        }
         let f = self.frames.top();
         f.pc = e.pc;
         if what == What::Return {
@@ -775,20 +809,35 @@ impl Vm {
         }
         let base = f.base as usize;
         let code = f.code.clone();
-        let j = &code.jit;
+        // What runs is the code of the function that others are part of.
+        let j = &whole.jit;
         let n = e.count.get() + 1;
         e.count.set(n);
         let late = j.versions.get() > MANY_VERSIONS;
         if n < PATIENCE && !(late && n > 2) || j.versions.get() >= MOST_VERSIONS {
             return;
         }
-        let r = |r: u8| &self.stack[base + r as usize];
-        let mut l = j.learned.borrow_mut();
+        // At the heads of loops registers are counted from the first one's.
+        let first = base - v.units[e.unit as usize].at as usize;
+        let r = |r: u8| &self.stack[first + r as usize];
+        let head = matches!(what, What::Head(..) | What::Enter(..));
+        let from = if head { &whole } else { &code };
+        // An older version may still be under way, when a function calls
+        // itself. What is wrong there may be known by now.
+        let old = {
+            let l = whole.jit.learned.borrow();
+            let last = l.as_ref().and_then(|l| l.versions.last());
+            !last.is_some_and(|x| std::ptr::eq(&**x, v))
+        };
+        let mut l = from.jit.learned.borrow_mut();
         let l = l.get_or_insert_default();
         let num = |v: &Value| matches!(v, Value::Num(_));
         match what {
             What::Head(t, x) | What::Enter(t, x) => {
                 let at = (t, x);
+                if old && (l.wide.contains(&at) || l.odd.contains(&at)) {
+                    return;
+                }
                 if !num(r(x)) || !l.wide.insert(at) {
                     l.odd.insert(at);
                 }
@@ -797,18 +846,29 @@ impl Vm {
                 let h = match what {
                     What::Wide => WIDE,
                     What::Guess => GENERAL,
+                    What::Text => match code.ops[pc] {
+                        Op::Get { o, .. } | Op::Length { o, .. }
+                            if matches!(self.stack[base + o as usize], Value::Obj(_)) =>
+                        {
+                            THINGS
+                        }
+                        _ => LONG,
+                    },
                     What::Shape => self.shape_hint(&code, pc, base, l),
                     What::Op | What::Element => self.op_hint(code.ops[pc], base),
                     _ => LONG,
                 };
-                let old = &mut l.hints(code.ops.len())[pc];
+                let hint = &mut l.hints(code.ops.len())[pc];
+                if old && *hint & h == h {
+                    return;
+                }
                 // If that didn't help, nothing will. Late ones give up at once.
-                if h == 0 && *old & AGAIN_MASK != AGAIN_MASK {
-                    *old += AGAIN;
-                } else if *old & h == h || late {
-                    note(old, LONG);
+                if h == 0 && *hint & AGAIN_MASK != AGAIN_MASK {
+                    *hint += AGAIN;
+                } else if e.had & h == h || late {
+                    note(hint, LONG);
                 } else {
-                    note(old, h);
+                    note(hint, h);
                 }
             }
         }
@@ -818,13 +878,77 @@ impl Vm {
                 .source
                 .as_ref()
                 .map_or((0, 0), |s| s.place(code.place(pc)));
-            eprintln!("left: {:?} {what:?} at {pc} (line {line})", code.ops[pc]);
+            let o = match code.ops[pc] {
+                Op::Get { o, .. } => {
+                    let v = self.stack[base + o as usize].clone();
+                    Some(self.inspect(&v))
+                }
+                _ => None,
+            };
+            eprintln!(
+                "left: {:?} {what:?} at {pc} (line {line}) {o:.60?} old {old} hint {:x}",
+                code.ops[pc], e.had
+            );
         }
         // Until there is new code, the interpreter runs it for a while.
         j.entry.set(0);
         let found = what == What::Shape;
-        let cold = cold(&code);
+        let cold = cold(&whole);
         j.heat.set(if found { cold / 2 } else { cold / 10 });
+    }
+
+    /// The function on top was called from machine code. If it can use more
+    /// arguments than it has parameters, put the others aside, before their
+    /// places are used for something else.
+    fn take_extra(&mut self) {
+        let f = self.frames.top();
+        let (params, argc) = (f.code.params as usize, f.argc as usize);
+        let taken = f.more.as_ref().is_some_and(|m| !m.extra.is_empty());
+        if f.code.extra && argc > params && !taken {
+            let at = f.base as usize + 1;
+            f.more().extra = self.stack[at + params..at + argc].to_vec();
+        }
+    }
+
+    /// The interpreter goes on in a function before that has passed on its
+    /// arguments: it needs the object they are in.
+    fn make_passed(&mut self, u: &inline::Unit, p: &inline::Pass, pc: u32) {
+        let f = self.frames.top();
+        let base = f.base as usize;
+        let from = base + p.to as usize;
+        let given = &self.stack[from..from + u.argc as usize];
+        let params = (u.code.params as usize).min(given.len());
+        let extra = given[params..].to_vec();
+        if !extra.is_empty() {
+            f.more().extra = extra;
+        }
+        if pc > p.made {
+            let o = Value::Obj(self.make_arguments(p.mapped));
+            if pc > p.moved {
+                self.stack[from] = o.clone();
+            }
+            self.stack[base + p.reg as usize] = o;
+        }
+    }
+
+    /// The interpreter goes on in a function that was done in place: put
+    /// those it is in on the list of frames.
+    fn step_out(&mut self, units: &[inline::Unit], u: usize) {
+        if u == 0 {
+            return;
+        }
+        let u = &units[u];
+        self.step_out(units, u.parent as usize);
+        let at = u.at - units[u.parent as usize].at;
+        let f = self.frames.top();
+        f.pc = u.call + 1;
+        let base = f.base + at;
+        let next = self.frames.one_more();
+        next.code = u.code.clone();
+        (next.more, next.back, next.pc) = (None, 0, 0);
+        (next.base, next.env, next.func) = (base, u.env, u.func);
+        (next.target, next.argc, next.ret) = (u.target, u.argc, u.ret);
+        next.flags = u.target.map_or(0, |_| CONSTRUCT);
     }
 
     fn shape_hint(&self, code: &Code, pc: usize, base: usize, l: &mut Learned) -> u16 {
@@ -846,8 +970,12 @@ impl Vm {
         let all = l.pics.entry(ic).or_default();
         // It was done a few times by now. If there is still nothing to go
         // by, there never will be.
-        if c.shape == u32::MAX || (c.holder != OWN && c.epoch != self.heap.epoch) {
+        if c.shape == u32::MAX {
             return LONG;
+        }
+        // Prototypes have changed since.
+        if c.holder != OWN && c.epoch != self.heap.epoch {
+            return 0;
         }
         if !all.iter().any(|x| x.shape == c.shape) {
             all.push(c);
@@ -1162,6 +1290,14 @@ impl Vm {
     }
     /// The accessor that a property is, wherever it is inherited from.
     fn accessor_of(&mut self, start: ObjId, k: Key) -> Option<Accessor> {
+        if let Key::Str(name) = k {
+            if let Some(p) = self.heap.place_of(start, name) {
+                return match self.heap.at_place(start, p) {
+                    Value::Accessor(a) => Some(**a),
+                    _ => None,
+                };
+            }
+        }
         let mut at = start;
         loop {
             let x = self.heap.obj(at);
@@ -1180,12 +1316,15 @@ impl Vm {
 
     /// Short ways for some of the engine's own functions.
     #[inline(always)]
-    fn known_call(&mut self, k: Known, pc: usize) -> Option<()> {
-        #[cfg(feature = "stats")]
-        crate::stats::asked("known", &self.frames.top().code, pc);
+    fn known_call(&mut self, k: Known, pc: usize, unit: Option<&inline::Unit>) -> Option<()> {
         let f = self.frames.top();
-        let base = f.base as usize;
-        let Op::Call { d, base: b, n } = f.code.ops[pc] else {
+        let (base, code) = match unit {
+            None => (f.base as usize, &f.code),
+            Some(u) => ((f.base + u.at) as usize, &u.code),
+        };
+        #[cfg(feature = "stats")]
+        crate::stats::asked("known", code, pc);
+        let Op::Call { d, base: b, n } = code.ops[pc] else {
             return None;
         };
         // The arguments are after `this`.
@@ -1212,9 +1351,10 @@ impl Vm {
                 }
                 let (o, v) = (*o, self.stack[at + 1].clone());
                 let x = &mut self.heap.obj_mut(o).elems;
+                let before = x.capacity();
                 x.push(v);
-                let n = x.len();
-                self.heap.bytes += 16;
+                let (n, more) = (x.len(), x.capacity() - before);
+                self.heap.bytes += more * 16;
                 Value::Num(n as f64)
             }
             (Known::Pop, Value::Obj(o)) => {
@@ -1332,11 +1472,13 @@ impl Vm {
 
     /// Things that run nothing of the program's and need no more memory
     /// collected. `None` if it is more than that; then nothing has happened.
-    fn light(&mut self, pc: usize) -> Option<()> {
+    fn light(&mut self, pc: usize, unit: Option<&inline::Unit>) -> Option<()> {
         use Op::*;
         let f = self.frames.top();
-        let (base, env) = (f.base as usize, f.env);
-        let code = &*f.code as *const Code;
+        let (base, env, code) = match unit {
+            None => (f.base as usize, f.env, &*f.code as *const Code),
+            Some(u) => ((f.base + u.at) as usize, u.env, &*u.code as *const Code),
+        };
         // SAFETY: the function is under way, so its code stays.
         let code = unsafe { &*code };
         macro_rules! r {
@@ -1348,6 +1490,25 @@ impl Vm {
         #[cfg(feature = "stats")]
         crate::stats::asked("light", code, pc);
         match op {
+            Call { base: b, .. } => {
+                let Value::Obj(f) = r!(b) else {
+                    return None;
+                };
+                let k = self.jit.known.iter().find(|k| k.0 == f.0)?.1;
+                self.known_call(k, pc, unit)?;
+            }
+            // The object for a constructor that is done in place.
+            New { d, base: b, .. } => {
+                let Value::Obj(f) = r!(b) else {
+                    return None;
+                };
+                if self.jit.known.contains(&(f.0, Known::Array)) {
+                    r!(d) = Value::Obj(self.heap.alloc_empty_array(1));
+                    return Some(());
+                }
+                let m = self.heap.made(f)?;
+                r!(b + 1) = self.begun(&m);
+            }
             NewObject { d, room } => {
                 let shape = self.heap.plain_shape();
                 let room = room as usize;
@@ -1447,11 +1608,50 @@ impl Vm {
                 };
                 r!(d) = self.look_up(start, Key::Str(code.names[ic as usize]))?;
             }
+            Set { o, s, ic } => {
+                let Value::Obj(id) = r!(o) else {
+                    return None;
+                };
+                let (name, v) = (code.names[ic as usize], r!(s).clone());
+                let Err(v) = self.heap.set_again(id, name, v) else {
+                    return Some(());
+                };
+                // Nobody else may have a say in it.
+                let odd = flag::EXOTIC | flag::ARRAY | flag::DICT;
+                let odd = odd | flag::PROTO | flag::FIXED | flag::LAZY;
+                if self.heap.obj(id).flags & odd != 0 {
+                    return None;
+                }
+                let place = self.heap.place_of(id, name)?.0;
+                if place != crate::heap::NOWHERE && place != OWN {
+                    return None;
+                }
+                if place == OWN {
+                    let (_, attrs) = self.heap.find(id, Key::Str(name))?;
+                    if attrs & crate::heap::ACC != 0 {
+                        return None;
+                    }
+                }
+                let o = Value::Obj(id);
+                self.set_slow(code, &o, v, ic).ok()?;
+            }
             GetAt { d, o, k } => match (&r!(o), &r!(k)) {
                 (Value::Str(s), Value::Num(i)) => {
                     let at = *i as usize;
-                    if at as f64 != *i || at >= s.len() {
+                    if at as f64 != *i {
                         return None;
+                    }
+                    if at >= s.len() {
+                        // Not there; nor in what it inherits from?
+                        let p = self.heap.obj(self.heap.protos.0[P::String as usize]);
+                        let none = p.elems.is_empty() && p.flags & flag::SPARSE == 0;
+                        let usual = self.heap.proto_of(self.heap.protos.0[P::String as usize])
+                            == Some(self.heap.protos.0[P::Object as usize]);
+                        if !none || !usual || !self.plain_index() {
+                            return None;
+                        }
+                        r!(d) = Value::Undefined;
+                        return Some(());
                     }
                     let s = s.clone();
                     r!(d) = self.char_at(&s, at);
@@ -1570,6 +1770,12 @@ impl Vm {
 
     /// A property that is just a value, wherever it is inherited from.
     fn look_up(&mut self, start: ObjId, k: Key) -> Option<Value> {
+        if let Key::Str(name) = k {
+            if let Some(p) = self.heap.place_of(start, name) {
+                let v = self.heap.at_place(start, p);
+                return (!matches!(v, Value::Accessor(_))).then(|| v.clone());
+            }
+        }
         let mut at = start;
         loop {
             let x = self.heap.obj(at);
@@ -1691,6 +1897,8 @@ native! {
             let Op::Get { d, o, ic } = code.ops[pc] else {
                 return vm.long(pc, back);
             };
+            #[cfg(feature = "stats")]
+            crate::stats::asked("get", code, pc);
             let k = Key::Str(code.names[ic as usize]);
             let at = base + code.registers as usize + 1;
             let this = vm.stack[base + o as usize].clone();
@@ -1751,7 +1959,7 @@ native! {
             if !matches!(x.kind, Kind::Function(_)) {
                 let known = vm.jit.known.iter().find(|k| k.0 == id.0);
                 if n == 0 && known.is_some_and(|k| k.1 == Known::Array) {
-                    let a = vm.heap.alloc_array(Vec::new());
+                    let a = vm.heap.alloc_empty_array(1);
                     vm.stack[base + d as usize] = Value::Obj(a);
                     let r = vm.step().map(|_| Flow::Next);
                     return vm.done(r, false, 0, 0);
@@ -1819,8 +2027,15 @@ native! {
     }
 
     /// 0 if it could be done.
-    fn light(vm: *mut Vm, pc: usize) -> u32 {
-        (*vm).light(pc).is_none() as u32
+    fn light(vm: *mut Vm, pc: usize, unit: *const inline::Unit) -> u32 {
+        (*vm).light(pc, unit.as_ref()).is_none() as u32
+    }
+
+    /// This is the code of the function a frame is for.
+    fn settle(f: *mut Frame, code: usize) {
+        // The one that is there belongs to someone else.
+        let code = std::mem::ManuallyDrop::new(std::mem::transmute::<usize, Rc<Code>>(code));
+        (*f).code = Rc::clone(&code);
     }
 
     /// More room for an object's properties.
@@ -1828,9 +2043,27 @@ native! {
         (*o).slots.reserve(MORE_ROOM);
     }
 
+    /// An old object is about to be changed.
+    fn note_object(o: *mut Obj, vm: *mut Vm) {
+        let heap = &mut (*vm).heap;
+        let i = o.offset_from(heap.objs.as_ptr());
+        heap.note(ObjId(i as u32));
+    }
+    /// And an old scope.
+    fn note_scope(e: *mut Env, vm: *mut Vm) {
+        let heap = &mut (*vm).heap;
+        let i = e.offset_from(heap.envs.as_ptr());
+        heap.env_mut(EnvId(i as u32));
+    }
+
     /// What a function that is done had besides the usual.
     fn drop_more(f: *mut Frame) {
         (*f).more = None;
+    }
+
+    /// A function begins that can use more arguments than it has parameters.
+    fn take_extra(_f: *mut Frame, vm: *mut Vm) {
+        (*vm).take_extra();
     }
 
     /// Nobody uses what is there any more.
@@ -1893,8 +2126,8 @@ math! {
 macro_rules! known {
     ($($n:ident $k:ident)*) => {
         native! {$(
-            fn $n(vm: *mut Vm, pc: usize) -> u32 {
-                (*vm).known_call(Known::$k, pc).is_none() as u32
+            fn $n(vm: *mut Vm, pc: usize, unit: *const inline::Unit) -> u32 {
+                (*vm).known_call(Known::$k, pc, unit.as_ref()).is_none() as u32
             }
         )*}
         fn known_address(k: Known) -> u64 {
@@ -1929,9 +2162,13 @@ addresses! {
     above_address above
     pause_address pause
     light_address light
+    settle_address settle
     drop_address drop_value
     grow_address grow
     more_address drop_more
+    extra_address take_extra
+    note_object_address note_object
+    note_scope_address note_scope
     truthy_address truthy
     same_address same
     to_int_address to_int

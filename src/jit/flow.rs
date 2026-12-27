@@ -1,7 +1,8 @@
 //! What each instruction reads and writes, and which registers are still
 //! wanted where.
 
-use crate::code::{Code, Handler, Op, R};
+use super::inline::{effect as effect_at, Flat};
+use crate::code::{Handler, Op, R};
 
 /// A set of registers.
 #[derive(Clone, Copy, PartialEq, Default, Debug)]
@@ -19,6 +20,23 @@ impl Set {
         for r in from..to.min(256) {
             self.add(r as R);
         }
+    }
+    /// The registers in it, from the first on.
+    pub fn all(self) -> impl Iterator<Item = usize> {
+        (0..4).flat_map(move |i| {
+            let mut left = self.0[i];
+            std::iter::from_fn(move || {
+                let n = left.trailing_zeros() as usize;
+                left &= left.checked_sub(1)?;
+                Some(i * 64 + n)
+            })
+        })
+    }
+    pub fn or(&self, o: &Set) -> Set {
+        Set(std::array::from_fn(|i| self.0[i] | o.0[i]))
+    }
+    pub fn without(&self, o: &Set) -> Set {
+        Set(std::array::from_fn(|i| self.0[i] & !o.0[i]))
     }
     fn join(&mut self, o: &Set) -> bool {
         let before = *self;
@@ -237,7 +255,7 @@ pub fn target(mut op: Op) -> Option<usize> {
 
 /// For each instruction, the registers whose values may still be read from
 /// there on.
-pub fn wanted(code: &Code) -> Vec<Set> {
+pub fn wanted(code: &Flat) -> Vec<Set> {
     let n = code.ops.len();
     let mut want = vec![Set::default(); n + 1];
     // What each does, looked up once: does the next one follow, where does it
@@ -245,8 +263,9 @@ pub fn wanted(code: &Code) -> Vec<Set> {
     let does: Vec<_> = code
         .ops
         .iter()
-        .map(|&op| {
-            let e = effect(op);
+        .enumerate()
+        .map(|(pc, &op)| {
+            let e = effect_at(code, pc);
             let sure = e.sure && !e.maybe;
             let kept = Set(e.writes.0.map(|w| if sure { !w } else { u64::MAX }));
             (!ends(op), target(op), kept, e.reads)

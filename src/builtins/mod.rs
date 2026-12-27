@@ -5,6 +5,7 @@ mod bigint_date;
 mod console;
 mod function;
 mod global;
+mod intl;
 mod iterator;
 mod json;
 mod map_set;
@@ -23,6 +24,7 @@ use crate::value::*;
 use crate::vm::*;
 use std::rc::Rc;
 
+pub use intl::set_locale;
 pub use map_set::group_by;
 #[cfg(feature = "jit")]
 pub use math_number::{larger, round as math_round};
@@ -292,6 +294,7 @@ pub fn setup(vm: &mut Vm) {
     proxy_reflect::setup(vm);
     typed::setup(vm);
     global::setup(vm);
+    intl::setup(vm);
     console::setup(vm);
     crate::wasm::setup(vm);
     vm.heap.note_protos(vm.realm);

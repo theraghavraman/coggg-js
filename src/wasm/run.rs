@@ -350,7 +350,7 @@ impl Vm {
                 macro_rules! object {
                     ($s:expr) => {{
                         let v = r!($s);
-                        match refs::as_object(v).map(|o| &mut self.heap.objs[o.0 as usize].kind) {
+                        match refs::as_object(v).map(|o| &mut self.heap.obj_mut(o).kind) {
                             Some(Kind::Wasm(w)) => &mut **w,
                             _ => break Why::Trap(Trap::Null),
                         }
@@ -1281,7 +1281,7 @@ impl Vm {
         macro_rules! object {
             ($s:expr) => {{
                 let o = refs::as_object(r!($s))?;
-                match &mut self.heap.objs[o.0 as usize].kind {
+                match &mut self.heap.obj_mut(o).kind {
                     Kind::Wasm(w) => &mut **w,
                     _ => return None,
                 }

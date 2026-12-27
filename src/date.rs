@@ -376,10 +376,11 @@ fn parse_loose(s: &str) -> Option<(f64, bool)> {
 
 // ---- time zones ----
 
-/// The computer's time zone, from the files Unix systems keep.
-struct Zone {
-    /// From when on (seconds since 1970) which offset (seconds) holds.
-    changes: Vec<(i64, i64)>,
+/// A time zone, as in the files Unix systems keep.
+pub struct Zone {
+    /// From when on (seconds since 1970) which offset (seconds) holds, and
+    /// whether that is summer time.
+    changes: Vec<(i64, i64, bool)>,
     first: i64,
     /// What holds after the last change.
     rule: Option<Rule>,
@@ -519,15 +520,24 @@ fn parse_rule(s: &str) -> Option<Rule> {
     })
 }
 
+/// The part with times of 64 bits, by itself.
+pub fn zone_from(b: &[u8]) -> Option<Zone> {
+    parse_zone_from(b, 1)
+}
+
 fn parse_zone(b: &[u8]) -> Option<Zone> {
+    parse_zone_from(b, 0)
+}
+
+fn parse_zone_from(b: &[u8], part: usize) -> Option<Zone> {
     let int = |at: usize, n: usize| -> Option<i64> {
         let p = b.get(at..at + n)?;
         let start = if p[0] & 128 != 0 { -1 } else { 0 };
         Some(p.iter().fold(start, |v, x| v << 8 | *x as i64))
     };
     let mut at = 0;
-    let mut size = 4;
-    for round in 0..2 {
+    let mut size = [4, 8][part];
+    for round in part..2 {
         if b.get(at..at + 4)? != b"TZif" {
             return None;
         }
@@ -551,7 +561,8 @@ fn parse_zone(b: &[u8]) -> Option<Zone> {
         let mut changes = Vec::new();
         for i in 0..times {
             let k = *b.get(kinds + i)? as usize;
-            changes.push((int(body + i * size, size)?, offset(k)?));
+            let summer = *b.get(kinds + times + k * 6 + 4)? != 0;
+            changes.push((int(body + i * size, size)?, offset(k)?, summer));
         }
         let rule = std::str::from_utf8(b.get(end..)?)
             .ok()
@@ -567,12 +578,42 @@ fn parse_zone(b: &[u8]) -> Option<Zone> {
 
 impl Zone {
     /// Seconds ahead of UTC at a time in seconds since 1970, UTC.
-    fn at(&self, t: i64) -> i64 {
+    pub fn at(&self, t: i64) -> i64 {
+        self.look(t).0
+    }
+    /// Whether it is summer time.
+    pub fn is_summer(&self, t: i64) -> bool {
+        self.look(t).1
+    }
+    /// When the offset is another one next, or changed last before `t`.
+    pub fn change(&self, t: i64, forward: bool) -> Option<i64> {
+        let end = self.changes.last().map_or(i64::MIN, |c| c.0);
+        let mut all: Vec<i64> = self.changes.iter().map(|c| c.0).collect();
+        if let Some(Rule {
+            standard,
+            summer: Some((summer, from, to)),
+        }) = self.rule
+        {
+            let year = split((t.max(end) as f64) * 1000.0).year;
+            for y in -2..=2 {
+                all.push(from.in_year(year + y as f64) - standard);
+                all.push(to.in_year(year + y as f64) - summer);
+            }
+            all.sort_unstable();
+        }
+        let real = |c: &&i64| self.at(**c) != self.at(**c - 1);
+        match forward {
+            true => all.iter().filter(|c| **c > t).find(real).copied(),
+            false => all.iter().rev().filter(|c| **c < t).find(real).copied(),
+        }
+    }
+
+    fn look(&self, t: i64) -> (i64, bool) {
         let i = self.changes.partition_point(|c| c.0 <= t);
         if i == self.changes.len() {
             if let Some(r) = &self.rule {
                 let Some((summer, from, to)) = r.summer else {
-                    return r.standard;
+                    return (r.standard, false);
                 };
                 let year = split((t + r.standard) as f64 * 1000.0).year;
                 let a = from.in_year(year) - r.standard;
@@ -582,12 +623,15 @@ impl Zone {
                 } else {
                     t >= a || t < b
                 };
-                return if inside { summer } else { r.standard };
+                return match inside {
+                    true => (summer, true),
+                    false => (r.standard, false),
+                };
             }
         }
         match i {
-            0 => self.first,
-            i => self.changes[i - 1].1,
+            0 => (self.first, false),
+            i => (self.changes[i - 1].1, self.changes[i - 1].2),
         }
     }
 }
@@ -614,6 +658,27 @@ fn zone() -> &'static Option<Zone> {
         }
         read("/etc/localtime")
     })
+}
+
+/// What the computer's time zone is called, like `Asia/Kolkata`.
+pub fn system_zone() -> Option<String> {
+    static NAME: OnceLock<Option<String>> = OnceLock::new();
+    let find = || {
+        if let Ok(tz) = std::env::var("TZ") {
+            let tz = tz.trim_start_matches(':');
+            if !tz.is_empty() {
+                return Some(tz.into());
+            }
+        }
+        let link = std::fs::read_link("/etc/localtime").ok();
+        let link = link.as_ref().and_then(|p| p.to_str());
+        if let Some((_, name)) = link.and_then(|p| p.split_once("zoneinfo/")) {
+            return Some(name.into());
+        }
+        let text = std::fs::read_to_string("/etc/timezone").ok()?;
+        Some(text.trim().into())
+    };
+    NAME.get_or_init(find).clone()
 }
 
 /// Minutes local time is ahead of UTC at a time in milliseconds, which is

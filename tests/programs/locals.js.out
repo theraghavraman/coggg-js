@@ -1,0 +1,102 @@
+12,34,567.891 | 1,23,45,67,89,01,23,45,67,890 | -1
+12,34,567.891 | 1,23,45,67,89,01,23,45,67,890 | -1
+12,34,567.891 | 1,23,45,67,89,01,23,45,67,890 | -1
+1.234.567,891 | 12.345.678.901.234.567.890 | -1
+١٬٢٣٤٬٥٦٧٫٨٩١ | ١٢٬٣٤٥٬٦٧٨٬٩٠١٬٢٣٤٬٥٦٧٬٨٩٠ | -1
+1 234 567,891 | 12 345 678 901 234 567 890 | -1
+RangeError
+TypeError
+१२,३४,५६७.८९१ | १,२३,४५,६७,८९,०१,२३,४५,६७,८९० | -1
+26/12/2026, 11:35:09 pm
+26/12/2026
+06:05 PM
+शनिवार, 26 दिसंबर 2026
+TypeError
+Invalid Date
+1.234,5,26.12.2026, 18:05:09,,1.000.000
+1.234,5,2
+₹12,34,567.50
+26%
+I İ I İ ısparta iğne ix i%u0307%u0300%20i%u0307%u0301%20i%u0307%u0300%20j%u0307%u0301 IX iß STRASSE İ
+RangeError
+TypeError
+resume Resume résumé Résumé
+a z ä
+0
+1 9 10
+, ,_,-,$,1,a,A,a b,ab,ab,aB,Ab
+अ आ क कमल क्षत्रिय ख हिंदी हिन्दी
+gregory 600 0 December 26, 2026 0100-01-01[u-ca=gregory]
+japanese 600 0 December 26, 8 Reiwa 0100-01-01[u-ca=japanese]
+buddhist 600 0 December 26, 2569 BE -000443-01-01[u-ca=buddhist]
+roc 600 0 December 26, 115 Minguo 2011-01-01[u-ca=roc]
+indian 600 0 Pausa 5, 1948 Śaka 0178-03-22[u-ca=indian]
+persian 600 0 Dey 5, 1405 AP 0721-03-21[u-ca=persian]
+islamic-civil 600 0 Rajab 16, 1448 AH 0718-08-07[u-ca=islamic-civil]
+islamic-tbla 600 0 Rajab 17, 1448 AH 0718-08-06[u-ca=islamic-tbla]
+islamic-umalqura 600 0 Rajab 17, 1448 AH 0718-08-07[u-ca=islamic-umalqura]
+hebrew 600 0 16 Tevet 5787 -003661-08-26[u-ca=hebrew]
+coptic 600 0 Kiahk 17, 1743 AM 0383-08-31[u-ca=coptic]
+ethiopic 600 0 Tahsas 17, 2019 AM 0107-08-29[u-ca=ethiopic]
+ethioaa 600 0 Tahsas 17, 7519 AA -005393-07-19[u-ca=ethioaa]
+2019-04-30 heisei 31 2019 ce 2019
+2019-05-01 reiwa 1 2019 ce 2019
+1868-10-23 meiji 1 1868 ce 1868
+1868-10-22 ce 1868 1868 ce 1868
+-000043-03-15 bce 44 -43 bce 44
+2026-01-01[u-ca=japanese]
+RangeError
+2025-03-29[u-ca=hebrew]
+RangeError
+1970-03-08[u-ca=hebrew]
+true
+true
+true
+true
+true
+true
+true
+true
+true
+true
+true
+true
+true
+true
+true
+12/26/2026, 6:05:09 PM GMT+5:30
+शनिवार, 26 दिसंबर 2026 को 6:05:09 pm IST बजे
+26 दिसंबर
+TypeError
+12/2026
+TypeError
+Dec 26, 2026 – Jan 2, 2027
+en long 1 hour, 2 minutes, 3 seconds, 40 milliseconds | 1 year, 2 months, 3 days
+en short 1 hr, 2 min, 3 sec, 40 ms | 1 yr, 2 mths, 3 days
+en narrow 1h 2m 3s 40ms | 1y 2m 3d
+en digital 1:02:03.04 | 1 yr, 2 mths, 3 days, 0:00:00
+hi long 1 घंटा, 2 मिनट, 3 सेकंड, और 40 मिलीसेकंड | 1 वर्ष, 2 महीने, और 3 दिन
+hi short 1 घं॰, 2 मि॰, 3 से॰, 40 मि॰से॰ | 1 वर्ष, 2 माह, 3 दिन
+hi narrow 1 घं, 2 मि, 3 से 40 मि॰से॰ | 1 व, 2 माह 3 दि
+hi digital 1:02:03.04 | 1 वर्ष, 2 माह, 3 दिन, 0:00:00
+de long 1 Stunde, 2 Minuten, 3 Sekunden und 40 Millisekunden | 1 Jahr, 2 Monate und 3 Tage
+de short 1 Std., 2 Min., 3 Sek. und 40 ms | 1 J, 2 Mon. und 3 Tg.
+de narrow 1h, 2 Min., 3 Sek. und 40 ms | 1 J, 2 M und 3 T
+de digital 1:02:03,04 | 1 J, 2 Mon., 3 Tg. und 0:00:00
+TypeError
+RangeError
+TypeError
+TypeError
+TypeError
+RangeError
+RangeError
+TypeError
+TypeError
+RangeError
+RangeError
+TypeError
+RangeError
+RangeError
+TypeError
+RangeError
+[object Temporal] [object Intl] [object Temporal.ZonedDateTime] [object Intl.NumberFormat] 0 3 PlainDate add 0 {"zoned":"2026-12-26T18:05:09+05:30[Asia/Kolkata]"}

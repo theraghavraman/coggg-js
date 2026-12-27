@@ -108,6 +108,13 @@ pub enum WasmObj {
 }
 
 impl WasmObj {
+    /// Whether what it knows is shared with others, who may change it.
+    pub fn is_loose(&self) -> bool {
+        !matches!(
+            self,
+            WasmObj::Struct(..) | WasmObj::Array(..) | WasmObj::Exn(_) | WasmObj::Outside(_)
+        )
+    }
     pub fn trace(&self, m: &mut Marker) {
         match self {
             WasmObj::Module(_) | WasmObj::Tag(_) => {}

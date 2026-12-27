@@ -56,6 +56,16 @@ time is about as much as was alive then, but not before 8 MB. The roots are
 the registers of all running functions, globals, jobs that wait, and
 `vm.temps`.
 
+**Most collections are small.** An object that is alive when a collection ends
+is *old*, and stays marked. The next one looks only at the objects made since,
+from the roots and from the old objects that were written to in between; the
+others can't lead to a new one. What dies old is found by a whole collection,
+which comes when the old ones have grown by about as much as there were.
+So whatever writes a value into an object must go through the functions in
+`heap.rs`, which put an old object on the list of the changed; machine code
+does it, too. A place that forgets it shows up with `--collect-every` and with the
+random programs.
+
 Small pieces come from `alloc.rs` if the program that uses the engine says so
 (`cjs` does): lists of free pieces, one for each size and thread. Nothing in
 that file may allocate, not even `std::sync::Mutex`, which does on macOS.
@@ -122,6 +132,19 @@ checks each guess, and if one is wrong it *leaves*: `Vm::left` notes what was
 wrong, and after a dozen times the function is made anew without that guess.
 What was learned is kept in `Learned::hints`, some bits for each instruction.
 
+**Small functions are done in place** (`inline.rs`). Before a function is
+compiled, the instructions of the small functions it calls are written into its
+own list in the places of the calls. A called function's registers lie right
+behind its arguments anyway, so there they are registers with higher numbers, and
+every value is where a real call would have put it. Only the `Frame` is missing. It
+is made when someone needs it: when the interpreter has to go on inside, and around
+instructions that may call or throw. Up to six deep; `call`, `apply` and functions
+that only pass their `arguments` on are seen through.
+
+**Many kinds of objects at one place.** What an instruction has seen, up to a
+few shapes, is compared in turn; for more there is a small table for all of them,
+by shape and name.
+
 **Ways out of it**, from cheap to dear: `light`, for what needs the engine but
 can't call anything of the program's (a new object, joining strings): the
 homes stay as they are. `heavy`: do the instruction the interpreter's way;
@@ -176,6 +199,30 @@ that deals with it. It knows a few things more: a run whose characters can't
 begin what follows leaves no choices, and fixed text is compared four bytes at a
 time. What it can't do stays with the matcher: the `u` and `v` flags on text of
 16 bits, runs in a look behind, references without regard to case.
+
+## Languages and dates
+
+`Intl` and `Temporal` are written in JavaScript, in `src/intl/`. They are read when
+a program first asks for them; until then there are only their names
+(`surface.txt`), so that a program that needs neither pays nothing. `builtins/intl.rs` holds the state of their objects, asks the
+library, and gives it the data:
+
+| | |
+|---|---|
+| `locales.bin` | how each language writes numbers, dates, lists, names: CLDR, packed, each language only where it differs from its parent |
+| `order.bin` | the order of letters: CLDR's root and what languages change in it |
+| `breaks.bin` | where letters, words and sentences end: Unicode 17 |
+| `zones.bin` | time zones since 1900 and their rules: tzdata 2026f |
+
+`tools/locales/` makes them again from the published packages. Sorting in English and
+other languages without letters of their own has a quick way in Rust
+(`compare_plain`).
+
+**How it was checked.** Random calls were given to this engine and to Node 22: numbers
+are the same in 98%, dates in 96% or more, lists, plurals and relative times always,
+sorted lists in all but 2 of 12,500. Node's data
+is of another version. `Temporal` gave the same as a polyfill for it in over 99% of
+25,000 calls; most of the rest follow a newer rule. The official tests for `Intl` and `Temporal` haven't been run yet.
 
 ## Modules
 

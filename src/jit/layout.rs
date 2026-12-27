@@ -20,10 +20,13 @@ pub mod tag {
     pub const BOOL: i32 = 2;
     pub const NUM: i32 = 3;
     pub const OBJ: i32 = 4;
+    pub const SYM: i32 = 5;
     pub const EMPTY: i32 = 6;
     pub const ENV: i32 = 7;
     /// From here on, values point to something that counts its users.
     pub const STR: i32 = 8;
+    /// A getter and setter, in a property's place.
+    pub const ACCESSOR: i32 = 10;
 }
 
 /// The three words of a list.
@@ -87,6 +90,8 @@ fn find_out() -> Option<List> {
     let same = look(|| 1u8)? == l
         && look(Obj::default)? == l
         && look(Env::default)? == l
+        && look(|| 1u32)? == l
+        && size_of::<Memo>() == 32
         && look(Frame::default)? == l
         && look(|| (crate::names::LENGTH, Value::Undefined, false))? == l;
     let sizes = size_of::<Obj>() == OBJ_SIZE
@@ -110,11 +115,16 @@ fn find_out() -> Option<List> {
         (Value::Num(1.5), tag::NUM),
         (Value::Env(EnvId(5)), tag::ENV),
         (Value::Bool(true), tag::BOOL),
+        (Value::Sym(SymId(1)), tag::SYM),
     ]
     .iter()
     .all(|(v, t)| tag_of(v) == *t)
         && first(&text)? == tag::STR
         && tag_of(&Value::Big(Rc::default())) > tag::STR
+        && tag_of(&Value::Accessor(Rc::new(Accessor {
+            get: None,
+            set: None,
+        }))) == tag::ACCESSOR
         && words::<_, 2>(&Value::Num(1.5))?[1] == 1.5f64.to_bits() as usize
         && half(&Value::Obj(ObjId(0x1234_5678))) == 0x1234_5678
         && words::<_, 2>(&text)?[1] == words::<_, 1>(&s)?[0];
@@ -202,6 +212,7 @@ pub const OBJ_FLAGS: i32 = offset_of!(Obj, flags) as i32;
 pub const OBJ_KIND: i32 = offset_of!(Obj, kind) as i32;
 pub const ENV_PARENT: i32 = offset_of!(Env, parent) as i32;
 pub const ENV_FREE: i32 = offset_of!(Env, free) as i32;
+pub const ENV_MARK: i32 = offset_of!(Env, mark) as i32;
 pub const FRAME_SIZE: i32 = size_of::<Frame>() as i32;
 pub const LEXICAL_SIZE: i32 = size_of::<(crate::string::Atom, Value, bool)>() as i32;
 pub const LEXICAL_VALUE: i32 = offset_of!((crate::string::Atom, Value, bool), 1) as i32;
@@ -250,14 +261,18 @@ places! {
     vm_bytes = offset_of!(Vm, heap) + offset_of!(Heap, bytes);
     vm_epoch = offset_of!(Vm, heap) + offset_of!(Heap, epoch);
     vm_objs = (offset_of!(Vm, heap) + offset_of!(Heap, objs)) as i32 + list().ptr;
-    vm_free = (offset_of!(Vm, heap) + offset_of!(Heap, free)) as i32 + list().ptr;
-    vm_free_len = (offset_of!(Vm, heap) + offset_of!(Heap, free)) as i32 + list().len;
-    vm_free_arrays = (offset_of!(Vm, heap) + offset_of!(Heap, free_arrays)) as i32 + list().ptr;
-    vm_free_arrays_len =
-        (offset_of!(Vm, heap) + offset_of!(Heap, free_arrays)) as i32 + list().len;
+    vm_set_memos = (offset_of!(Vm, heap) + offset_of!(Heap, set_memos)) as i32 + list().ptr;
+    vm_memos = (offset_of!(Vm, heap) + offset_of!(Heap, memos)) as i32 + list().ptr;
+    vm_shape_protos =
+        (offset_of!(Vm, heap) + offset_of!(Heap, shape_protos)) as i32 + list().ptr;
+    free_all = offset_of!(Free, all) as i32 + list().ptr;
+    vm_free = (offset_of!(Vm, heap) + offset_of!(Heap, free)) as i32 + free_all();
+    vm_free_len = offset_of!(Vm, heap) + offset_of!(Heap, free) + offset_of!(Free, left);
+    vm_free_arrays = (offset_of!(Vm, heap) + offset_of!(Heap, free_arrays)) as i32 + free_all();
+    vm_free_arrays_len = offset_of!(Vm, heap) + offset_of!(Heap, free_arrays) + offset_of!(Free, left);
     vm_envs = (offset_of!(Vm, heap) + offset_of!(Heap, envs)) as i32 + list().ptr;
-    vm_env_free = (offset_of!(Vm, heap) + offset_of!(Heap, env_free)) as i32 + list().ptr;
-    vm_env_free_len = (offset_of!(Vm, heap) + offset_of!(Heap, env_free)) as i32 + list().len;
+    vm_env_free = (offset_of!(Vm, heap) + offset_of!(Heap, env_free)) as i32 + free_all();
+    vm_env_free_len = offset_of!(Vm, heap) + offset_of!(Heap, env_free) + offset_of!(Free, left);
     vm_lexical = offset_of!(Vm, lexical) as i32 + list().ptr;
     vm_lexical_len = offset_of!(Vm, lexical) as i32 + list().len;
     vm_frames_len = offset_of!(Vm, frames) + Frames::LEN_AT;

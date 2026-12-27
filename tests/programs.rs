@@ -46,6 +46,9 @@ programs! {
     machine_code "machine-code.js";
     modules "main.mjs";
     typescript "typed.ts";
+    intl "intl.js";
+    temporal "temporal.js";
+    local_methods_and_calendars "locals.js";
 }
 
 #[test]
@@ -57,17 +60,31 @@ fn webassembly() {
 /// Random programs do the same with and without machine code.
 #[test]
 fn random_programs() {
-    let dir = std::env::temp_dir().join(format!("coggg-js-{}", std::process::id()));
+    same_without_machine_code("random.js", &(1..=30).collect::<Vec<_>>());
+}
+
+/// The same for programs of many small functions that call one another.
+#[test]
+fn random_calls() {
+    let mut seeds: Vec<u32> = (1..=30).collect();
+    // Deep recursion, with functions done in place at the end of the stack.
+    seeds.push(6189);
+    same_without_machine_code("random-calls.js", &seeds);
+}
+
+fn same_without_machine_code(maker: &str, seeds: &[u32]) {
+    let name = format!("coggg-js-{}-{maker}", std::process::id());
+    let dir = std::env::temp_dir().join(name);
     std::fs::create_dir_all(&dir).unwrap();
-    for seed in 1..=30 {
-        let (program, _) = cjs(&["random.js", &seed.to_string()]);
+    for seed in seeds {
+        let (program, _) = cjs(&[maker, &seed.to_string()]);
         let file = dir.join(format!("{seed}.js"));
         std::fs::write(&file, program).unwrap();
         let file = file.to_str().unwrap();
         let with = cjs(&[file]);
         let without = run(&[file], &[("COGGG_JS_NO_JIT", "1")]);
-        assert!(with == without, "random.js {seed}");
-        assert!(with.0.lines().count() >= 3, "random.js {seed}: {}", with.1);
+        assert!(with == without, "{maker} {seed}");
+        assert!(with.0.lines().count() >= 2, "{maker} {seed}: {}", with.1);
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

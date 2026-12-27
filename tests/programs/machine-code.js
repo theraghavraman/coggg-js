@@ -110,3 +110,44 @@ say('clamped', [0.5, 1.5, 2.5, -0.5, 254.5, 255.5, 256, 1e300, -1e300, Infinity,
 function invert(a) { for (let i = 0; i < a.length; i++) a[i] = 255 - a[i]; return a.join(); }
 for (let i = 0; i < 101; i++) invert(bytes);
 bytes.set([0, 1, 254, 255]); say('inverted', invert(bytes).slice(0, 12));
+
+{
+// What is old may come to know something new, in every way there is.
+class Node2 { constructor(v) { this.v = v; this.next = null; } }
+const old = { first: null, list: [], map: new Map(), far: { x: null } };
+let held = null; const seen = new WeakMap(); const proto = Object.create(null);
+function keep(i) { held = new Node2(i); return () => held.v; }
+let reader = null;
+function churn(n) {
+  let s = 0;
+  for (let i = 0; i < n; i++) {
+    const x = new Node2(i);
+    if (i % 1000 === 0) { x.next = old.first; old.first = x; old.list.push([i]); old.list[0] = { i }; old.map.set(i, { i }); old.far.x = 'x' + i; seen.set(x, { i }); proto['p' + i] = new Node2(i); reader = keep(i); }
+    s += x.v & 1;
+  }
+  return s;
+}
+churn(300000);
+let chain = 0, weak = 0; for (let x = old.first; x; x = x.next) { chain += x.v; weak += seen.get(x).i; }
+say('old', chain, weak, old.list[0].i, old.list.slice(1).reduce((a, b) => a + b[0], 0), [...old.map.values()].reduce((a, b) => a + b.i, 0), old.far.x, Object.values(proto).reduce((a, b) => a + b.v, 0), reader());
+
+// One place, many kinds.
+function named(x) { return x.name + '/' + x.length; }
+const kinds = ['text', { name: 'a', length: 1 }, [1, 2, 3], { length: 'b' }, function f(a, b) {}, new Uint8Array(2)];
+for (let i = 0; i < N; i++) named(kinds[i % (i < N / 2 ? 1 : 2)]);
+say('named', kinds.map(named));
+for (let i = 0; i < N; i++) named(kinds[i % kinds.length]);
+say('named', kinds.map(named)); String.prototype.name = 'S'; say('named', named('q')); delete String.prototype.name; say('named', named('q'));
+const makes = []; for (let i = 0; i < 20; i++) makes.push(new Function('return class { constructor() { this.k' + i + ' = 1; } }')());
+function add(o, v) { o.a = v; o.b = v + 1; o.a += 1; return o; }
+for (let i = 0; i < N * 3; i++) add(new makes[i % 20](), i);
+say('add', JSON.stringify(makes.map(m => add(new m(), 5)).slice(17)));
+class Fixed { set a(v) { this.z = v * 2; } get a() { return 40; } }
+say('setter', JSON.stringify(add(new Fixed(), 3)), JSON.stringify(add(Object.create({ a: 9 }), 3)), JSON.stringify(add(Object.freeze({ a: 1 }), 3)), JSON.stringify(add(Object.preventExtensions({ b: 1 }), 3)), JSON.stringify(add([1], 3)));
+function all() { let s = arguments.length + ':'; for (let i = 0; i < arguments.length; i++) s += arguments[i]; return s; }
+function some(a) { a = a + 1; return arguments[0] + '|' + arguments[2] + '|' + arguments.length; }
+function rest(a, ...b) { return a + b.length + b.join(''); }
+function many(i) { return all(i, 2, 3) + all() + some(i, 1, 2, 3) + some(i) + rest(1, 2, i) + rest(1); }
+for (let i = 0; i < N; i++) many(i);
+say('many', many(7));
+}

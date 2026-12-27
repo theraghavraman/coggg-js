@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.5.0
+
+- **`Intl`, for 449 languages and regions**, with the data of Unicode's CLDR
+  48.2: numbers, money, units and percentages; dates, times and spans, in the
+  calendars and time zones of the world; lists, plurals, relative times, names of
+  languages, countries and currencies; comparing and sorting; and where letters,
+  words and sentences end. `toLocaleString`, `localeCompare`,
+  `toLocaleUpperCase` and the like follow it. Hindi was checked first.
+- **`Temporal`**, all of it: plain dates and times, moments, time zones and spans.
+- **Small functions are done in place** instead of being called, up to six deep,
+  also through `call`, `apply` and passed-on `arguments`.
+- **Objects that were just made are collected apart** from those that have been
+  there for long, so that most collections look only at a few.
+- In Octane the engine is 1.4 times as fast as 0.4 on average, RayTrace four
+  times, Mandreel three times. Splay is a sixth slower.
+- When a function's guesses prove wrong, code made before no longer misleads
+  what is made after it; calls with too many arguments, properties read from texts
+  and objects alike, and properties written to many kinds of objects stay in
+  machine code.
+- `coggg_js::set_locale` says which language is meant when a program names none.
+- The library is about 3 MB larger, nearly all of it the data for languages. It is
+  unpacked when a program asks for it; the first use takes about 30 ms.
+
 ## 0.4.0
 
 - **WebAssembly is compiled to machine code.** Programs that calculate run

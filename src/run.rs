@@ -342,7 +342,7 @@ impl Vm {
                     for _ in 0..depth {
                         e = self.heap.envs[e as usize].parent;
                     }
-                    self.heap.envs[e as usize].vals[slot as usize] = r!(s).clone();
+                    self.heap.env_mut(EnvId(e)).vals[slot as usize] = r!(s).clone();
                     continue;
                 }
                 Op::GetEnvChecked { d, depth, slot } => {
@@ -384,7 +384,7 @@ impl Vm {
                         self.lexical[c.slot as usize].1 = r!(s).clone();
                         continue;
                     }
-                    let g = &mut self.heap.objs[self.global.0 as usize];
+                    let g = self.heap.obj_mut(self.global);
                     if c.shape == g.shape && c.epoch == self.lexical.len() as u32 {
                         g.slots[c.slot as usize] = r!(s).clone();
                         continue;
@@ -437,14 +437,15 @@ impl Vm {
                 Op::Set { o, s, ic } => {
                     if let Value::Obj(id) = r!(o) {
                         let c = code.caches[ic as usize].get();
-                        let x = &mut self.heap.objs[id.0 as usize];
+                        let epoch = self.heap.epoch;
+                        let x = self.heap.obj_mut(id);
                         if c.shape == x.shape {
                             if c.holder == OWN {
                                 x.slots[c.slot as usize] = r!(s).clone();
                                 continue;
                             }
                             let busy = flag::FIXED | flag::PROTO;
-                            if c.epoch == self.heap.epoch && x.flags & busy == 0 {
+                            if c.epoch == epoch && x.flags & busy == 0 {
                                 x.slots.push(r!(s).clone());
                                 x.shape = c.slot;
                                 self.heap.bytes += 16;
@@ -476,10 +477,10 @@ impl Vm {
                 }
                 Op::SetAt { o, k, s } => {
                     if let (Value::Obj(id), Value::Num(i)) = (&r!(o), &r!(k)) {
-                        let (id, at) = (id.0 as usize, *i as i32);
+                        let (id, at) = (*id, *i as i32);
                         if at as f64 == *i && at >= 0 {
                             let at = at as usize;
-                            let x = &mut self.heap.objs[id];
+                            let x = self.heap.obj_mut(id);
                             if x.flags & (flag::EXOTIC | flag::FROZEN) == 0 {
                                 if let Some(v) = x.elems.get_mut(at) {
                                     if !v.is_empty() {
@@ -519,7 +520,7 @@ impl Vm {
                 Op::Define { o, s, ic } => {
                     if let Value::Obj(id) = r!(o) {
                         let c = code.caches[ic as usize].get();
-                        let x = &mut self.heap.objs[id.0 as usize];
+                        let x = self.heap.obj_mut(id);
                         if c.shape == x.shape && c.holder == ADD {
                             x.slots.push(r!(s).clone());
                             x.shape = c.slot;
@@ -1132,7 +1133,7 @@ impl Vm {
             }
             Op::SetEnv { s, depth, slot } => {
                 let e = self.env_at(depth);
-                self.heap.envs[e].vals[slot as usize] = r!(s).clone();
+                self.heap.env_mut(EnvId(e as u32)).vals[slot as usize] = r!(s).clone();
             }
             Op::GetEnvChecked { d, depth, slot } => {
                 let e = self.env_at(depth);
@@ -1304,14 +1305,15 @@ impl Vm {
             Op::Set { o, s, ic } => {
                 if let Value::Obj(id) = r!(o) {
                     let c = code.caches[ic as usize].get();
-                    let x = &mut self.heap.objs[id.0 as usize];
+                    let epoch = self.heap.epoch;
+                    let x = self.heap.obj_mut(id);
                     if c.shape == x.shape {
                         if c.holder == OWN {
                             x.slots[c.slot as usize] = self.stack[base + s as usize].clone();
                             return Ok(Flow::Next);
                         }
                         let busy = flag::FIXED | flag::PROTO;
-                        if c.epoch == self.heap.epoch && x.flags & busy == 0 {
+                        if c.epoch == epoch && x.flags & busy == 0 {
                             x.slots.push(self.stack[base + s as usize].clone());
                             x.shape = c.slot;
                             self.heap.bytes += 16;
@@ -1358,7 +1360,7 @@ impl Vm {
                                 // Filling a gap is adding an element.
                                 let open = x.flags & (flag::FIXED | flag::PROTO) == 0;
                                 if !v.is_empty() || (open && self.usual_array(id)) {
-                                    let x = &mut self.heap.objs[id.0 as usize];
+                                    let x = self.heap.obj_mut(id);
                                     x.elems[at] = self.stack[base + s as usize].clone();
                                     return Ok(Flow::Next);
                                 }
@@ -1368,7 +1370,7 @@ impl Vm {
                                     == flag::ARRAY
                                 && self.usual_array(id)
                             {
-                                let x = &mut self.heap.objs[id.0 as usize];
+                                let x = self.heap.obj_mut(id);
                                 x.elems.push(self.stack[base + s as usize].clone());
                                 self.heap.bytes += 16;
                                 return Ok(Flow::Next);
@@ -1540,7 +1542,7 @@ impl Vm {
                 if let Value::Obj(id) = r!(o) {
                     let v = r!(s).clone();
                     let c = code.caches[ic as usize].get();
-                    let x = &mut self.heap.objs[id.0 as usize];
+                    let x = self.heap.obj_mut(id);
                     if c.shape == x.shape && c.holder == ADD {
                         x.slots.push(v);
                         x.shape = c.slot;
@@ -2754,6 +2756,25 @@ impl Vm {
                 self.proto_for(v).unwrap_or(self.global)
             }
         };
+        if let Some(p) = self.heap.place_of(start, code.names[ic as usize]) {
+            let found = self.heap.at_place(start, p).clone();
+            if let Value::Accessor(a) = &found {
+                return match a.get {
+                    Some(f) => self.call(&Value::Obj(f), v, &[]),
+                    None => Ok(Value::Undefined),
+                };
+            }
+            if p.0 == OWN || (p.0 != NOWHERE && !self.heap.has_flag(start, flag::DICT)) {
+                code.jit.seen(ic, code.caches[ic as usize].get());
+                code.caches[ic as usize].set(Cache {
+                    shape: self.heap.obj(start).shape,
+                    epoch: self.heap.epoch,
+                    holder: p.0,
+                    slot: p.1,
+                });
+            }
+            return Ok(found);
+        }
         let mut at = start;
         loop {
             let x = self.heap.obj(at);
@@ -2824,13 +2845,21 @@ impl Vm {
         false
     }
 
-    fn set_slow(&mut self, code: &Code, o: &Value, v: Value, ic: u32) -> Res<()> {
+    pub(crate) fn set_slow(&mut self, code: &Code, o: &Value, v: Value, ic: u32) -> Res<()> {
         let a = code.names[ic as usize];
         let k = Key::Str(a);
         let Value::Obj(id) = o else {
             return self.set_key(o, k, v, code.strict);
         };
         let id = *id;
+        let v = match self.heap.set_again(id, a, v) {
+            Ok(c) => {
+                code.jit.seen(ic, code.caches[ic as usize].get());
+                code.caches[ic as usize].set(c);
+                return Ok(());
+            }
+            Err(v) => v,
+        };
         let x = self.heap.obj(id);
         if x.flags & (flag::EXOTIC | flag::ARRAY) == 0 {
             let before = x.shape;
@@ -2838,12 +2867,14 @@ impl Vm {
             if let Some((slot, attrs)) = self.heap.find(id, k) {
                 if attrs & (ACC | W) == W {
                     code.jit.seen(ic, code.caches[ic as usize].get());
-                    code.caches[ic as usize].set(Cache {
+                    let c = Cache {
                         shape: self.heap.obj(id).shape,
                         epoch: 0,
                         holder: OWN,
                         slot,
-                    });
+                    };
+                    code.caches[ic as usize].set(c);
+                    self.heap.remember_set(a, c);
                     self.heap.obj_mut(id).slots[slot as usize] = v;
                     return Ok(());
                 }
@@ -2859,12 +2890,14 @@ impl Vm {
                 // Only if this one property was all that changed.
                 if added && self.heap.follows(before, self.heap.obj(id).shape) {
                     code.jit.seen(ic, code.caches[ic as usize].get());
-                    code.caches[ic as usize].set(Cache {
+                    let c = Cache {
                         shape: before,
                         epoch: self.heap.epoch,
                         holder: ADD,
                         slot: self.heap.obj(id).shape,
-                    });
+                    };
+                    code.caches[ic as usize].set(c);
+                    self.heap.remember_set(a, c);
                 }
                 return Ok(());
             }
@@ -3896,7 +3929,7 @@ impl Vm {
         c.running = true;
         let fresh = std::mem::replace(&mut c.fresh, false);
         let at = self.sp + 1;
-        self.reserve(at + WINDOW)?;
+        self.reserve(at + 2 * WINDOW)?;
         for (i, r) in registers.into_iter().enumerate() {
             self.stack[at + i] = r;
         }

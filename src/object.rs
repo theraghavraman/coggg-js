@@ -566,7 +566,7 @@ impl Vm {
                     _ => None,
                 };
                 if let Some((env, slot)) = mapped {
-                    self.heap.envs[env.0 as usize].vals[slot as usize] = v.clone();
+                    self.heap.env_mut(env).vals[slot as usize] = v.clone();
                 }
                 let x = self.heap.obj_mut(o);
                 if x.flags & flag::SPARSE != 0 {
@@ -768,7 +768,7 @@ impl Vm {
             None => return,
         };
         if let (Some(slot), Some(v)) = (slot, &d.value) {
-            self.heap.envs[env.0 as usize].vals[slot as usize] = v.clone();
+            self.heap.env_mut(env).vals[slot as usize] = v.clone();
         }
     }
 

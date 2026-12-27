@@ -143,7 +143,7 @@ impl Vm {
     pub fn resolving_functions(&mut self, p: ObjId) -> (Value, Value) {
         fn go(vm: &mut Vm, a: Args) -> Res<Value> {
             if let Value::Env(e) = vm.data(a, 1) {
-                let done = &mut vm.heap.envs[e.0 as usize].vals[0];
+                let done = &mut vm.heap.env_mut(e).vals[0];
                 if std::mem::replace(done, Value::Bool(true)).truthy() {
                     return Ok(Value::Undefined);
                 }
@@ -745,7 +745,7 @@ fn many_go(vm: &mut Vm, a: Args, c: ObjId, cap: &Capability, how: Many) -> Res<(
             Many::Settled => (make(vm, 1), make(vm, 2)),
             _ => (cap.resolve.clone(), make(vm, 0)),
         };
-        let left = &mut vm.heap.envs[env.0 as usize].vals[0];
+        let left = &mut vm.heap.env_mut(env).vals[0];
         *left = Value::Num(left.num().unwrap_or(0.0) + 1.0);
         i += 1;
         invoke_then(vm, &p, &[x, y])?;
@@ -758,7 +758,7 @@ fn many_go(vm: &mut Vm, a: Args, c: ObjId, cap: &Capability, how: Many) -> Res<(
 }
 
 fn one_less(vm: &mut Vm, env: EnvId, any: bool) -> Res<()> {
-    let vals = &mut vm.heap.envs[env.0 as usize].vals;
+    let vals = &mut vm.heap.env_mut(env).vals;
     let left = vals[0].num().unwrap_or(0.0) - 1.0;
     vals[0] = Value::Num(left);
     if left > 0.0 {
@@ -782,7 +782,7 @@ fn one_done(vm: &mut Vm, a: Args) -> Res<Value> {
     let (Value::Env(done), Value::Env(env)) = (vm.data(a, 0), vm.data(a, 1)) else {
         return Ok(Value::Undefined);
     };
-    let done = &mut vm.heap.envs[done.0 as usize].vals[0];
+    let done = &mut vm.heap.env_mut(done).vals[0];
     if std::mem::replace(done, Value::Bool(true)).truthy() {
         return Ok(Value::Undefined);
     }

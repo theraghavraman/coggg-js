@@ -524,37 +524,27 @@ pub fn grouped(s: &str) -> String {
     out + rest
 }
 
-/// As in American English; `Intl` isn't part of the engine.
 fn to_locale_string(vm: &mut Vm, a: Args) -> Res<Value> {
     let x = this_num(vm, a, "toLocaleString")?;
+    let (l, o) = (vm.arg(a, 0), vm.arg(a, 1));
+    if !o.is_undefined() || !super::intl::is_american(&l) {
+        return super::intl::library(vm, "number", &[x.into(), l, o]);
+    }
     if x.is_nan() {
         return Ok("NaN".into());
     }
     if x.is_infinite() {
         return Ok(if x > 0.0 { "∞" } else { "-∞" }.into());
     }
-    let (mut least, mut most) = (0, 3);
-    if let Value::Obj(o) = vm.arg(a, 1) {
-        let min = vm.get_str(o, "minimumFractionDigits")?;
-        let max = vm.get_str(o, "maximumFractionDigits")?;
-        if !min.is_undefined() {
-            least = vm.to_integer(&min)?.clamp(0.0, 100.0) as usize;
-            most = most.max(least);
-        }
-        if !max.is_undefined() {
-            most = vm.to_integer(&max)?.clamp(0.0, 100.0) as usize;
-            least = least.min(most);
-        }
-    }
     let mut s = if x.abs() < 1e21 {
-        conv::to_fixed(x, most)
+        conv::to_fixed(x, 3)
     } else {
         BigInt::from_f64(x)
             .map(|b| b.to_radix(10))
             .unwrap_or_default()
     };
-    if let Some(dot) = s.find('.') {
-        while s.ends_with('0') && s.len() - dot - 1 > least {
+    if s.contains('.') {
+        while s.ends_with('0') {
             s.pop();
         }
         if s.ends_with('.') {

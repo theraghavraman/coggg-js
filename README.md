@@ -6,9 +6,9 @@ processors, Apple's among them. It is the engine inside the
 [CoGgg browser](https://github.com/theraghavraman/coggg), and it works on its
 own.
 
-- **Today's JavaScript, but for `Temporal` and `Intl`.** Of the official suite
-  (test262) it passes 82,499 of the 82,500 runs it tries; what is left out is
-  said below.
+- **Today's JavaScript.** Of the official suite (test262) version 0.4 passed 82,499
+  of the 82,500 runs it tried; what is left out is said below.
+- **`Intl` for 449 languages and regions, and `Temporal`**, new in 0.5.
 - **WebAssembly**, including garbage-collected types, exceptions, SIMD, tail
   calls and 64-bit memories. All 66,062 official checks that it runs pass.
 - **TypeScript files run as they are**, without a build step.
@@ -35,7 +35,7 @@ In a program of your own (see `examples/embed.rs`), with this in its
 `Cargo.toml`:
 
 ```toml
-coggg-js = { git = "https://github.com/theraghavraman/coggg-js", tag = "v0.4.0" }
+coggg-js = { git = "https://github.com/theraghavraman/coggg-js", tag = "v0.5.0" }
 ```
 
 ```rust
@@ -80,8 +80,29 @@ machine; runs vary by some 15 %:
 
 So: programs that mostly calculate run at a fifth to two fifths of Chrome's
 speed, those made of many small functions and objects at a twentieth to a
-sixth. Chrome's engine has had many more years of work and puts small
-functions inside others. That is the next step.
+sixth. Chrome's engine has had many more years of work.
+
+Version 0.5 puts small functions inside others, as Chrome's engine does. Measured on a
+third machine, one after the other, the better of two runs:
+
+| Octane | 0.4 | 0.5 | V8 12.4 (Node 22) | times slower |
+|---|--:|--:|--:|--:|
+| Richards | 5,765 | 7,300 | 31,648 | 4.3 |
+| DeltaBlue | 3,709 | 4,595 | 73,960 | 16.1 |
+| Crypto | 7,119 | 7,161 | 35,257 | 4.9 |
+| RayTrace | 1,778 | 6,988 | 37,480 | 5.4 |
+| EarleyBoyer | 2,638 | 3,381 | 41,524 | 12.3 |
+| RegExp | 970 | 952 | 6,391 | 6.7 |
+| Splay | 2,225 | 1,850 | 8,676 | 4.7 |
+| NavierStokes | 14,000 | 15,434 | 30,213 | 2.0 |
+| Box2D | 9,208 | 10,180 | 75,365 | 7.4 |
+| Gameboy | 8,889 | 14,645 | 66,944 | 4.6 |
+| Typescript | 10,630 | 17,303 | 57,747 | 3.3 |
+| Mandreel | 1,205 | 3,866 | 17,550 | 4.5 |
+
+On average (geometric, with the two latency scores) 0.5 is 5.1 times slower than V8,
+0.4 was 7.3 times. Splay is a sixth slower than with 0.4: it keeps
+changing a large old tree, which collecting new objects apart doesn't suit.
 
 Version 0.4 is quicker at three things. Measured on another, slower machine,
 with 0.3 and 0.4 beside each other:
@@ -130,7 +151,6 @@ What a single step took in version 0.3, in billionths of a second:
 
 - Machine code of its own for WebAssembly's vectors: each instruction on them
   is a call of the engine.
-- `Intl` and `Temporal`. The browser adds a small `Intl` for English.
 - In TypeScript: decorators, JSX, CommonJS forms.
 - Real threads that share memory: `SharedArrayBuffer` and `Atomics` work, but
   only within one engine. The browser's workers each have an engine of their
@@ -158,15 +178,20 @@ code, and with Node.
 
 The one that fails, `assign-to-global-undefined.js` in strict mode, wants an
 error for a variable that disappears between two halves of one assignment.
-Left out are 5,886 tests: 4,638 about `Temporal`, some that need several
-threads, tail calls (which Chrome and Firefox don't
-have either) and proposals that aren't in the language yet; the list is at the
-top of `src/bin/test262.rs`. The folder about `Intl` (3,436 tests) isn't run
-at all.
+Those numbers are from version 0.4. The suite couldn't be fetched where 0.5 was
+made, so 0.5 was tried with the engine's own tests, Octane and thousands of random
+programs only. Up to 0.4 the 4,638 tests about `Temporal` and the folder about `Intl`
+(3,436 tests) were left out; `test262` runs them now. Still left out are about
+1,250 tests: some that need several threads, tail calls (which Chrome and Firefox
+don't have either) and proposals that aren't in the language yet; the list is at the
+top of `src/bin/test262.rs`.
 
 How it works inside is in [DESIGN.md](DESIGN.md).
 
 ## Licence
 
 MIT or Apache-2.0, whichever you like. `src/unicode.bin` is made from the
-Unicode Character Database, under the [Unicode licence](LICENSE-UNICODE).
+Unicode Character Database, and `locales.bin`, `order.bin` and `breaks.bin` in
+`src/intl/` from it and from the Common Locale Data Repository (CLDR), all under the
+[Unicode licence](LICENSE-UNICODE). `zones.bin` is made from the time zone
+database, which is in the public domain.

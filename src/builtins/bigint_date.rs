@@ -67,11 +67,11 @@ pub fn setup(vm: &mut Vm) {
             ("toISOString", 0, to_iso),
             ("toJSON", 1, to_json),
             ("toLocaleDateString", 0, |vm, a| {
-                shown(vm, a, Form::LocaleDate)
+                local(vm, a, "date", "date")
             }),
-            ("toLocaleString", 0, |vm, a| shown(vm, a, Form::Locale)),
+            ("toLocaleString", 0, |vm, a| local(vm, a, "any", "all")),
             ("toLocaleTimeString", 0, |vm, a| {
-                shown(vm, a, Form::LocaleTime)
+                local(vm, a, "time", "time")
             }),
             ("toString", 0, |vm, a| shown(vm, a, Form::Full)),
             ("toTimeString", 0, |vm, a| shown(vm, a, Form::Time)),
@@ -167,6 +167,10 @@ fn big_to_string(vm: &mut Vm, a: Args) -> Res<Value> {
 
 fn big_to_locale(vm: &mut Vm, a: Args) -> Res<Value> {
     let b = this_big(vm, a, "toLocaleString")?;
+    let (l, o) = (vm.arg(a, 0), vm.arg(a, 1));
+    if !o.is_undefined() || !super::intl::is_american(&l) {
+        return super::intl::library(vm, "number", &[Value::Big(b), l, o]);
+    }
     Ok(super::math_number::grouped(&b.to_radix(10)).into())
 }
 
@@ -365,9 +369,6 @@ pub enum Form {
     Date,
     Time,
     Utc,
-    Locale,
-    LocaleDate,
-    LocaleTime,
 }
 
 fn year(y: f64) -> String {
@@ -397,24 +398,30 @@ fn text(vm: &mut Vm, t: f64, f: Form) -> String {
         let sign = if offset < 0.0 { '-' } else { '+' };
         format!("GMT{sign}{:02}{:02}", m / 60, m % 60)
     };
-    let half = if p.hour < 12.0 { "AM" } else { "PM" };
-    let hour = (p.hour + 11.0) % 12.0 + 1.0;
-    let locale_time = format!("{hour}:{:02}:{:02} {half}", p.minute, p.second);
-    let locale_date = format!("{}/{}/{}", p.month + 1.0, p.day, p.year);
     match f {
         Form::Full => format!("{date} {clock} {}", zone()),
         Form::Date => date,
         Form::Time => format!("{clock} {}", zone()),
         Form::Utc => format!("{day}, {:02} {month} {y} {clock} GMT", p.day),
-        Form::Locale => format!("{locale_date}, {locale_time}"),
-        Form::LocaleDate => locale_date,
-        Form::LocaleTime => locale_time,
     }
 }
 
 fn shown(vm: &mut Vm, a: Args, f: Form) -> Res<Value> {
     let (_, t) = this_date(vm, a)?;
     Ok(text(vm, t, f).into())
+}
+
+/// A date in the way of a language.
+fn local(vm: &mut Vm, a: Args, required: &str, defaults: &str) -> Res<Value> {
+    let (_, t) = this_date(vm, a)?;
+    let all = [
+        t.into(),
+        vm.arg(a, 0),
+        vm.arg(a, 1),
+        required.into(),
+        defaults.into(),
+    ];
+    super::intl::library(vm, "date", &all)
 }
 
 pub fn iso(t: f64) -> String {

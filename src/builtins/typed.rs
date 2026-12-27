@@ -1016,7 +1016,8 @@ fn to_locale_string(vm: &mut Vm, a: Args) -> Res<Value> {
         let v = read(vm, &t, i);
         if !v.is_nullish() {
             let f = vm.get_v(&v, n::TO_LOCALE_STRING)?;
-            let r = vm.call(&f, &v, &[])?;
+            let ways = [vm.arg(a, 0), vm.arg(a, 1)];
+            let r = vm.call(&f, &v, &ways)?;
             out.push(&vm.to_str(&r)?);
         }
     }

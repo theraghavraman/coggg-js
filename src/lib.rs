@@ -21,6 +21,7 @@ pub mod compiler;
 pub mod conv;
 pub mod date;
 pub mod heap;
+mod inflate;
 #[cfg(all(
     feature = "jit",
     any(target_arch = "x86_64", target_arch = "aarch64"),
@@ -55,3 +56,5 @@ pub mod unicode;
 pub mod value;
 pub mod vm;
 pub mod wasm;
+
+pub use builtins::set_locale;

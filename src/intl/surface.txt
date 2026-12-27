@@ -1,0 +1,209 @@
+Intl
+. getCanonicalLocales 1
+. supportedValuesOf 1
+Locale 1 new
+maximize 0
+minimize 0
+toString 0
+get baseName language script region variants calendar collation hourCycle caseFirst numeric numberingSystem firstDayOfWeek
+getCalendars 0
+getCollations 0
+getHourCycles 0
+getNumberingSystems 0
+getTimeZones 0
+getTextInfo 0
+getWeekInfo 0
+Collator 0
+static supportedLocalesOf 1
+get compare
+resolvedOptions 0
+NumberFormat 0
+static supportedLocalesOf 1
+get format
+formatToParts 1
+formatRange 2
+formatRangeToParts 2
+resolvedOptions 0
+DateTimeFormat 0
+static supportedLocalesOf 1
+get format
+formatToParts 1
+formatRange 2
+formatRangeToParts 2
+resolvedOptions 0
+PluralRules 0 new
+static supportedLocalesOf 1
+select 1
+selectRange 2
+resolvedOptions 0
+RelativeTimeFormat 0 new
+static supportedLocalesOf 1
+format 2
+formatToParts 2
+resolvedOptions 0
+ListFormat 0 new
+static supportedLocalesOf 1
+format 1
+formatToParts 1
+resolvedOptions 0
+DisplayNames 2 new
+static supportedLocalesOf 1
+of 1
+resolvedOptions 0
+DurationFormat 0 new
+static supportedLocalesOf 1
+format 1
+formatToParts 1
+resolvedOptions 0
+Segmenter 0 new
+static supportedLocalesOf 1
+segment 1
+resolvedOptions 0
+Segments hidden
+containing 1
+iterator 0
+SegmentIterator hidden iterator
+next 0
+Temporal
+Instant 1 new
+static from 1
+static fromEpochMilliseconds 1
+static fromEpochNanoseconds 1
+static compare 2
+get epochMilliseconds epochNanoseconds
+add 1
+subtract 1
+until 1
+since 1
+round 1
+equals 1
+toString 0
+toLocaleString 0
+toJSON 0
+valueOf 0
+toZonedDateTimeISO 1
+PlainDate 3 new
+static from 1
+static compare 2
+get calendarId era eraYear year month monthCode day dayOfWeek dayOfYear weekOfYear yearOfWeek daysInWeek daysInMonth daysInYear monthsInYear inLeapYear
+toPlainYearMonth 0
+toPlainMonthDay 0
+add 1
+subtract 1
+with 1
+withCalendar 1
+until 1
+since 1
+equals 1
+toPlainDateTime 0
+toZonedDateTime 1
+toString 0
+toLocaleString 0
+toJSON 0
+valueOf 0
+PlainTime 0 new
+static from 1
+static compare 2
+get hour minute second millisecond microsecond nanosecond
+add 1
+subtract 1
+with 1
+until 1
+since 1
+round 1
+equals 1
+toString 0
+toLocaleString 0
+toJSON 0
+valueOf 0
+PlainDateTime 3 new
+static from 1
+static compare 2
+get calendarId era eraYear year month monthCode day hour minute second millisecond microsecond nanosecond dayOfWeek dayOfYear weekOfYear yearOfWeek daysInWeek daysInMonth daysInYear monthsInYear inLeapYear
+with 1
+withPlainTime 0
+withCalendar 1
+add 1
+subtract 1
+until 1
+since 1
+round 1
+equals 1
+toString 0
+toLocaleString 0
+toJSON 0
+valueOf 0
+toZonedDateTime 1
+toPlainDate 0
+toPlainTime 0
+PlainYearMonth 2 new
+static from 1
+static compare 2
+get calendarId era eraYear year month monthCode daysInYear daysInMonth monthsInYear inLeapYear
+with 1
+add 1
+subtract 1
+until 1
+since 1
+equals 1
+toString 0
+toLocaleString 0
+toJSON 0
+valueOf 0
+toPlainDate 1
+PlainMonthDay 2 new
+static from 1
+get calendarId monthCode day
+with 1
+equals 1
+toString 0
+toLocaleString 0
+toJSON 0
+valueOf 0
+toPlainDate 1
+ZonedDateTime 2 new
+static from 1
+static compare 2
+get calendarId timeZoneId era eraYear year month monthCode day hour minute second millisecond microsecond nanosecond epochMilliseconds epochNanoseconds dayOfWeek dayOfYear weekOfYear yearOfWeek hoursInDay daysInWeek daysInMonth daysInYear monthsInYear inLeapYear offsetNanoseconds offset
+with 1
+withPlainTime 0
+withTimeZone 1
+withCalendar 1
+add 1
+subtract 1
+until 1
+since 1
+round 1
+equals 1
+toString 0
+toLocaleString 0
+toJSON 0
+valueOf 0
+startOfDay 0
+getTimeZoneTransition 1
+toInstant 0
+toPlainDate 0
+toPlainTime 0
+toPlainDateTime 0
+Duration 0 new
+static from 1
+static compare 2
+get years months weeks days hours minutes seconds milliseconds microseconds nanoseconds sign blank
+with 1
+negated 0
+abs 0
+add 1
+subtract 1
+round 1
+total 1
+toString 0
+toJSON 0
+toLocaleString 0
+valueOf 0
+Now object
+timeZoneId 0
+instant 0
+plainDateTimeISO 0
+zonedDateTimeISO 0
+plainDateISO 0
+plainTimeISO 0

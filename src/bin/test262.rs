@@ -19,7 +19,6 @@ static MEMORY: coggg_js::alloc::Quick = coggg_js::alloc::Quick;
 /// Proposals that aren't part of the language yet, or parts that this
 /// engine doesn't have.
 const WITHOUT: &[&str] = &[
-    "Temporal",
     "ShadowRealm",
     "decorators",
     "source-phase-imports",
@@ -307,7 +306,7 @@ fn main() {
         })
         .collect();
     let mut files = Vec::new();
-    for d in ["language", "built-ins", "annexB"] {
+    for d in ["language", "built-ins", "annexB", "intl402"] {
         walk(&Path::new(&root).join("test").join(d), &mut files);
     }
     files.retain(|f| only.is_empty() || only.iter().any(|o| f.contains(o.as_str())));

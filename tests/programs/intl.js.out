@@ -1,0 +1,1095 @@
+fi {"timeZone":"America/St_Johns","dateStyle":"medium","timeStyle":"full"} 2043-05-01T01:05:45.007Z → ["day=30","literal=.","month=4","literal=.","year=2043","literal= klo ","hour=22","literal=.","minute=35","literal=.","second=45","literal= ","timeZoneName=Newfoundlandin kesäaika"]
+sv {"timeZone":"UTC","dateStyle":"short"} 2048-09-27T23:59:00.007Z → ["year=2048","literal=-","month=09","literal=-","day=27"]
+pl {"timeZone":"America/New_York","timeStyle":"long"} 2007-11-20T13:00:45.123Z → ["hour=08","literal=:","minute=00","literal=:","second=45","literal= ","timeZoneName=GMT-5"]
+pl {"timeZone":"UTC","dateStyle":"medium","timeStyle":"long"} 1976-05-03T08:00:45.007Z → ["day=3","literal= ","month=maj","literal= ","year=1976","literal=, ","hour=08","literal=:","minute=00","literal=:","second=45","literal= ","timeZoneName=UTC"]
+es {"timeZone":"UTC","dateStyle":"full","timeStyle":"medium"} 1962-02-17T16:30:45.000Z → ["weekday=sábado","literal=, ","day=17","literal= de ","month=febrero","literal= de ","year=1962","literal=, ","hour=16","literal=:","minute=30","literal=:","second=45"]
+hr {"timeZone":"UTC","dateStyle":"full","timeStyle":"short","hour12":true} 2023-07-25T18:00:00.007Z → ["weekday=utorak","literal=, ","day=25","literal=. ","month=srpnja","literal= ","year=2023","literal=. u ","hour=06","literal=:","minute=00","literal= ","dayPeriod=PM"]
+mr {"timeZone":"UTC","dateStyle":"full","timeStyle":"long","hour12":false,"numberingSystem":"deva"} 1955-11-12T19:59:45.007Z → ["weekday=शनिवार","literal=, ","day=१२","literal= ","month=नोव्हेंबर","literal=, ","year=१९५५","literal= रोजी ","hour=१९","literal=:","minute=५९","literal=:","second=४५","literal= ","timeZoneName=UTC"]
+vi {"timeZone":"America/Los_Angeles","timeStyle":"full","hourCycle":"h12","numberingSystem":"latn"} 2027-08-15T06:59:45.007Z → ["hour=11","literal=:","minute=59","literal=:","second=45","literal= ","dayPeriod=CH","literal= ","timeZoneName=Giờ mùa hè Thái Bình Dương"]
+hr {"timeZone":"UTC","dateStyle":"long","timeStyle":"medium"} 1975-11-02T03:30:09.123Z → ["day=2","literal=. ","month=studenoga","literal= ","year=1975","literal=. u ","hour=03","literal=:","minute=30","literal=:","second=09"]
+en-US {"timeZone":"UTC","dateStyle":"long","timeStyle":"long"} 1985-07-17T22:05:45.123Z → ["month=July","literal= ","day=17","literal=, ","year=1985","literal= at ","hour=10","literal=:","minute=05","literal=:","second=45","literal= ","dayPeriod=PM","literal= ","timeZoneName=UTC"]
+de-AT {"timeZone":"Europe/Berlin","dateStyle":"medium","timeStyle":"full","hourCycle":"h11"} 2026-03-18T23:00:00.007Z → ["day=19","literal=.","month=03","literal=.","year=2026","literal=, ","hour=00","literal=:","minute=00","literal=:","second=00","literal= ","dayPeriod=AM","literal= ","timeZoneName=Mitteleuropäische Normalzeit"]
+ur {"timeZone":"UTC","timeStyle":"long"} 2039-01-16T00:00:45.007Z → ["hour=12","literal=:","minute=00","literal=:","second=45","literal= ","dayPeriod=AM","literal= ","timeZoneName=UTC"]
+ka {"timeZone":"America/Los_Angeles","dateStyle":"long"} 1958-05-26T18:30:00.007Z → ["day=26","literal= ","month=მაისი","literal=, ","year=1958"]
+si {"timeZone":"UTC","dateStyle":"long","timeStyle":"medium"} 2003-05-23T04:59:45.000Z → ["year=2003","literal= ","month=වෙසක්","literal= ","day=23","literal= දින ","hour=04","literal=.","minute=59","literal=.","second=45"]
+et {"timeZone":"UTC","dateStyle":"medium","hour12":true} 2043-06-10T23:59:09.123Z → ["day=10","literal=. ","month=juuni","literal= ","year=2043"]
+hi-IN {"timeZone":"Europe/London","dateStyle":"long","timeStyle":"short","numberingSystem":"latn"} 2028-03-25T04:00:09.007Z → ["day=25","literal= ","month=मार्च","literal= ","year=2028","literal= को ","hour=4","literal=:","minute=00","literal= ","dayPeriod=am","literal= बजे"]
+sk {"timeZone":"UTC","timeStyle":"medium"} 1989-02-16T09:59:00.007Z → ["hour=9","literal=:","minute=59","literal=:","second=00"]
+tr {"timeZone":"Africa/Lagos","dateStyle":"short"} 1963-02-28T14:30:00.000Z → ["day=28","literal=.","month=02","literal=.","year=1963"]
+am {"timeZone":"Australia/Sydney","timeStyle":"long"} 2034-01-16T11:00:00.007Z → ["hour=10","literal=:","minute=00","literal=:","second=00","literal= ","dayPeriod=ከሰዓት","literal= ","timeZoneName=ጂ ኤም ቲ+11"]
+fr-CH {"timeZone":"Africa/Lagos","timeStyle":"long"} 2036-08-19T00:00:00.123Z → ["hour=01","literal=:","minute=00","literal=:","second=00","literal= ","timeZoneName=UTC+1"]
+nb {"timeZone":"UTC","timeStyle":"medium","hour12":true} 2015-06-13T08:30:00.123Z → ["hour=08","literal=:","minute=30","literal=:","second=00","literal= ","dayPeriod=a.m."]
+te {"timeZone":"Australia/Sydney","dateStyle":"short","timeStyle":"medium"} 2044-05-14T01:00:45.123Z → ["day=14","literal=-","month=05","literal=-","year=44","literal= ","hour=11","literal=:","minute=00","literal=:","second=45","literal= ","dayPeriod=AM"]
+en-CA {"timeZone":"UTC","timeStyle":"medium","hour12":false,"hourCycle":"h24"} 2045-04-05T05:00:45.123Z → ["hour=05","literal=:","minute=00","literal=:","second=45"]
+el {"timeZone":"America/Sao_Paulo","dateStyle":"full"} 1975-01-09T03:00:00.007Z → ["weekday=Πέμπτη","literal= ","day=9","literal= ","month=Ιανουαρίου","literal= ","year=1975"]
+pa {"timeZone":"Asia/Tokyo","dateStyle":"full","hour12":true} 1997-09-22T00:59:00.123Z → ["weekday=ਸੋਮਵਾਰ","literal=, ","day=22","literal= ","month=ਸਤੰਬਰ","literal= ","year=1997"]
+en-IN {"timeZone":"UTC","dateStyle":"long"} 2008-07-28T21:05:09.123Z → ["day=28","literal= ","month=July","literal= ","year=2008"]
+my {"timeZone":"America/New_York","dateStyle":"full","timeStyle":"medium"} 2021-08-24T07:00:45.000Z → ["year=၂၀၂၁","literal= ","month=ဩဂုတ်","literal= ","day=၂၄","literal= ","weekday=အင်္ဂါ","literal= ","hour=၃","literal=:","minute=၀၀","literal=:","second=၄၅"]
+sw {"timeZone":"Europe/Berlin","dateStyle":"full"} 1955-10-09T01:00:09.000Z → ["weekday=Jumapili","literal=, ","day=9","literal= ","month=Oktoba","literal= ","year=1955"]
+en-GB {"timeZone":"UTC","dateStyle":"medium","hour12":true} 2049-01-28T11:00:45.007Z → ["day=28","literal= ","month=Jan","literal= ","year=2049"]
+kk {"timeZone":"UTC","timeStyle":"long"} 1981-04-02T19:00:00.123Z → ["hour=19","literal=:","minute=00","literal=:","second=00","literal= ","timeZoneName=UTC"]
+ja {"timeZone":"UTC","dateStyle":"long","timeStyle":"short","hour12":false} 2046-03-20T04:05:45.007Z → ["year=2046","literal=年","month=3","literal=月","day=20","literal=日 ","hour=4","literal=:","minute=05"]
+zh-Hant {"timeZone":"America/New_York","dateStyle":"long"} 1992-09-04T03:30:45.000Z → ["year=1992","literal=年","month=9","literal=月","day=3","literal=日"]
+sl {"timeZone":"UTC","dateStyle":"long"} 2011-11-10T09:00:09.123Z → ["day=10","literal=. ","month=november","literal= ","year=2011"]
+de-AT {"timeZone":"UTC","dateStyle":"short"} 1969-09-19T05:30:45.007Z → ["day=19","literal=.","month=09","literal=.","year=69"]
+fa {"timeZone":"UTC","dateStyle":"medium","timeStyle":"full"} 2038-03-26T06:00:09.123Z → ["day=۶","literal= ","month=فروردین","literal= ","year=۱۴۱۷","literal=، ","hour=۶","literal=:","minute=۰۰","literal=:","second=۰۹","literal= (","timeZoneName=زمان هماهنگ جهانی","literal=)"]
+ko {"timeZone":"America/Los_Angeles","dateStyle":"medium"} 1998-05-17T02:05:09.123Z → ["year=1998","literal=. ","month=5","literal=. ","day=16","literal=."]
+id {"timeZone":"UTC","dateStyle":"medium"} 1978-01-20T00:05:00.007Z → ["day=20","literal= ","month=Jan","literal= ","year=1978"]
+el {"timeZone":"UTC","timeStyle":"full"} 2021-03-07T22:30:00.007Z → ["hour=10","literal=:","minute=30","literal=:","second=00","literal= ","dayPeriod=μ.μ.","literal= ","timeZoneName=Συντονισμένη Παγκόσμια Ώρα"]
+sk {"timeZone":"Asia/Tokyo","dateStyle":"short","hourCycle":"h11"} 2032-12-06T14:05:45.123Z → ["day=6","literal=. ","month=12","literal=. ","year=2032"]
+hi {"timeZone":"UTC","timeStyle":"medium"} 2045-05-13T13:30:45.123Z → ["hour=1","literal=:","minute=30","literal=:","second=45","literal= ","dayPeriod=pm"]
+km {"timeZone":"America/St_Johns","dateStyle":"long","timeStyle":"full"} 1998-04-28T11:30:45.007Z → ["day=28","literal= ","month=មេសា","literal= ","year=1998","literal= នៅ​ម៉ោង ","hour=9","literal=:","minute=00","literal=:","second=45","literal= ","dayPeriod=AM","literal= ","timeZoneName=ម៉ោង​ពេលថ្ងៃ​នៅ​ញូវហ្វោនឡែន"]
+hr {"timeZone":"UTC","dateStyle":"short","hour12":true} 1958-01-20T08:05:09.000Z → ["day=20","literal=. ","month=01","literal=. ","year=1958","literal=."]
+de-AT {"timeZone":"UTC","dateStyle":"full","timeStyle":"short"} 2011-05-27T07:00:09.000Z → ["weekday=Freitag","literal=, ","day=27","literal=. ","month=Mai","literal= ","year=2011","literal= um ","hour=07","literal=:","minute=00"]
+sl {"timeZone":"America/Los_Angeles","dateStyle":"medium"} 1989-08-20T21:59:00.007Z → ["day=20","literal=. ","month=avg.","literal= ","year=1989"]
+ko {"timeZone":"UTC","dateStyle":"short","hourCycle":"h24"} 2020-10-16T14:00:09.000Z → ["year=20","literal=. ","month=10","literal=. ","day=16","literal=."]
+sr {"timeZone":"UTC","dateStyle":"full","timeStyle":"full","hour12":true} 1958-05-05T10:59:00.000Z → ["weekday=понедељак","literal=, ","day=5","literal=. ","month=мај","literal= ","year=1958","literal=. ","hour=10","literal=:","minute=59","literal=:","second=00","literal= ","dayPeriod=AM","literal= ","timeZoneName=Координисано универзално време"]
+en {"timeZone":"UTC","dateStyle":"full","timeStyle":"medium"} 2025-10-16T03:05:00.007Z → ["weekday=Thursday","literal=, ","month=October","literal= ","day=16","literal=, ","year=2025","literal= at ","hour=3","literal=:","minute=05","literal=:","second=00","literal= ","dayPeriod=AM"]
+nl {"timeZone":"Africa/Lagos","dateStyle":"full","timeStyle":"medium"} 2026-06-24T07:00:45.000Z → ["weekday=woensdag","literal= ","day=24","literal= ","month=juni","literal= ","year=2026","literal= om ","hour=08","literal=:","minute=00","literal=:","second=45"]
+nb {"timeZone":"America/New_York","dateStyle":"long"} 1965-12-15T16:00:09.123Z → ["day=15","literal=. ","month=desember","literal= ","year=1965"]
+ro {"timeZone":"UTC","dateStyle":"full","timeStyle":"short"} 2022-02-06T22:59:45.000Z → ["weekday=duminică","literal=, ","day=6","literal= ","month=februarie","literal= ","year=2022","literal= la ","hour=22","literal=:","minute=59"]
+th {"timeZone":"Africa/Lagos","dateStyle":"full","timeStyle":"long"} 1983-01-23T03:00:09.123Z → ["weekday=วันอาทิตย์","literal=ที่ ","day=23","literal= ","month=มกราคม","literal= ","era=พ.ศ.","literal= ","year=2526","literal= เวลา ","hour=4","literal= นาฬิกา ","minute=00","literal= นาที ","second=09","literal= วินาที ","timeZoneName=GMT+1"]
+hr {"timeZone":"Asia/Kathmandu","timeStyle":"long"} 1991-12-02T23:00:45.000Z → ["hour=04","literal=:","minute=45","literal=:","second=45","literal= ","timeZoneName=GMT+5:45"]
+de-CH {"timeZone":"UTC","dateStyle":"full","timeStyle":"short"} 1989-12-11T14:00:09.123Z → ["weekday=Montag","literal=, ","day=11","literal=. ","month=Dezember","literal= ","year=1989","literal= um ","hour=14","literal=:","minute=00"]
+kn {"timeZone":"UTC","dateStyle":"short","timeStyle":"long","hour12":true} 2021-11-01T13:30:00.123Z → ["day=1","literal=/","month=11","literal=/","year=21","literal=, ","hour=01","literal=:","minute=30","literal=:","second=00","literal= ","dayPeriod=PM","literal= ","timeZoneName=UTC"]
+te {"timeZone":"UTC","dateStyle":"long"} 2027-06-28T18:05:09.123Z → ["day=28","literal= ","month=జూన్","literal=, ","year=2027"]
+tr {"timeZone":"UTC","dateStyle":"full","numberingSystem":"latn"} 2018-04-12T14:00:45.000Z → ["day=12","literal= ","month=Nisan","literal= ","year=2018","literal= ","weekday=Perşembe"]
+sk {"timeZone":"Europe/London","dateStyle":"long","hourCycle":"h12"} 2026-12-26T09:59:00.000Z → ["day=26","literal=. ","month=decembra","literal= ","year=2026"]
+ar-EG {"timeZone":"UTC","dateStyle":"medium","timeStyle":"short"} 2044-09-28T23:00:45.000Z → ["day=٢٨","literal=‏/","month=٠٩","literal=‏/","year=٢٠٤٤","literal=، ","hour=١١","literal=:","minute=٠٠","literal= ","dayPeriod=م"]
+pl {"timeZone":"Asia/Kolkata","timeStyle":"short","hourCycle":"h11"} 1991-02-16T02:00:45.123Z → ["hour=07","literal=:","minute=30","literal= ","dayPeriod=AM"]
+cs {"timeZone":"UTC","timeStyle":"short"} 1961-05-23T12:00:00.000Z → ["hour=12","literal=:","minute=00"]
+en-IN {"timeZone":"Asia/Dubai","dateStyle":"full","timeStyle":"medium","hour12":true} 1999-05-15T13:00:00.007Z → ["weekday=Saturday","literal=, ","day=15","literal= ","month=May","literal= ","year=1999","literal= at ","hour=5","literal=:","minute=00","literal=:","second=00","literal= ","dayPeriod=pm"]
+en-GB {"timeZone":"Asia/Dubai","dateStyle":"full"} 1950-06-06T09:00:00.007Z → ["weekday=Tuesday","literal=, ","day=6","literal= ","month=June","literal= ","year=1950"]
+pt-PT {"timeZone":"UTC","dateStyle":"short","numberingSystem":"arab"} 2009-03-06T18:30:45.000Z → ["day=٠٦","literal=/","month=٠٣","literal=/","year=٠٩"]
+mr {"timeZone":"UTC","dateStyle":"long","timeStyle":"short"} 2047-04-09T13:30:09.000Z → ["day=९","literal= ","month=एप्रिल","literal=, ","year=२०४७","literal= रोजी ","hour=१","literal=:","minute=३०","literal= ","dayPeriod=PM","literal= वाजता"]
+tr {"timeZone":"UTC","timeStyle":"medium"} 1991-06-08T00:00:09.007Z → ["hour=00","literal=:","minute=00","literal=:","second=09"]
+et {"timeZone":"+05:30","timeStyle":"medium"} 1986-01-04T07:00:00.123Z → ["hour=12","literal=:","minute=30","literal=:","second=00"]
+th {"timeZone":"UTC","dateStyle":"long"} 1964-04-18T14:00:00.000Z → ["day=18","literal= ","month=เมษายน","literal= ","year=2507"]
+zh-Hant {"timeZone":"America/New_York","timeStyle":"medium","hour12":true} 2043-10-24T18:05:00.007Z → ["dayPeriod=下午","hour=2","literal=:","minute=05","literal=:","second=00"]
+bg {"timeZone":"+05:30","dateStyle":"short"} 1987-04-03T21:59:00.123Z → ["day=4","literal=.","month=04","literal=.","year=87","literal= г."]
+es-419 {"timeZone":"UTC","dateStyle":"short"} 2019-12-16T20:30:00.007Z → ["day=16","literal=/","month=12","literal=/","year=19"]
+th {"timeZone":"Africa/Lagos","timeStyle":"long","hour12":true} 2007-01-03T01:30:00.000Z → ["hour=2","literal=:","minute=30","literal=:","second=00","literal= ","dayPeriod=AM","literal= ","timeZoneName=GMT+1"]
+th {"timeZone":"UTC","dateStyle":"long"} 2006-08-20T11:30:09.123Z → ["day=20","literal= ","month=สิงหาคม","literal= ","year=2549"]
+uk {"timeZone":"UTC","timeStyle":"full"} 1986-05-27T08:00:45.000Z → ["hour=08","literal=:","minute=00","literal=:","second=45","literal= ","timeZoneName=за всесвітнім координованим часом"]
+es {"timeZone":"Asia/Kolkata","dateStyle":"medium","timeStyle":"short"} 1990-07-10T13:59:00.123Z → ["day=10","literal= ","month=jul","literal= ","year=1990","literal=, ","hour=19","literal=:","minute=29"]
+uk {"timeZone":"UTC","dateStyle":"long"} 2035-06-20T05:00:00.000Z → ["day=20","literal= ","month=червня","literal= ","year=2035","literal= р."]
+pa {"timeZone":"America/Los_Angeles","dateStyle":"short","timeStyle":"long"} 1984-12-05T05:59:45.123Z → ["day=4","literal=/","month=12","literal=/","year=84","literal=, ","hour=9","literal=:","minute=59","literal=:","second=45","literal= ","dayPeriod=PM","literal= ","timeZoneName=GMT-8"]
+hi {"timeZone":"UTC","dateStyle":"full"} 1952-10-13T18:30:45.007Z → ["weekday=सोमवार","literal=, ","day=13","literal= ","month=अक्टूबर","literal= ","year=1952"]
+vi {"timeZone":"UTC","timeStyle":"short"} 1980-10-03T06:00:00.007Z → ["hour=06","literal=:","minute=00"]
+pt-PT {"timeZone":"UTC","dateStyle":"short","timeStyle":"long"} 2048-08-18T20:00:09.000Z → ["day=18","literal=/","month=08","literal=/","year=48","literal=, ","hour=20","literal=:","minute=00","literal=:","second=09","literal= ","timeZoneName=UTC"]
+hr {"timeZone":"UTC","dateStyle":"short","timeStyle":"long","numberingSystem":"latn"} 1990-02-17T16:05:09.123Z → ["day=17","literal=. ","month=02","literal=. ","year=1990","literal=. ","hour=16","literal=:","minute=05","literal=:","second=09","literal= ","timeZoneName=UTC"]
+sk {"timeZone":"Europe/Berlin","day":"2-digit"} 1995-06-04T09:00:00.007Z → ["day=04","literal=."]
+en-GB {"timeZone":"Asia/Dubai","year":"numeric","month":"short","day":"2-digit","weekday":"short"} 2025-03-21T10:30:45.000Z → ["weekday=Fri","literal=, ","day=21","literal= ","month=Mar","literal= ","year=2025"]
+de-CH {"timeZone":"Asia/Tokyo","year":"numeric","month":"long","day":"numeric","weekday":"short"} 1973-12-21T09:00:09.123Z → ["weekday=Fr.","literal=, ","day=21","literal=. ","month=Dezember","literal= ","year=1973"]
+ka {"timeZone":"UTC","weekday":"short"} 2038-07-27T16:00:09.123Z → ["weekday=სამ"]
+pt {"timeZone":"UTC","year":"numeric","month":"short","day":"2-digit","numberingSystem":"arab"} 2035-04-05T07:59:00.000Z → ["day=٠٥","literal= de ","month=abr.","literal= de ","year=٢٠٣٥"]
+lt {"timeZone":"UTC","year":"numeric","month":"numeric","day":"2-digit"} 2002-03-23T06:59:45.123Z → ["year=2002","literal=-","month=3","literal=-","day=23"]
+hi {"timeZone":"UTC","month":"long","weekday":"short"} 2029-03-03T03:05:09.000Z → ["weekday=शनि","literal= (माह: ","month=मार्च","literal=)"]
+si {"timeZone":"America/Sao_Paulo","month":"long","day":"numeric","weekday":"short"} 2046-02-10T01:00:45.007Z → ["month=නවම්","literal= ","day=9","literal= ","weekday=සිකු"]
+ar-EG {"timeZone":"+05:30","year":"2-digit","month":"short","day":"numeric","weekday":"long"} 1955-03-18T15:00:00.007Z → ["weekday=الجمعة","literal=، ","day=١٨","literal= ","month=مارس","literal= ","year=٥٥"]
+ne {"timeZone":"UTC","year":"numeric","month":"numeric"} 1962-01-23T03:30:00.007Z → ["year=१९६२","literal=-","month=०१"]
+bn {"timeZone":"UTC","month":"numeric","day":"2-digit","weekday":"long"} 1976-02-28T23:00:45.000Z → ["weekday=শনিবার","literal=, ","day=২৮","literal=-","month=২"]
+pa {"timeZone":"UTC","year":"numeric","month":"numeric","day":"2-digit","numberingSystem":"latn"} 2012-03-05T15:30:00.000Z → ["day=05","literal=/","month=3","literal=/","year=2012"]
+en {"timeZone":"UTC","month":"long","day":"2-digit","era":"narrow"} 1952-10-16T13:00:00.000Z → ["month=October","literal= ","day=16","literal= ","era=A"]
+et {"timeZone":"UTC","year":"numeric","month":"narrow","day":"2-digit","weekday":"long"} 2037-10-03T04:30:00.123Z → ["weekday=laupäev","literal=, ","day=03","literal=. ","month=O","literal= ","year=2037"]
+az {"timeZone":"America/Sao_Paulo","month":"short","day":"numeric","weekday":"short"} 1954-08-17T03:00:45.000Z → ["day=17","literal= ","month=avq","literal=, ","weekday=Ç.a."]
+hi {"timeZone":"UTC","year":"2-digit","month":"short","day":"2-digit","weekday":"narrow"} 2014-11-17T14:05:09.007Z → ["weekday=सो","literal=, ","day=17","literal= ","month=नव॰","literal= ","year=14"]
+fr-CA {"timeZone":"UTC","year":"2-digit","month":"2-digit","day":"2-digit","weekday":"narrow"} 1992-02-22T15:30:00.000Z → ["weekday=S","literal= ","year=92","literal=-","month=02","literal=-","day=22"]
+fr-CA {"timeZone":"UTC","year":"numeric","month":"numeric","day":"numeric","weekday":"narrow"} 2017-02-19T19:30:00.000Z → ["weekday=D","literal= ","year=2017","literal=-","month=02","literal=-","day=19"]
+ja {"timeZone":"UTC","year":"2-digit","day":"numeric"} 2040-05-26T01:05:00.000Z → ["year=40","literal=年 ","day=26","literal=日"]
+da {"timeZone":"UTC","month":"narrow"} 2003-05-27T15:05:00.000Z → ["month=M"]
+ja {"timeZone":"Europe/Berlin","year":"numeric","month":"short","day":"numeric","weekday":"short"} 2008-01-11T04:30:09.000Z → ["year=2008","literal=年","month=1","literal=月","day=11","literal=日(","weekday=金","literal=)"]
+sv {"timeZone":"America/New_York","year":"numeric","day":"2-digit"} 1956-08-19T12:00:00.000Z → ["year=1956","literal= (dag: ","day=19","literal=)"]
+sl {"timeZone":"UTC","month":"long","day":"numeric","weekday":"narrow","era":"long"} 2036-05-22T19:30:00.000Z → ["era=po Kristusu","literal= ","weekday=č","literal=, ","day=22","literal=. ","month=maj"]
+uk {"timeZone":"UTC","year":"numeric","month":"2-digit","day":"2-digit","era":"narrow"} 1985-11-15T08:00:45.007Z → ["day=15","literal=-","month=11","literal=-","year=1985","literal= ","era=н.е."]
+en-CA {"timeZone":"America/Sao_Paulo","year":"2-digit","month":"2-digit","day":"2-digit","weekday":"long"} 2020-09-28T01:59:00.000Z → ["weekday=Sunday","literal=, ","year=20","literal=-","month=09","literal=-","day=27"]
+pa {"timeZone":"UTC","year":"numeric","month":"long","era":"short"} 1967-07-02T01:00:00.000Z → ["month=ਜੁਲਾਈ","literal=, ","era=ਸੰਨ","literal= ","year=1967"]
+lv {"timeZone":"UTC","month":"narrow","weekday":"long"} 1957-08-11T06:30:45.007Z → ["weekday=Svētdiena","literal= (mēnesis: ","month=A","literal=)"]
+de-CH {"timeZone":"UTC"} 2039-09-02T05:59:09.123Z → ["day=2","literal=.","month=9","literal=.","year=2039"]
+hi {"timeZone":"UTC","year":"numeric","month":"numeric","weekday":"narrow"} 1954-08-20T20:59:00.123Z → ["month=8","literal=/","year=1954","literal= ","weekday=शु"]
+lt {"timeZone":"UTC","year":"numeric","day":"2-digit"} 2045-11-04T18:00:09.007Z → ["year=2045","literal= (diena: ","day=04","literal=)"]
+ru {"timeZone":"America/New_York","year":"numeric","month":"narrow","day":"numeric"} 1950-08-27T23:00:45.007Z → ["day=27","literal= ","month=А","literal= ","year=1950","literal= г."]
+he {"timeZone":"UTC","year":"numeric","month":"2-digit"} 1994-05-17T11:30:09.123Z → ["month=5","literal=.","year=1994"]
+en-GB {"timeZone":"UTC","year":"numeric","weekday":"narrow"} 1967-12-01T11:00:09.000Z → ["year=1967","literal= ","weekday=F"]
+sr {"timeZone":"Asia/Kolkata","year":"numeric","month":"long","day":"numeric","weekday":"narrow"} 1997-12-22T01:59:00.000Z → ["weekday=п","literal=, ","day=22","literal=. ","month=децембар","literal= ","year=1997","literal=."]
+el {"timeZone":"UTC","year":"numeric","month":"long","day":"numeric"} 2015-11-22T17:00:45.123Z → ["day=22","literal= ","month=Νοεμβρίου","literal= ","year=2015"]
+da {"timeZone":"+05:30","day":"2-digit"} 1992-06-07T12:59:09.000Z → ["day=07","literal=."]
+am {"timeZone":"UTC","month":"long"} 2016-01-20T11:59:09.007Z → ["month=ጃንዋሪ"]
+ru {"timeZone":"UTC","year":"numeric","month":"2-digit","day":"numeric","weekday":"long","era":"long"} 1979-06-25T13:59:00.007Z → ["weekday=понедельник","literal=, ","day=25","literal=.","month=06","literal=.","year=1979","literal= ","era=от Рождества Христова"]
+da {"timeZone":"America/Los_Angeles","year":"numeric","month":"numeric","day":"2-digit","weekday":"short"} 1985-01-27T01:00:45.000Z → ["weekday=lør.","literal= ","day=26","literal=.","month=1","literal=.","year=1985"]
+pt {"timeZone":"UTC","year":"2-digit","month":"long","day":"2-digit"} 1983-04-19T00:00:45.007Z → ["day=19","literal= de ","month=abril","literal= de ","year=83"]
+ta {"timeZone":"UTC","month":"long","era":"long"} 1997-05-28T12:05:45.000Z → ["era=அன்னோ டோமினி","literal= (மாதம்: ","month=மே","literal=)"]
+ja {"timeZone":"UTC","month":"long","day":"2-digit","weekday":"short"} 2016-04-01T08:00:09.123Z → ["month=4","literal=月","day=01","literal=日(","weekday=金","literal=)"]
+hu {"timeZone":"UTC","month":"narrow","day":"2-digit","weekday":"narrow"} 2010-09-23T06:00:00.123Z → ["month=Sz","literal= ","day=23","literal=., ","weekday=Cs"]
+sl {"timeZone":"+05:30","month":"long"} 2027-05-24T05:30:00.123Z → ["month=maj"]
+hi-IN {"timeZone":"Asia/Tokyo","year":"2-digit","month":"short","day":"numeric"} 1967-11-19T18:00:00.000Z → ["day=20","literal= ","month=नव॰","literal= ","year=67"]
+ml {"timeZone":"UTC","month":"long","day":"numeric"} 2037-08-20T15:59:45.123Z → ["month=ഓഗസ്റ്റ്","literal= ","day=20"]
+en-AU {"timeZone":"UTC","year":"numeric","month":"narrow","day":"numeric","era":"narrow"} 2034-08-09T22:00:09.000Z → ["day=9","literal= ","month=A","literal= ","year=2034","literal= ","era=A"]
+id {"timeZone":"UTC","year":"2-digit","month":"narrow","day":"numeric","weekday":"narrow"} 1952-11-23T05:30:00.000Z → ["weekday=M","literal=, ","day=23","literal= ","month=N","literal= ","year=52"]
+te {"timeZone":"America/New_York","year":"numeric","month":"long","weekday":"narrow"} 2047-05-26T12:05:00.007Z → ["month=మే","literal= ","year=2047","literal= ","weekday=ఆ"]
+nl {"timeZone":"Europe/Berlin","day":"numeric","era":"short"} 2038-10-19T23:00:09.000Z → ["era=n.Chr.","literal= (dag: ","day=20","literal=)"]
+it {"timeZone":"UTC","year":"numeric","day":"2-digit","weekday":"short"} 2015-05-01T13:59:45.007Z → ["year=2015","literal= ","weekday=ven","literal= ","day=01"]
+es {"timeZone":"Asia/Kolkata","year":"numeric","month":"short","weekday":"narrow"} 1990-05-26T08:05:00.123Z → ["month=may","literal= ","year=1990","literal= ","weekday=S"]
+es-419 {"timeZone":"UTC","month":"narrow","numberingSystem":"arab"} 2009-10-21T11:05:45.007Z → ["month=O"]
+nl {"timeZone":"America/Los_Angeles","year":"numeric","month":"2-digit","day":"2-digit","weekday":"long","numberingSystem":"arab"} 2038-06-26T01:00:45.123Z → ["weekday=vrijdag","literal= ","day=٢٥","literal=-","month=٠٦","literal=-","year=٢٠٣٨"]
+ar-EG {"timeZone":"UTC","year":"numeric","month":"long","day":"2-digit","weekday":"short"} 1972-02-24T03:30:45.000Z → ["weekday=الخميس","literal=، ","day=٢٤","literal= ","month=فبراير","literal= ","year=١٩٧٢"]
+ar {"timeZone":"UTC","year":"2-digit","month":"long","day":"2-digit"} 2003-06-05T05:59:09.123Z → ["day=05","literal= ","month=يونيو","literal= ","year=03"]
+es-419 {"timeZone":"America/St_Johns","year":"2-digit","month":"numeric","day":"2-digit"} 1981-03-19T10:59:45.123Z → ["day=19","literal=/","month=3","literal=/","year=81"]
+fr-CA {"timeZone":"UTC","month":"narrow","numberingSystem":"arab"} 1953-09-22T19:30:00.000Z → ["month=S"]
+en-CA {"timeZone":"UTC","month":"2-digit","day":"numeric"} 1971-04-05T19:00:45.123Z → ["month=04","literal=-","day=5"]
+pa {"timeZone":"UTC","year":"numeric","month":"narrow","day":"2-digit","weekday":"narrow","numberingSystem":"arab"} 2005-09-18T20:59:09.007Z → ["weekday=ਐ","literal=, ","day=١٨","literal= ","month=ਸ","literal= ","year=٢٠٠٥"]
+hy {"timeZone":"UTC","year":"numeric","month":"narrow"} 1993-06-22T09:30:00.000Z → ["year=1993","literal= թ. ","month=Հ"]
+bg {"timeZone":"UTC","month":"narrow"} 1984-10-01T18:00:00.007Z → ["month=10"]
+sr {"timeZone":"Asia/Dubai","month":"2-digit","day":"numeric","weekday":"long","era":"short"} 2003-02-08T03:30:45.007Z → ["era=н. е.","literal= ","weekday=субота","literal=, ","day=8","literal=. ","month=02","literal=."]
+ru {"timeZone":"UTC","year":"numeric","month":"numeric","day":"numeric","weekday":"long"} 1987-03-04T22:59:00.123Z → ["weekday=среда","literal=, ","day=04","literal=.","month=03","literal=.","year=1987"]
+tr {"timeZone":"UTC","month":"narrow","day":"2-digit","weekday":"long"} 2009-03-04T17:05:00.123Z → ["day=04","literal= ","month=M","literal= ","weekday=Çarşamba"]
+kn {"timeZone":"Asia/Kathmandu","month":"long","weekday":"long"} 2009-06-28T07:30:00.007Z → ["month=ಜೂನ್","literal= ","weekday=ಭಾನುವಾರ"]
+en-US {"timeZone":"UTC","month":"long","day":"numeric","era":"narrow"} 1951-01-03T15:00:09.123Z → ["month=January","literal= ","day=3","literal= ","era=A"]
+zh-Hant {"timeZone":"UTC","month":"2-digit"} 2028-05-02T22:30:45.007Z → ["month=05","literal=月"]
+zh {"timeZone":"UTC","year":"2-digit","month":"numeric","day":"numeric","weekday":"short"} 1991-07-01T09:59:00.123Z → ["year=91","literal=/","month=7","literal=/","day=1","weekday=周一"]
+ta {"timeZone":"UTC","year":"numeric","month":"numeric","day":"2-digit"} 2048-02-13T01:59:00.000Z → ["day=13","literal=/","month=2","literal=/","year=2048"]
+az {"timeZone":"UTC","year":"2-digit","month":"2-digit","day":"2-digit"} 2014-02-27T17:00:00.123Z → ["day=27","literal=.","month=02","literal=.","year=14"]
+nl {"timeZone":"America/Los_Angeles","year":"numeric","month":"short","day":"2-digit","weekday":"short"} 2016-06-22T08:59:45.007Z → ["weekday=wo","literal= ","day=22","literal= ","month=jun","literal= ","year=2016"]
+zh-Hant {"timeZone":"UTC","month":"2-digit"} 2011-04-08T10:59:00.123Z → ["month=04","literal=月"]
+en-AU {"timeZone":"America/Los_Angeles","year":"numeric","day":"numeric"} 2020-10-09T19:30:00.123Z → ["year=2020","literal= (day: ","day=9","literal=)"]
+fa {"timeZone":"UTC","year":"numeric","weekday":"short"} 1991-02-16T03:00:00.000Z → ["weekday=شنبه","literal= ","year=۱۳۶۹"]
+bg {"timeZone":"UTC","day":"numeric"} 1978-04-26T00:05:00.007Z → ["day=26"]
+sr {"timeZone":"UTC","year":"numeric","month":"numeric","day":"2-digit","era":"narrow"} 1969-05-11T13:00:00.007Z → ["day=11","literal=.","month=05","literal=.","year=1969","literal=. ","era=н.е."]
+en-AU {"timeZone":"UTC","month":"long","day":"2-digit"} 2026-08-18T18:00:00.123Z → ["day=18","literal= ","month=August"]
+sl {"timeZone":"UTC","year":"numeric"} 1974-08-18T08:59:00.123Z → ["year=1974"]
+lt {"timeZone":"Asia/Kathmandu","day":"2-digit","weekday":"narrow"} 1999-05-21T04:00:00.007Z → ["day=21","literal=, ","weekday=P"]
+et {"timeZone":"UTC","hour":"numeric","minute":"numeric","second":"2-digit"} 2021-01-20T18:59:00.123Z → ["hour=18","literal=:","minute=59","literal=:","second=00"]
+es-419 {"timeZone":"UTC","hour":"2-digit","minute":"2-digit","second":"numeric"} 2048-10-24T21:00:00.007Z → ["hour=09","literal=:","minute=00","literal=:","second=00","literal= ","dayPeriod=p.m."]
+en-GB {"timeZone":"UTC","hour":"numeric","minute":"numeric"} 2045-09-27T19:00:45.007Z → ["hour=19","literal=:","minute=00"]
+ne {"timeZone":"UTC","minute":"numeric"} 1965-11-15T22:05:00.007Z → ["minute=५"]
+mr {"timeZone":"Asia/Kathmandu","hour":"2-digit","minute":"2-digit","second":"2-digit"} 1982-03-26T08:00:00.007Z → ["hour=०१","literal=:","minute=३०","literal=:","second=००","literal= ","dayPeriod=PM"]
+zh {"timeZone":"UTC","hour":"numeric","minute":"numeric"} 2043-09-01T16:00:45.007Z → ["hour=16","literal=:","minute=00"]
+th {"timeZone":"UTC","hour":"numeric","minute":"numeric","second":"2-digit","timeZoneName":"longGeneric","hourCycle":"h11"} 1975-08-06T21:59:00.007Z → ["hour=9","literal=:","minute=59","literal=:","second=00","literal= ","dayPeriod=PM","literal= ","timeZoneName=GMT+00:00"]
+sv {"timeZone":"UTC","hour":"2-digit","minute":"2-digit","dayPeriod":"long","hour12":true} 2048-02-21T06:00:00.000Z → ["hour=06","literal=:","minute=00","literal= ","dayPeriod=på morgonen"]
+fr-CH {"timeZone":"Asia/Kathmandu","hour":"2-digit","minute":"numeric","second":"numeric","hourCycle":"h11"} 2016-04-15T17:05:00.123Z → ["hour=10","literal=:","minute=50","literal=:","second=00","literal= ","dayPeriod=PM"]
+ar-EG {"timeZone":"UTC","hour":"numeric","minute":"numeric","hour12":false} 1977-09-17T15:00:45.007Z → ["hour=١٥","literal=:","minute=٠٠"]
+uk {"timeZone":"UTC","hour":"numeric","timeZoneName":"short","dayPeriod":"long"} 2041-05-18T18:30:45.007Z → ["hour=18","literal= ","timeZoneName=UTC"]
+en {"timeZone":"America/St_Johns","hour":"numeric","minute":"numeric","hourCycle":"h23","numberingSystem":"deva"} 1988-08-02T01:59:09.000Z → ["hour=००","literal=:","minute=२९"]
+ru {"timeZone":"UTC","hour":"2-digit","minute":"numeric","second":"numeric","numberingSystem":"arab"} 1954-03-19T07:00:09.123Z → ["hour=٠٧","literal=:","minute=٠٠","literal=:","second=٠٩"]
+en-US {"timeZone":"UTC","hour":"2-digit","minute":"2-digit","second":"numeric","hourCycle":"h11"} 1989-07-21T09:00:00.000Z → ["hour=09","literal=:","minute=00","literal=:","second=00","literal= ","dayPeriod=AM"]
+hu {"timeZone":"America/Sao_Paulo","hour":"numeric","minute":"2-digit","second":"numeric","timeZoneName":"shortGeneric","hour12":false} 2015-08-08T09:05:45.123Z → ["hour=06","literal=:","minute=05","literal=:","second=45","literal= ","timeZoneName=São Paulo idő"]
+zh-Hant {"timeZone":"UTC","hour":"2-digit","minute":"2-digit","second":"numeric","timeZoneName":"short"} 1962-04-04T20:00:00.123Z → ["dayPeriod=下午","hour=08","literal=:","minute=00","literal=:","second=00","literal= [","timeZoneName=UTC","literal=]"]
+de-CH {"timeZone":"Europe/Berlin","hour":"numeric"} 2025-10-07T18:00:00.000Z → ["hour=20","literal= Uhr"]
+lv {"timeZone":"Australia/Sydney","hour":"2-digit","minute":"2-digit","second":"numeric","timeZoneName":"short","hour12":false} 1950-11-09T07:30:00.000Z → ["hour=17","literal=:","minute=30","literal=:","second=00","literal= ","timeZoneName=GMT+10"]
+fi {"timeZone":"UTC","hour":"numeric","minute":"2-digit","hour12":false} 1982-02-28T12:05:45.007Z → ["hour=12","literal=.","minute=05"]
+sr {"timeZone":"UTC","hour":"numeric"} 2015-08-12T01:00:00.007Z → ["hour=01"]
+pl {"timeZone":"Asia/Tokyo","hour":"numeric","minute":"numeric","second":"2-digit","dayPeriod":"long"} 2036-01-15T14:59:00.000Z → ["hour=23","literal=:","minute=59","literal=:","second=00"]
+he {"timeZone":"UTC","hour":"numeric","minute":"2-digit","fractionalSecondDigits":3,"hour12":false} 1957-03-24T10:05:00.123Z → ["hour=10","literal=:","minute=05","literal=:","second=00","literal=.","fractionalSecond=123"]
+ru {"timeZone":"UTC","hour":"numeric","timeZoneName":"long"} 1974-05-27T08:30:09.007Z → ["hour=08","literal= ","timeZoneName=Всемирное координированное время"]
+gu {"timeZone":"Europe/Berlin","hour":"2-digit","minute":"2-digit","dayPeriod":"long"} 2037-08-23T03:30:45.123Z → ["hour=05","literal=:","minute=30","literal= ","dayPeriod=સવારે"]
+hi-IN {"timeZone":"UTC","hour":"2-digit"} 1997-02-01T04:30:00.123Z → ["hour=04","literal= ","dayPeriod=am"]
+bg {"timeZone":"UTC","hour":"2-digit","minute":"numeric","numberingSystem":"deva"} 1994-10-10T20:30:00.123Z → ["hour=२०","literal=:","minute=३०","literal= ч."]
+si {"timeZone":"Africa/Lagos","hour":"numeric","minute":"numeric","timeZoneName":"shortGeneric"} 1955-08-17T23:00:09.007Z → ["timeZoneName=නයිජීරියාව වේලාව","literal= ","hour=00","literal=.","minute=00"]
+ja {"timeZone":"UTC","hour":"2-digit"} 1984-01-22T09:05:00.000Z → ["hour=09","literal=時"]
+th {"timeZone":"UTC","hour":"2-digit","minute":"numeric","second":"numeric","hour12":false,"numberingSystem":"arab"} 2021-05-08T00:30:45.123Z → ["hour=٠٠","literal=:","minute=٣٠","literal=:","second=٤٥"]
+ur {"timeZone":"Asia/Tokyo","hour":"2-digit"} 1976-03-21T11:05:00.007Z → ["hour=08","literal= ","dayPeriod=PM"]
+sv {"timeZone":"UTC","hour":"2-digit","minute":"2-digit","timeZoneName":"shortOffset","dayPeriod":"narrow"} 1977-01-23T11:59:09.000Z → ["hour=11","literal=:","minute=59","literal= ","timeZoneName=GMT+0"]
+ka {"timeZone":"Africa/Lagos","hour":"2-digit","minute":"2-digit","hour12":true,"hourCycle":"h23"} 1958-06-27T16:05:09.123Z → ["hour=05","literal=:","minute=05","literal= ","dayPeriod=PM"]
+nl {"timeZone":"America/St_Johns","minute":"2-digit","timeZoneName":"shortGeneric","hour12":true} 1984-04-21T13:30:00.123Z → ["timeZoneName=tijd in Saint John’s","literal= (minuut: ","minute=0","literal=)"]
+es-MX {"timeZone":"UTC","hour":"2-digit","hour12":true} 2005-12-28T04:05:00.123Z → ["hour=04","literal= ","dayPeriod=a.m."]
+ro {"timeZone":"Europe/London","hour":"numeric","minute":"2-digit","second":"2-digit","hourCycle":"h24"} 1987-09-07T10:05:00.007Z → ["hour=11","literal=:","minute=05","literal=:","second=00"]
+ar {"timeZone":"UTC","hour":"2-digit","minute":"2-digit"} 1954-08-15T02:59:09.007Z → ["hour=02","literal=:","minute=59","literal= ","dayPeriod=ص"]
+cs {"timeZone":"Australia/Sydney","hour":"2-digit","minute":"2-digit"} 1989-09-06T04:59:09.007Z → ["hour=14","literal=:","minute=59"]
+ta {"timeZone":"Europe/London","hour":"numeric","minute":"2-digit","hourCycle":"h24"} 1959-12-09T12:00:09.000Z → ["hour=12","literal=:","minute=00"]
+kk {"timeZone":"UTC","hour":"2-digit"} 2026-02-12T16:05:09.000Z → ["hour=16"]
+fa {"timeZone":"Asia/Kathmandu","hour":"2-digit"} 2010-03-22T13:05:00.000Z → ["hour=۱۸"]
+th {"timeZone":"Asia/Tokyo","hour":"2-digit","minute":"numeric"} 2038-03-20T00:59:00.007Z → ["hour=09","literal=:","minute=59"]
+ta {"timeZone":"America/Sao_Paulo","hour":"2-digit","minute":"numeric"} 2000-10-10T00:05:09.000Z → ["hour=10","literal=:","minute=05","literal= ","dayPeriod=PM"]
+zh {"timeZone":"UTC","hour":"numeric","minute":"2-digit"} 1983-09-10T02:00:09.000Z → ["hour=2","literal=:","minute=00"]
+sr {"timeZone":"Africa/Lagos","hour":"numeric","minute":"numeric"} 2007-02-08T10:05:00.000Z → ["hour=11","literal=:","minute=05"]
+uz {"timeZone":"UTC","hour":"numeric"} 1968-11-22T14:59:45.000Z → ["hour=14"]
+cs {"timeZone":"UTC","hour":"numeric","minute":"2-digit","second":"numeric"} 1979-09-06T15:05:09.000Z → ["hour=15","literal=:","minute=05","literal=:","second=09"]
+ko {"timeZone":"UTC","hour":"numeric","minute":"numeric","second":"numeric"} 1968-09-25T03:30:09.123Z → ["dayPeriod=오전","literal= ","hour=3","literal=:","minute=30","literal=:","second=09"]
+sw {"timeZone":"Europe/Berlin","hour":"2-digit","minute":"numeric","second":"numeric","timeZoneName":"shortOffset"} 1999-03-06T09:30:45.000Z → ["hour=10","literal=:","minute=30","literal=:","second=45","literal= ","timeZoneName=GMT +1"]
+fr {"timeZone":"UTC","hour":"2-digit","minute":"2-digit","second":"numeric"} 2047-09-08T18:05:00.123Z → ["hour=18","literal=:","minute=05","literal=:","second=00"]
+sv {"timeZone":"UTC","hour":"2-digit","hour12":true} 1975-06-26T21:00:45.007Z → ["hour=09","literal= ","dayPeriod=em"]
+uk {"timeZone":"Asia/Kolkata","hour":"2-digit","minute":"numeric","second":"numeric"} 2021-09-21T12:59:45.000Z → ["hour=18","literal=:","minute=29","literal=:","second=45"]
+sk {"timeZone":"UTC","hour":"numeric","minute":"numeric","second":"2-digit"} 1958-03-02T01:00:09.007Z → ["hour=1","literal=:","minute=00","literal=:","second=09"]
+ar-EG {"timeZone":"+05:30","hour":"2-digit","minute":"numeric","hour12":false,"hourCycle":"h11"} 2026-10-20T11:00:00.123Z → ["hour=١٦","literal=:","minute=٣٠"]
+hi-IN {"timeZone":"Asia/Kathmandu","hour":"2-digit","minute":"2-digit"} 2024-01-14T16:00:45.000Z → ["hour=09","literal=:","minute=45","literal= ","dayPeriod=pm"]
+ms {"timeZone":"UTC","hour":"2-digit"} 1951-03-25T03:00:45.123Z → ["hour=03","literal= ","dayPeriod=PG"]
+fr {"timeZone":"Europe/Berlin","hour":"numeric","minute":"2-digit","second":"2-digit","hour12":false,"numberingSystem":"deva"} 2022-10-13T17:30:09.123Z → ["hour=१९","literal=:","minute=३०","literal=:","second=०९"]
+lv {"timeZone":"UTC","hour":"2-digit","minute":"numeric","second":"numeric"} 2010-11-15T02:59:45.000Z → ["hour=02","literal=:","minute=59","literal=:","second=45"]
+th {"timeZone":"UTC","hour":"2-digit","minute":"2-digit","dayPeriod":"short","hour12":false} 1962-03-15T10:05:00.000Z → ["hour=10","literal=:","minute=05"]
+sv {"timeZone":"UTC","hour":"2-digit","minute":"2-digit","second":"numeric"} 2046-09-23T18:05:00.000Z → ["hour=18","literal=:","minute=05","literal=:","second=00"]
+ta {"timeZone":"UTC","minute":"2-digit","second":"numeric","timeZoneName":"shortGeneric","hour12":false} 2034-10-14T01:00:00.000Z → ["minute=00","literal=:","second=00","literal= ","timeZoneName=GMT+0"]
+it {"timeZone":"UTC","year":"2-digit","month":"short","weekday":"long","era":"long","hour":"2-digit","minute":"numeric","timeZoneName":"short","dayPeriod":"long"} 1953-06-11T12:00:09.000Z → ["month=giu","literal= ","year=53","literal= ","era=dopo Cristo","literal= ","weekday=giovedì","literal=, ","hour=12","literal=:","minute=00","literal= ","timeZoneName=UTC"]
+en-AU {"timeZone":"Asia/Dubai","month":"long","hour":"numeric","minute":"2-digit","timeZoneName":"shortOffset"} 1957-07-16T04:05:00.000Z → ["month=July","literal= at ","hour=8","literal=:","minute=05","literal= ","dayPeriod=am","literal= ","timeZoneName=GMT+4"]
+am {"timeZone":"UTC","year":"numeric","day":"2-digit","hour":"numeric","minute":"2-digit","second":"2-digit","timeZoneName":"longGeneric"} 2045-04-03T14:00:00.123Z → ["year=2045","literal= (ቀን: ","day=03","literal=) ","hour=2","literal=:","minute=00","literal=:","second=00","literal= ","dayPeriod=ከሰዓት","literal= ","timeZoneName=ጂ ኤም ቲ+0000"]
+te {"timeZone":"UTC","year":"2-digit","month":"short","hour":"numeric","minute":"2-digit","second":"numeric","hour12":false} 1961-03-08T18:30:00.007Z → ["month=మార్చి","literal= ","year=61","literal= ","hour=18","literal=:","minute=30","literal=:","second=00"]
+zh-Hant {"timeZone":"UTC","year":"numeric","month":"2-digit","day":"numeric","weekday":"long","hour":"2-digit","minute":"numeric"} 2003-12-05T07:59:45.007Z → ["year=2003","literal=年","month=12","literal=月","day=5","literal=日 ","weekday=星期五","literal= ","dayPeriod=上午","hour=07","literal=:","minute=59"]
+lv {"timeZone":"America/New_York","month":"long","day":"numeric","minute":"numeric","second":"numeric","timeZoneName":"longGeneric","dayPeriod":"short"} 2038-01-07T07:00:09.123Z → ["day=7","literal=. ","month=janvāris","literal= ","minute=00","literal=:","second=09","literal= ","timeZoneName=Austrumu laiks"]
+ar-EG {"timeZone":"America/Sao_Paulo","month":"2-digit","day":"2-digit","minute":"numeric","second":"2-digit","timeZoneName":"long"} 2017-05-11T15:00:45.123Z → ["day=١١","literal=‏/","month=٠٥","literal=، ","minute=٠٠","literal=:","second=٤٥","literal= ","timeZoneName=توقيت برازيليا الرسمي"]
+th {"timeZone":"UTC","year":"2-digit","month":"2-digit","hour":"2-digit","minute":"2-digit"} 1956-03-03T07:00:00.000Z → ["month=03","literal=/","year=99","literal= ","hour=07","literal=:","minute=00"]
+zh {"timeZone":"UTC","month":"long","weekday":"short","hour":"numeric","minute":"numeric","fractionalSecondDigits":2} 2027-12-17T04:00:45.123Z → ["weekday=周五","literal= (月: ","month=十二月","literal=) ","hour=04","literal=:","minute=00","literal=:","second=45","literal=.","fractionalSecond=12"]
+fr-CH {"timeZone":"UTC","year":"2-digit","month":"long","day":"numeric","weekday":"short","hour":"numeric","numberingSystem":"deva"} 1991-01-26T00:30:00.123Z → ["weekday=sam.","literal=, ","day=२६","literal= ","month=janvier","literal= ","year=९१","literal= à ","hour=००","literal= h"]
+ta {"timeZone":"Asia/Dubai","year":"numeric","month":"narrow","day":"2-digit","weekday":"short","hour":"numeric","minute":"numeric","timeZoneName":"shortGeneric"} 1989-12-22T05:59:09.000Z → ["weekday=வெள்.","literal=, ","day=22","literal= ","month=டி","literal=, ","year=1989","literal=, ","hour=9","literal=:","minute=59","literal= ","dayPeriod=AM","literal= ","timeZoneName=ஐக்கிய அரபு அமீரகம் நேரம்"]
+hy {"timeZone":"UTC","month":"long","weekday":"narrow","minute":"2-digit","hourCycle":"h24"} 1999-08-13T18:59:00.000Z → ["month=օգոստոս","literal= ","weekday=Ո","literal=, ","minute=59"]
+ar {"timeZone":"UTC","month":"narrow","day":"2-digit","weekday":"long","hour":"numeric","minute":"numeric","second":"2-digit","numberingSystem":"arab"} 1962-03-02T20:05:45.007Z → ["weekday=الجمعة","literal=، ","day=٠٢","literal= ","month=م","literal=، ","hour=٨","literal=:","minute=٠٥","literal=:","second=٤٥","literal= ","dayPeriod=م"]
+nl {"timeZone":"UTC","month":"short","day":"2-digit","weekday":"long","hour":"2-digit","minute":"numeric"} 2000-01-27T12:30:00.123Z → ["weekday=donderdag","literal= ","day=27","literal= ","month=jan","literal=, ","hour=12","literal=:","minute=30"]
+hi-IN {"timeZone":"UTC","day":"2-digit","weekday":"long","hour":"2-digit","minute":"2-digit","second":"numeric","fractionalSecondDigits":1,"hour12":true,"hourCycle":"h24"} 2004-11-15T17:59:00.123Z → ["weekday=सोमवार","literal= ","day=15","literal=, ","hour=05","literal=:","minute=59","literal=:","second=00","literal=.","fractionalSecond=1","literal= ","dayPeriod=pm"]
+ar {"timeZone":"UTC","year":"numeric","month":"narrow","day":"2-digit","hour":"numeric","minute":"2-digit","second":"2-digit"} 2018-10-09T20:00:00.123Z → ["day=09","literal= ","month=ك","literal= ","year=2018","literal=، ","hour=8","literal=:","minute=00","literal=:","second=00","literal= ","dayPeriod=م"]
+ja {"timeZone":"UTC","year":"numeric","month":"2-digit","day":"numeric","minute":"numeric","second":"2-digit","hour12":false} 1950-08-05T05:00:00.007Z → ["year=1950","literal=/","month=08","literal=/","day=5","literal= ","minute=00","literal=:","second=00"]
+es {"timeZone":"UTC","year":"2-digit","month":"short","hour":"numeric"} 2040-09-25T08:30:00.007Z → ["month=sept","literal= ","year=40","literal=, ","hour=8"]
+fr {"timeZone":"UTC","year":"numeric","month":"narrow","day":"numeric","hour":"numeric","hour12":false} 2042-01-04T04:59:00.000Z → ["day=4","literal= ","month=J","literal= ","year=2042","literal= ","hour=04","literal= h"]
+id {"timeZone":"UTC","year":"2-digit","day":"2-digit","weekday":"narrow","hour":"numeric","hour12":true} 2044-12-13T06:30:00.000Z → ["year=44","literal= ","weekday=S","literal=, ","day=13","literal=, ","hour=6","literal= ","dayPeriod=AM"]
+hy {"timeZone":"UTC","month":"narrow","day":"2-digit","minute":"numeric","timeZoneName":"short"} 1952-09-05T11:59:00.007Z → ["day=05","literal= ","month=Ս","literal=, ","minute=59","literal= ","timeZoneName=UTC"]
+ja {"timeZone":"UTC","year":"2-digit","month":"numeric","day":"2-digit","weekday":"short","hour":"2-digit","minute":"2-digit","second":"2-digit"} 1973-12-28T02:30:00.123Z → ["year=73","literal=/","month=12","literal=/","day=28","literal=(","weekday=金","literal=) ","hour=02","literal=:","minute=30","literal=:","second=00"]
+uk {"timeZone":"UTC","hour":"numeric"} 2029-04-11T18:00:00.007Z → ["hour=18"]
+sv {"timeZone":"UTC","month":"long","day":"2-digit","hour":"numeric","minute":"2-digit","numberingSystem":"arab"} 2006-06-28T20:00:45.000Z → ["day=٢٨","literal= ","month=juni","literal= kl. ","hour=٢٠","literal=:","minute=٠٠"]
+es-MX {"timeZone":"Europe/Berlin","year":"numeric","day":"2-digit","weekday":"long"} 1958-08-20T22:00:09.000Z → ["year=1958","literal= ","weekday=miércoles","literal= ","day=20"]
+en-CA {"timeZone":"America/New_York","year":"numeric","month":"2-digit","day":"2-digit","weekday":"long","hour":"2-digit","minute":"2-digit","timeZoneName":"short","numberingSystem":"latn"} 2045-12-20T01:05:09.123Z → ["weekday=Tuesday","literal=, ","year=2045","literal=-","month=12","literal=-","day=19","literal=, ","hour=08","literal=:","minute=05","literal= ","dayPeriod=p.m.","literal= ","timeZoneName=EST"]
+sl {"timeZone":"UTC","month":"2-digit","day":"2-digit","weekday":"short","hour":"numeric","dayPeriod":"narrow"} 1962-01-27T03:00:00.000Z → ["weekday=sob.","literal=, ","day=27","literal=. ","month=01","literal=., ","hour=03"]
+ur {"timeZone":"Asia/Kathmandu","year":"numeric","month":"narrow","day":"numeric","era":"long","hour":"numeric","minute":"2-digit","second":"2-digit"} 2006-11-13T07:30:45.000Z → ["day=13","literal= ","month=N","literal=، ","year=2006","literal= ","era=عیسوی","literal=، ","hour=1","literal=:","minute=15","literal=:","second=45","literal= ","dayPeriod=PM"]
+ms {"timeZone":"UTC","year":"numeric","month":"short","day":"numeric","weekday":"narrow","minute":"numeric","timeZoneName":"shortOffset"} 1964-12-01T09:30:00.000Z → ["weekday=S","literal=, ","day=1","literal= ","month=Dis","literal= ","year=1964","literal=, ","minute=30","literal= ","timeZoneName=GMT+0"]
+hr {"timeZone":"Asia/Dubai","year":"numeric","month":"short","day":"numeric","weekday":"short","hour":"numeric","minute":"2-digit","second":"numeric","dayPeriod":"long"} 1997-12-25T15:59:00.000Z → ["weekday=čet","literal=, ","day=25","literal=. ","month=pro","literal= ","year=1997","literal=. ","hour=19","literal=:","minute=59","literal=:","second=00"]
+de {"timeZone":"UTC","year":"numeric","month":"numeric","day":"numeric","hour":"numeric","minute":"numeric","second":"2-digit","hour12":false} 2040-01-20T18:05:00.007Z → ["day=20","literal=.","month=1","literal=.","year=2040","literal=, ","hour=18","literal=:","minute=05","literal=:","second=00"]
+en-CA {"timeZone":"UTC","year":"numeric","month":"numeric","day":"numeric","weekday":"narrow","hour":"2-digit"} 2038-11-15T09:00:09.007Z → ["weekday=M","literal=, ","year=2038","literal=-","month=11","literal=-","day=15","literal=, ","hour=09","literal= ","dayPeriod=a.m."]
+fr {"timeZone":"+05:30","day":"2-digit","hour":"2-digit","minute":"numeric","timeZoneName":"longOffset"} 1983-06-03T09:59:00.123Z → ["day=03","literal= ","hour=15","literal=:","minute=29","literal= ","timeZoneName=UTC+05:30"]
+km {"timeZone":"Asia/Tokyo","month":"2-digit","day":"2-digit","weekday":"long","hour":"numeric","minute":"2-digit","timeZoneName":"short"} 2028-11-09T23:05:00.007Z → ["weekday=សុក្រ","literal= ","day=10","literal=/","month=11","literal=, ","hour=8","literal=:","minute=05","literal= ","dayPeriod=AM","literal= ","timeZoneName=ម៉ោង​សកល +9"]
+nb {"timeZone":"UTC","month":"2-digit","day":"2-digit","weekday":"short","hour":"2-digit"} 1983-11-21T04:00:00.000Z → ["weekday=man.","literal= ","day=21","literal=.","month=11","literal=., ","hour=04"]
+nb {"timeZone":"UTC","minute":"2-digit"} 2035-02-14T16:05:00.007Z → ["minute=5"]
+pt {"timeZone":"UTC","month":"2-digit","day":"2-digit","weekday":"short","hour":"2-digit"} 2011-06-10T11:59:00.000Z → ["weekday=sex.","literal=, ","day=10","literal=/","month=06","literal=, ","hour=11"]
+sr {"timeZone":"UTC","year":"numeric","weekday":"long","hour":"numeric","minute":"2-digit","second":"2-digit"} 2006-09-02T22:00:00.007Z → ["year=2006","literal=. ","weekday=субота","literal= ","hour=22","literal=:","minute=00","literal=:","second=00"]
+es-419 {"timeZone":"UTC","year":"2-digit","month":"long","hour":"2-digit","minute":"numeric","second":"2-digit"} 2048-04-16T19:00:00.123Z → ["month=abril","literal= de ","year=48","literal= a las ","hour=07","literal=:","minute=00","literal=:","second=00","literal= ","dayPeriod=p.m."]
+en-AU {"timeZone":"UTC","year":"2-digit","month":"narrow","day":"numeric","weekday":"long","hour":"numeric","minute":"2-digit","timeZoneName":"long","dayPeriod":"narrow","hour12":true} 1953-10-16T07:59:45.007Z → ["weekday=Friday","literal= ","day=16","literal= ","month=O","literal= ","year=53","literal=, ","hour=7","literal=:","minute=59","literal= ","dayPeriod=in the morning","literal= ","timeZoneName=Coordinated Universal Time"]
+ja {"timeZone":"UTC","month":"short","weekday":"narrow","hour":"2-digit","hour12":false} 1965-03-10T12:59:45.007Z → ["month=3","literal=月 ","weekday=水","literal= ","hour=12","literal=時"]
+my {"timeZone":"UTC","year":"2-digit","month":"2-digit","weekday":"short","minute":"2-digit","second":"2-digit"} 1982-05-19T04:30:00.007Z → ["year=၈၂","literal=-","month=၀၅","literal= ","weekday=ဗုဒ္ဓဟူး","literal= ","minute=၃၀","literal=:","second=၀၀"]
+cs {"timeZone":"UTC","year":"numeric","month":"narrow","weekday":"narrow","hour":"2-digit"} 1955-08-18T19:05:00.000Z → ["month=8","literal= ","year=1955","literal= ","weekday=Č","literal= ","hour=19"]
+kn {"timeZone":"Europe/Berlin","day":"2-digit","weekday":"narrow","hour":"2-digit","minute":"numeric","second":"numeric"} 1951-02-05T07:00:45.000Z → ["day=05","literal= ","weekday=ಸೋ","literal=, ","hour=08","literal=:","minute=00","literal=:","second=45","literal= ","dayPeriod=AM"]
+am {"timeZone":"Europe/London","year":"2-digit","month":"long","weekday":"short"} 1985-06-12T15:05:09.123Z → ["month=ጁን","literal= ","year=85","literal= ","weekday=ረቡዕ"]
+sw {"timeZone":"UTC","year":"2-digit","month":"narrow","day":"2-digit","hour":"2-digit","minute":"2-digit","second":"2-digit","hour12":true} 2046-12-08T08:30:45.123Z → ["day=08","literal= ","month=D","literal= ","year=46","literal=, ","hour=08","literal=:","minute=30","literal=:","second=45","literal= ","dayPeriod=AM"]
+sw {"timeZone":"Asia/Tokyo","month":"2-digit","day":"2-digit","hour":"numeric","minute":"2-digit","numberingSystem":"latn"} 2015-05-02T14:30:09.007Z → ["day=02","literal=/","month=05","literal=, ","hour=23","literal=:","minute=30"]
+it {"timeZone":"UTC","year":"2-digit","month":"long","day":"2-digit","hour":"numeric","minute":"numeric","second":"2-digit"} 2047-02-16T22:05:09.123Z → ["day=16","literal= ","month=febbraio","literal= ","year=47","literal= alle ore ","hour=22","literal=:","minute=05","literal=:","second=09"]
+es-419 {"timeZone":"Europe/Berlin","year":"numeric","month":"short","day":"numeric","weekday":"long","hour":"numeric","minute":"numeric","second":"numeric"} 2017-06-04T16:00:45.007Z → ["weekday=domingo","literal=, ","day=4","literal= de ","month=jun","literal= de ","year=2017","literal=, ","hour=6","literal=:","minute=00","literal=:","second=45","literal= ","dayPeriod=p.m."]
+sw {"timeZone":"UTC","day":"2-digit","minute":"2-digit"} 2049-03-01T01:59:00.123Z → ["day=01","literal=, ","minute=59"]
+kn {"timeZone":"Asia/Tokyo","month":"narrow","day":"numeric","hour":"numeric"} 2037-12-22T09:59:45.007Z → ["day=22","literal= ","month=ಡಿ","literal=, ","hour=6","literal= ","dayPeriod=PM"]
+sk {"timeZone":"UTC","year":"numeric","month":"narrow","day":"2-digit","hour":"numeric","minute":"numeric","second":"2-digit","timeZoneName":"shortOffset"} 2001-08-03T17:30:00.123Z → ["day=03","literal=. ","month=8","literal=. ","year=2001","literal= ","hour=17","literal=:","minute=30","literal=:","second=00","literal= ","timeZoneName=GMT+0"]
+he {"timeZone":"UTC","month":"2-digit","day":"2-digit","weekday":"narrow","hour":"2-digit","minute":"2-digit","second":"numeric"} 1966-05-19T21:00:00.007Z → ["weekday=ה׳","literal=, ","day=19","literal=.","month=05","literal=, ","hour=21","literal=:","minute=00","literal=:","second=00"]
+zh-Hant {"timeZone":"UTC","year":"2-digit","month":"narrow","weekday":"long","hour":"numeric","timeZoneName":"short"} 2020-03-23T11:00:00.007Z → ["year=20","literal=年","month=3","literal=月 ","weekday=星期一","literal= ","dayPeriod=上午","hour=11","literal= ","timeZoneName=UTC"]
+bg {"timeZone":"UTC","month":"narrow","day":"numeric","weekday":"short","minute":"numeric","timeZoneName":"longOffset"} 1978-07-10T21:59:00.000Z → ["weekday=пн","literal=, ","day=10","literal=.","month=07","literal=, ","minute=59","literal= ","timeZoneName=Гринуич+00:00"]
+sw {"timeZone":"UTC","year":"numeric","month":"numeric","day":"2-digit","weekday":"short","era":"long","hour":"2-digit","minute":"numeric","numberingSystem":"latn"} 1959-05-26T13:05:09.000Z → ["weekday=Jumanne","literal=, ","day=26","literal=/","month=5","literal=/","year=1959","literal= ","era=Baada ya Kristo","literal=, ","hour=13","literal=:","minute=05"]
+sl {"timeZone":"UTC","month":"numeric","day":"numeric","hour":"2-digit"} 1975-08-07T11:00:00.123Z → ["day=7","literal=. ","month=8","literal=., ","hour=11"]
+hi-IN {"timeZone":"UTC","year":"numeric","month":"numeric","day":"numeric","hour":"numeric","minute":"numeric","second":"numeric","timeZoneName":"long","hourCycle":"h24"} 2016-09-10T18:30:09.123Z → ["day=10","literal=/","month=9","literal=/","year=2016","literal=, ","hour=18","literal=:","minute=30","literal=:","second=09","literal= ","timeZoneName=समन्वित वैश्विक समय"]
+uk {"timeZone":"UTC","month":"2-digit","weekday":"long","hour":"numeric"} 2030-03-24T19:59:45.000Z → ["month=03","literal= ","weekday=неділя","literal=, ","hour=19"]
+nb {"timeZone":"UTC","year":"2-digit","month":"short","day":"numeric","hour":"2-digit"} 1955-05-27T17:59:00.007Z → ["day=27","literal=. ","month=mai","literal= ","year=55","literal=, ","hour=17"]
+sk {"timeZone":"Australia/Sydney","year":"numeric","month":"long","day":"numeric","numberingSystem":"deva"} 1971-07-14T19:00:09.007Z → 82926009007 १५. ७. १९७१ – १८. ८. १९७२ ["sday=१५","sliteral=. ","smonth=७","sliteral=. ","syear=१९७१","sliteral= – ","eday=१८","eliteral=. ","emonth=८","eliteral=. ","eyear=१९७२"]
+fr {"timeZone":"UTC","month":"long","day":"numeric"} 1953-05-04T00:00:09.000Z → -525826791000 4 mai ["sday=4","sliteral= ","smonth=mai"]
+ro {"timeZone":"UTC","year":"numeric","month":"2-digit","weekday":"narrow"} 2036-01-19T11:00:09.123Z → 2084353209123 01.2036 S ["smonth=01","sliteral=.","syear=2036","sliteral= ","sweekday=S"]
+zh {"timeZone":"UTC","year":"numeric","month":"numeric","day":"2-digit","weekday":"narrow"} 2046-05-20T13:05:09.000Z → 2410693509000 2046/5/20日至2046/5/23三 ["syear=2046","sliteral=/","smonth=5","sliteral=/","sday=20","sweekday=日","sliteral=至","eyear=2046","eliteral=/","emonth=5","eliteral=/","eday=23","eweekday=三"]
+te {"timeZone":"Africa/Lagos","year":"2-digit","month":"numeric","day":"2-digit","weekday":"long"} 1986-08-26T03:30:09.123Z → 525411010123 26/8/86, మంగళవారం ["sday=26","sliteral=/","smonth=8","sliteral=/","syear=86","sliteral=, ","sweekday=మంగళవారం"]
+it {"timeZone":"Australia/Sydney","year":"2-digit","month":"numeric","day":"2-digit","weekday":"narrow","era":"short"} 2038-04-02T03:00:45.123Z → 2153790045123 V 02/04/38 d.C. ["sweekday=V","sliteral= ","sday=02","sliteral=/","smonth=04","sliteral=/","syear=38","sliteral= ","sera=d.C."]
+ru {"timeZone":"+05:30","year":"2-digit","day":"numeric","numberingSystem":"deva"} 1978-03-18T16:05:45.000Z → 262541145000 ७८ १८ – ७८ २७ ["syear=७८","sliteral= ","sday=१८","sliteral= – ","eyear=७८","eliteral= ","eday=२७"]
+gu {"timeZone":"America/New_York","day":"2-digit"} 2033-03-16T21:05:09.007Z → 1994619969007 16 ["sday=16"]
+ur {"timeZone":"UTC","month":"numeric","day":"numeric","weekday":"long"} 2002-08-01T23:59:00.000Z → 1031702340000 جمعرات، 1/8 – منگل، 10/9 ["sweekday=جمعرات","sliteral=، ","sday=1","sliteral=/","smonth=8","sliteral= – ","eweekday=منگل","eliteral=، ","eday=10","eliteral=/","emonth=9"]
+sl {"timeZone":"+05:30","year":"2-digit","day":"numeric"} 2040-02-14T19:30:09.007Z → 2213119809007 40 15.–40 18. ["syear=40","sliteral= ","sday=15","sliteral=.–","eyear=40","eliteral= ","eday=18","sliteral=."]
+sw {"timeZone":"UTC","year":"numeric","month":"narrow","day":"2-digit"} 1985-07-03T08:05:45.000Z → 489225946000 03 J 1985 ["sday=03","sliteral= ","smonth=J","sliteral= ","syear=1985"]
+sv {"timeZone":"UTC","month":"2-digit"} 2023-02-21T05:30:00.000Z → 1676957460000 02 ["smonth=02"]
+sr {"timeZone":"UTC","month":"numeric"} 2016-06-23T00:59:09.000Z → 1466643550000 6 ["smonth=6"]
+ka {"timeZone":"Asia/Dubai","year":"numeric","month":"narrow","day":"numeric","weekday":"long"} 2007-10-20T18:59:00.007Z → 1192906741007 შაბათი, 20 ო. 2007 ["sweekday=შაბათი","sliteral=, ","sday=20","sliteral= ","smonth=ო","sliteral=. ","syear=2007"]
+hi-IN {"timeZone":"Asia/Kathmandu","year":"numeric","month":"long","day":"numeric"} 2041-12-22T15:05:00.007Z → 2271337560007 22 दिसंबर 2041 ["sday=22","sliteral= ","smonth=दिसंबर","sliteral= ","syear=2041"]
+de-CH {"timeZone":"UTC","year":"2-digit","month":"numeric","day":"numeric"} 1970-07-12T10:00:45.000Z → 16624846000 12.7.70 ["sday=12","sliteral=.","smonth=7","sliteral=.","syear=70"]
+zh {"timeZone":"America/New_York","month":"numeric","weekday":"short"} 1960-12-22T21:00:45.000Z → -284785154000 12月 周四 ["smonth=12","sliteral=月 ","sweekday=周四"]
+bn {"timeZone":"UTC","month":"short","day":"numeric","era":"long"} 1956-10-06T18:00:09.007Z → -417679130993 খ্রিস্টাব্দ ৬ অক্টো ["sera=খ্রিস্টাব্দ","sliteral= ","sday=৬","sliteral= ","smonth=অক্টো"]
+et {"timeZone":"UTC","year":"numeric","month":"long","numberingSystem":"arab"} 1977-04-18T13:30:00.007Z → 230221800007 aprill ١٩٧٧ ["smonth=aprill","sliteral= ","syear=١٩٧٧"]
+hu {"timeZone":"UTC","day":"numeric"} 1979-12-09T18:59:00.000Z → 313614000000 9 ["sday=9"]
+en {"timeZone":"America/New_York","year":"numeric","month":"narrow","era":"short"} 1959-01-20T05:00:45.000Z → -345409155000 J 1959 AD ["smonth=J","sliteral= ","syear=1959","sliteral= ","sera=AD"]
+ar-EG {"timeZone":"UTC","month":"long","day":"2-digit"} 1989-03-21T20:30:00.000Z → 606533400000 ٢١–٢٢ مارس ["sday=٢١","sliteral=–","eday=٢٢","sliteral= ","smonth=مارس"]
+ms {"timeZone":"UTC","month":"2-digit"} 1981-04-26T07:00:09.007Z → 357202809007 04 ["smonth=04"]
+zh-Hant {"timeZone":"UTC","year":"numeric","month":"2-digit","day":"numeric"} 2026-02-04T10:00:00.123Z → 1770202800123 2026/02/4 ["syear=2026","sliteral=/","smonth=02","sliteral=/","sday=4"]
+ru {"timeZone":"UTC","year":"2-digit","month":"numeric","day":"2-digit"} 1955-02-16T02:00:09.007Z → -434843990993 16.02.55–22.03.56 ["sday=16","sliteral=.","smonth=02","sliteral=.","syear=55","sliteral=–","eday=22","eliteral=.","emonth=03","eliteral=.","eyear=56"]
+de {"timeZone":"UTC","year":"numeric","month":"short"} 2017-08-08T02:00:00.000Z → 1502157660000 Aug. 2017 ["smonth=Aug.","sliteral= ","syear=2017"]
+fr {"timeZone":"Asia/Dubai","year":"numeric","month":"narrow","day":"numeric","weekday":"short"} 1958-06-06T05:00:09.000Z → -361738791000 ven. 6 J – mer. 16 J 1958 ["sweekday=ven.","sliteral= ","sday=6","sliteral= ","smonth=J","sliteral= – ","eweekday=mer.","eliteral= ","eday=16","eliteral= ","emonth=J","sliteral= ","syear=1958"]
+en-AU {"timeZone":"+05:30","month":"long","era":"short"} 1971-12-18T15:05:09.000Z → 62003109000 AD (month: December) ["sera=AD","sliteral= (month: ","smonth=December","sliteral=)"]
+fr-CA {"timeZone":"America/Los_Angeles","month":"short","day":"numeric"} 1977-12-11T12:00:09.007Z → 250776009007 11 – 12 déc. ["sday=11","sliteral= – ","eday=12","sliteral= ","smonth=déc."]
+es {"timeZone":"UTC","month":"2-digit","day":"numeric","weekday":"short","era":"narrow"} 2021-06-07T15:59:45.123Z → 1623099585123 d. C. lun, 7/06 ["sera=d. C.","sliteral= ","sweekday=lun","sliteral=, ","sday=7","sliteral=/","smonth=06"]
+az {"timeZone":"UTC","year":"2-digit","month":"long","day":"numeric"} 1991-11-18T13:00:00.123Z → 690728400123 18 – 21 noyabr 91 ["sday=18","sliteral= – ","eday=21","sliteral= ","smonth=noyabr","sliteral= ","syear=91"]
+hr {"timeZone":"+05:30","year":"numeric"} 1964-03-05T04:59:45.007Z → -183837614993 1964. ["syear=1964","sliteral=."]
+es {"timeZone":"UTC","year":"numeric","month":"short","day":"numeric"} 2016-10-14T18:59:09.000Z → 1476489549000 14 oct 2016 ["sday=14","sliteral= ","smonth=oct","sliteral= ","syear=2016"]
+lv {"timeZone":"America/New_York","year":"numeric","month":"numeric","day":"2-digit"} 1951-08-14T03:59:00.000Z → -576705660000 13.08.1951.–22.09.1951. ["sday=13","sliteral=.","smonth=08","sliteral=.","syear=1951","sliteral=.–","eday=22","eliteral=.","emonth=09","eliteral=.","eyear=1951","sliteral=."]
+vi {"timeZone":"Asia/Kolkata","year":"numeric","month":"short"} 1989-05-13T12:30:09.123Z → 611069409123 thg 5 1989 ["smonth=thg 5","sliteral= ","syear=1989"]
+ta {"timeZone":"UTC","year":"2-digit","month":"long","day":"numeric","weekday":"narrow"} 1989-03-06T03:00:00.007Z → 605156460007 தி, 6 மார்ச், 89 ["sweekday=தி","sliteral=, ","sday=6","sliteral= ","smonth=மார்ச்","sliteral=, ","syear=89"]
+bn {"timeZone":"UTC","weekday":"narrow"} 1961-02-13T19:00:45.000Z → -280213095000 সো ["sweekday=সো"]
+lv {"timeZone":"America/New_York","year":"numeric","month":"numeric","day":"numeric","weekday":"long"} 2045-11-06T14:05:00.000Z → 2393849100000 pirmdiena, 06.11.2045. – ceturtdiena, 09.11.2045. ["sweekday=pirmdiena","sliteral=, ","sday=06","sliteral=.","smonth=11","sliteral=.","syear=2045","sliteral=. – ","eweekday=ceturtdiena","eliteral=, ","eday=09","eliteral=.","emonth=11","eliteral=.","eyear=2045","sliteral=."]
+ka {"timeZone":"UTC","day":"numeric"} 2015-10-11T05:05:09.007Z → 1444539909007 11 ["sday=11"]
+id {"timeZone":"UTC","year":"2-digit","month":"2-digit","day":"2-digit"} 1958-11-02T02:30:09.123Z → -348874190877 2/11/58 – 12/12/58 ["sday=2","sliteral=/","smonth=11","sliteral=/","syear=58","sliteral= – ","eday=12","eliteral=/","emonth=12","eliteral=/","eyear=58"]
+mr {"timeZone":"Asia/Kathmandu","month":"2-digit","day":"numeric","weekday":"narrow"} 2024-05-26T07:00:45.000Z → 1716724845000 र, २६/०५ ["sweekday=र","sliteral=, ","sday=२६","sliteral=/","smonth=०५"]
+mr {"timeZone":"America/New_York","weekday":"narrow","era":"long"} 1954-02-01T17:00:09.000Z → -501922791000 ईसवीसन सो – ईसवीसन गु ["sera=ईसवीसन","sliteral= ","sweekday=सो","sliteral= – ","eera=ईसवीसन","eliteral= ","eweekday=गु"]
+lt {"timeZone":"Asia/Kathmandu","month":"short","day":"2-digit","era":"narrow"} 2014-10-14T22:05:45.000Z → 1413324405000 po Kr. 10-15 ["sera=po Kr.","sliteral= ","smonth=10","sliteral=-","sday=15"]
+si {"timeZone":"UTC","month":"long","day":"numeric","weekday":"short"} 1983-01-11T23:30:45.000Z → 411175845000 දුරුතු 11 අඟහ ["smonth=දුරුතු","sliteral= ","sday=11","sliteral= ","sweekday=අඟහ"]
+fr {"timeZone":"UTC"} 1991-01-22T02:05:09.007Z → 664509909007 22/01/1991 ["sday=22","sliteral=/","smonth=01","sliteral=/","syear=1991"]
+uz {"timeZone":"UTC","year":"numeric","month":"short","day":"2-digit","era":"long"} 1977-02-13T09:05:09.000Z → 228128709000 13-fev – 25-mar, milodiy 1977 ["sday=13","sliteral=-","smonth=fev","sliteral= – ","eday=25","eliteral=-","emonth=mar","sliteral=, ","sera=milodiy","sliteral= ","syear=1977"]
+de {"timeZone":"UTC","year":"numeric","month":"long","day":"numeric","weekday":"long"} 1969-11-28T02:05:00.000Z → -2926500000 Freitag, 28. November 1969 ["sweekday=Freitag","sliteral=, ","sday=28","sliteral=. ","smonth=November","sliteral= ","syear=1969"]
+ja {"timeZone":"America/New_York","year":"numeric","month":"narrow","day":"numeric","weekday":"long"} 2002-11-23T05:59:00.000Z → 1038031141000 2002年11月23日土曜日 ["syear=2002","sliteral=年","smonth=11","sliteral=月","sday=23","sliteral=日","sweekday=土曜日"]
+fr {"timeZone":"Asia/Kathmandu","year":"numeric","month":"short","day":"numeric","weekday":"short"} 1958-02-28T07:00:09.007Z → -373395590993 ven. 28 févr. – lun. 3 mars 1958 ["sweekday=ven.","sliteral= ","sday=28","sliteral= ","smonth=févr.","sliteral= – ","eweekday=lun.","eliteral= ","eday=3","eliteral= ","emonth=mars","sliteral= ","syear=1958"]
+ml {"timeZone":"UTC","year":"2-digit","day":"2-digit","weekday":"long"} 2020-07-28T04:00:09.000Z → 1630468809000 20 28, ചൊവ്വാഴ്ച - 21 01, ബുധനാഴ്‌ച ["syear=20","sliteral= ","sday=28","sliteral=, ","sweekday=ചൊവ്വാഴ്ച","sliteral= - ","eyear=21","eliteral= ","eday=01","eliteral=, ","eweekday=ബുധനാഴ്‌ച"]
+en {"timeZone":"UTC","month":"narrow","day":"numeric"} 1969-04-22T04:00:45.007Z → -18475154993 A 22 – J 1 ["smonth=A","sliteral= ","sday=22","sliteral= – ","emonth=J","eliteral= ","eday=1"]
+ro {"timeZone":"UTC","month":"numeric","day":"2-digit","weekday":"short"} 1993-05-17T09:00:09.123Z → 737647209123 lun., 17.05 ["sweekday=lun.","sliteral=, ","sday=17","sliteral=.","smonth=05"]
+ms {"timeZone":"Asia/Kolkata","year":"2-digit","month":"numeric","day":"numeric","weekday":"narrow","numberingSystem":"latn"} 2022-02-12T00:59:00.000Z → 1644627540000 S, 12/2/22 ["sweekday=S","sliteral=, ","sday=12","sliteral=/","smonth=2","sliteral=/","syear=22"]
+id {"timeZone":"Europe/Berlin","year":"numeric","month":"numeric","day":"numeric"} 2003-12-26T09:05:45.123Z → 1072429545123 26/12/2003 ["sday=26","sliteral=/","smonth=12","sliteral=/","syear=2003"]
+bg {"timeZone":"UTC","year":"numeric","month":"numeric","day":"2-digit","weekday":"short"} 1955-09-23T21:00:45.123Z → -450154754877 пт, 23.09 – пн, 26.09.1955 г. ["sweekday=пт","sliteral=, ","sday=23","sliteral=.","smonth=09","sliteral= – ","eweekday=пн","eliteral=, ","eday=26","eliteral=.","emonth=09","sliteral=.","syear=1955","sliteral= г."]
+bn {"timeZone":"Europe/Berlin","month":"2-digit","numberingSystem":"arab"} 1976-07-22T08:05:00.123Z → 206870760123 ٠٧ ["smonth=٠٧"]
+bn {"timeZone":"UTC","year":"2-digit","month":"2-digit","day":"2-digit","weekday":"long"} 2031-07-22T15:00:45.123Z → 1942758045123 মঙ্গলবার, ২২/৭/৩১ – শুক্রবার, ২৫/৭/৩১ ["sweekday=মঙ্গলবার","sliteral=, ","sday=২২","sliteral=/","smonth=৭","sliteral=/","syear=৩১","sliteral= – ","eweekday=শুক্রবার","eliteral=, ","eday=২৫","eliteral=/","emonth=৭","eliteral=/","eyear=৩১"]
+kn {"timeZone":"UTC","year":"numeric","month":"short","day":"numeric","weekday":"narrow"} 2000-08-21T22:59:09.007Z → 966898749007 ಸೋ, ಆಗ 21, 2000 ["sweekday=ಸೋ","sliteral=, ","smonth=ಆಗ","sliteral= ","sday=21","sliteral=, ","syear=2000"]
+sw {"timeZone":"UTC","year":"numeric","month":"2-digit","day":"2-digit"} 1969-11-21T12:00:00.123Z → -3412799877 21/11/1969 – 22/11/1969 ["sday=21","sliteral=/","smonth=11","sliteral=/","syear=1969","sliteral= – ","eday=22","eliteral=/","emonth=11","eliteral=/","eyear=1969"]
+en-GB {"timeZone":"UTC","year":"2-digit","month":"short"} 1965-05-20T10:00:09.000Z → -142264791000 May – Jun 65 ["smonth=May","sliteral= – ","emonth=Jun","sliteral= ","syear=65"]
+vi {"timeZone":"UTC","dateStyle":"medium","timeStyle":"medium"} 2027-09-19T00:05:00.123Z → ["hour=00","literal=:","minute=05","literal=:","second=00","literal= ","day=19","literal= ","month=thg 9","literal=, ","year=2027"]
+bn {"timeZone":"UTC","dateStyle":"long","timeStyle":"short","calendar":"hebrew"} 1974-01-24T07:05:45.000Z → ["day=১","literal= ","month=শেভাত","literal=, ","year=৫৭৩৪","literal= ","era=AM","literal= এ ","hour=৭","literal=:","minute=০৫","literal= ","dayPeriod=AM"]
+pa {"timeZone":"America/Sao_Paulo","dateStyle":"short","calendar":"coptic"} 1981-10-18T00:59:00.007Z → ["day=07","literal=/","month=02","literal=/","year=1698","literal= ","era=AM"]
+ne {"timeZone":"America/New_York","timeStyle":"long","hourCycle":"h12"} 2016-01-03T17:05:00.123Z → ["hour=१२","literal=:","minute=०५","literal=:","second=००","literal= ","dayPeriod=अपराह्न","literal= ","timeZoneName=GMT-५"]
+en-IN {"timeZone":"UTC","timeStyle":"long"} 2045-09-16T02:00:09.000Z → ["hour=2","literal=:","minute=00","literal=:","second=09","literal= ","dayPeriod=am","literal= ","timeZoneName=UTC"]
+he {"timeZone":"UTC","dateStyle":"full","timeStyle":"short","calendar":"persian"} 1982-09-21T02:30:45.007Z → ["weekday=יום שלישי","literal=, ","day=30","literal= ב","month=שהריור","literal= ","year=1361","literal= ","era=AP","literal= בשעה ","hour=2","literal=:","minute=30"]
+es {"timeZone":"America/Los_Angeles","dateStyle":"long","calendar":"japanese"} 2001-10-06T14:00:00.007Z → ["day=6","literal= de ","month=octubre","literal= de ","year=13","literal= ","era=Heisei"]
+he {"timeZone":"UTC","dateStyle":"long","numberingSystem":"deva"} 2015-01-05T08:00:09.123Z → ["day=५","literal= ב","month=ינואר","literal= ","year=२०१५"]
+hr {"timeZone":"UTC","dateStyle":"long","timeStyle":"full","hour12":true,"calendar":"buddhist"} 2008-04-26T18:59:00.000Z → ["day=26","literal=. ","month=travnja","literal= ","year=2551","literal=. ","era=BE","literal= u ","hour=06","literal=:","minute=59","literal=:","second=00","literal= ","dayPeriod=PM","literal= ","timeZoneName=koordinirano svjetsko vrijeme"]
+fr-CH {"timeZone":"Asia/Tokyo","dateStyle":"full","calendar":"ethiopic"} 2006-08-19T10:05:00.000Z → ["weekday=samedi","literal=, ","day=13","literal= ","month=nähasé","literal= ","year=1998","literal= ","era=AM"]
+ml {"timeZone":"UTC","dateStyle":"medium","timeStyle":"long","calendar":"roc"} 2002-08-11T05:30:00.007Z → ["era=മിംഗ്വോ","literal= ","year=91","literal= ","month=ഓഗ","literal= ","day=11","literal=, ","timeZoneName=UTC","literal= ","hour=5","literal=:","minute=30","literal=:","second=00","literal= ","dayPeriod=AM"]
+vi {"timeZone":"Asia/Kolkata","timeStyle":"full","calendar":"roc"} 1989-01-18T16:30:09.000Z → ["hour=22","literal=:","minute=00","literal=:","second=09","literal= ","timeZoneName=Giờ Chuẩn Ấn Độ"]
+uk {"timeZone":"UTC","timeStyle":"medium","hour12":false,"calendar":"indian"} 2048-07-06T05:59:00.123Z → ["hour=05","literal=:","minute=59","literal=:","second=00"]
+id {"timeZone":"UTC","dateStyle":"long","hour12":false} 1981-08-25T06:00:00.000Z → ["day=25","literal= ","month=Agustus","literal= ","year=1981"]
+es-MX {"timeZone":"UTC","timeStyle":"short","calendar":"indian"} 2000-07-18T10:00:09.123Z → ["hour=10","literal=:","minute=00","literal= ","dayPeriod=a.m."]
+fr {"timeZone":"America/Los_Angeles","timeStyle":"short","calendar":"japanese"} 2037-09-02T14:59:45.007Z → ["hour=07","literal=:","minute=59"]
+en-GB {"timeZone":"UTC","dateStyle":"short","timeStyle":"medium"} 1965-05-11T04:00:00.123Z → ["day=11","literal=/","month=05","literal=/","year=1965","literal=, ","hour=04","literal=:","minute=00","literal=:","second=00"]
+tr {"timeZone":"Europe/London","dateStyle":"long"} 1964-09-16T17:05:00.123Z → ["day=16","literal= ","month=Eylül","literal= ","year=1964"]
+da {"timeZone":"Asia/Kolkata","dateStyle":"long","calendar":"islamic-umalqura"} 2009-07-12T05:00:09.007Z → ["day=19","literal=. ","month=rajab","literal= ","year=1430","literal= ","era=AH"]
+sk {"timeZone":"Asia/Tokyo","dateStyle":"long"} 1975-05-17T00:05:00.000Z → ["day=17","literal=. ","month=mája","literal= ","year=1975"]
+en-AU {"timeZone":"UTC","dateStyle":"long"} 2021-05-02T23:30:45.123Z → ["day=2","literal= ","month=May","literal= ","year=2021"]
+nb {"timeZone":"UTC","dateStyle":"long","calendar":"japanese","numberingSystem":"latn"} 2033-12-19T12:05:00.007Z → ["day=19","literal=. ","month=desember","literal= ","year=15","literal= ","era=Reiwa"]
+kk {"timeZone":"America/New_York","dateStyle":"short","timeStyle":"medium","hourCycle":"h24"} 1994-04-05T11:00:00.123Z → ["day=05","literal=.","month=04","literal=.","year=94","literal=, ","hour=07","literal=:","minute=00","literal=:","second=00"]
+cs {"timeZone":"UTC","dateStyle":"short","calendar":"buddhist"} 2040-01-27T08:00:00.007Z → ["day=27","literal=.","month=01","literal=.","year=83","literal= ","era=BE"]
+ko {"timeZone":"UTC","dateStyle":"long","timeStyle":"full"} 2039-11-25T11:05:09.123Z → ["year=2039","literal=년 ","month=11월","literal= ","day=25","literal=일 ","dayPeriod=오전","literal= ","hour=11","literal=시 ","minute=5","literal=분 ","second=9","literal=초 ","timeZoneName=협정 세계시"]
+cs {"timeZone":"UTC","dateStyle":"long","timeStyle":"full","hourCycle":"h23"} 1975-08-12T09:30:09.007Z → ["day=12","literal=. ","month=srpna","literal= ","year=1975","literal= v ","hour=9","literal=:","minute=30","literal=:","second=09","literal=, ","timeZoneName=koordinovaný světový čas"]
+de-AT {"timeZone":"UTC","dateStyle":"medium","timeStyle":"medium","calendar":"ethiopic"} 1995-06-20T09:05:09.007Z → ["day=13","literal=.","month=10","literal=.","year=1987","literal= ","era=AM","literal=, ","hour=09","literal=:","minute=05","literal=:","second=09"]
+pa {"timeZone":"UTC","dateStyle":"long","hourCycle":"h24","calendar":"coptic"} 2048-04-02T11:05:09.000Z → ["day=24","literal= ","month=ਬ੍ਰਾਮਹਟ","literal= ","year=1764","literal= ","era=AM"]
+te {"timeZone":"UTC","timeStyle":"long"} 2024-08-28T16:59:45.007Z → ["hour=4","literal=:","minute=59","literal=:","second=45","literal= ","dayPeriod=PM","literal= ","timeZoneName=UTC"]
+my {"timeZone":"UTC","dateStyle":"short","timeStyle":"long","calendar":"indian","numberingSystem":"arab"} 2022-03-03T09:05:09.007Z → ["era=Śaka","literal= ","day=١٢","literal=/","month=١٢","literal=/","year=١٩٤٣","literal= ","timeZoneName=UTC","literal= ","hour=٠٩","literal=:","minute=٠٥","literal=:","second=٠٩"]
+en-US {"timeZone":"Australia/Sydney","dateStyle":"medium","calendar":"islamic-civil"} 1987-02-11T03:30:00.007Z → ["month=Jum. II","literal= ","day=11","literal=, ","year=1407","literal= ","era=AH"]
+pl {"timeZone":"UTC","dateStyle":"short","timeStyle":"long"} 1957-11-05T13:05:00.123Z → ["day=5","literal=.","month=11","literal=.","year=1957","literal=, ","hour=13","literal=:","minute=05","literal=:","second=00","literal= ","timeZoneName=UTC"]
+ta {"timeZone":"Australia/Sydney","dateStyle":"short","timeStyle":"short"} 1997-02-13T14:05:00.000Z → ["day=14","literal=/","month=2","literal=/","year=97","literal=, ","hour=1","literal=:","minute=05","literal= ","dayPeriod=AM"]
+et {"timeZone":"Africa/Lagos","dateStyle":"full","calendar":"buddhist"} 1953-07-20T21:59:00.000Z → ["weekday=esmaspäev","literal=, ","day=20","literal=. ","month=juuli","literal= ","year=2496","literal= ","era=BK"]
+de-CH {"timeZone":"America/St_Johns","timeStyle":"medium"} 1975-02-10T07:00:09.123Z → ["hour=03","literal=:","minute=30","literal=:","second=09"]
+sl {"timeZone":"Asia/Dubai","dateStyle":"short","timeStyle":"long"} 1963-03-20T16:00:45.007Z → ["day=20","literal=. ","month=3","literal=. ","year=1963","literal=, ","hour=20","literal=:","minute=00","literal=:","second=45","literal= ","timeZoneName=GMT +4"]
+sv {"timeZone":"UTC","dateStyle":"full","timeStyle":"full","hourCycle":"h24","calendar":"coptic","numberingSystem":"arab"} 2000-03-27T11:00:00.007Z → ["weekday=måndag","literal= ","day=١٨","literal= ","month=barmahât","literal= ","year=١٧١٦","literal= ","era=AM","literal= kl. ","hour=١١","literal=:","minute=٠٠","literal=:","second=٠٠","literal= ","timeZoneName=koordinerad universell tid"]
+de {"timeZone":"UTC","dateStyle":"short","calendar":"ethiopic"} 1953-08-21T17:00:00.123Z → ["day=15","literal=.","month=12","literal=.","year=45","literal= ","era=AM"]
+da {"timeZone":"Asia/Dubai","dateStyle":"full","timeStyle":"medium","calendar":"islamic-civil"} 2033-05-01T03:59:45.123Z → ["weekday=søndag","literal= ","day=1","literal=. ","month=safar","literal= ","year=1455","literal= ","era=AH","literal= kl. ","hour=07","literal=.","minute=59","literal=.","second=45"]
+te {"timeZone":"UTC","timeStyle":"full","numberingSystem":"latn"} 2021-05-06T00:30:00.007Z → ["hour=12","literal=:","minute=30","literal=:","second=00","literal= ","dayPeriod=AM","literal= ","timeZoneName=సమన్వయ సార్వజనీన సమయం"]
+it {"useGrouping":"min2","signDisplay":"always"} 0.001234 → +0,001 ["plusSign=+","integer=0","decimal=,","fraction=001"]{"locale":"it","numberingSystem":"latn","style":"decimal","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":3,"useGrouping":"min2","notation":"standard","signDisplay":"always","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+pt {"style":"currency","currency":"KRW","notation":"compact","compactDisplay":"long"} -0 → -₩ 0 ["minusSign=-","currency=₩","literal= ","integer=0"]
+ur {"maximumSignificantDigits":3,"roundingMode":"halfCeil"} 3 → 3 ["integer=3"]{"locale":"ur","numberingSystem":"latn","style":"decimal","minimumIntegerDigits":1,"minimumSignificantDigits":1,"maximumSignificantDigits":3,"useGrouping":"auto","notation":"standard","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfCeil","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+fr {"style":"unit","unit":"celsius","unitDisplay":"narrow","minimumSignificantDigits":1,"roundingMode":"halfExpand"} -0.0001 → -0,0001°C ["minusSign=-","integer=0","decimal=,","fraction=0001","unit=°C"]
+en-CA {"style":"currency","currency":"THB","currencyDisplay":"code"} 1.005 → THB 1.01 ["currency=THB","literal= ","integer=1","decimal=.","fraction=01"]
+kn {"style":"unit","unit":"meter","unitDisplay":"narrow","maximumFractionDigits":4,"useGrouping":false} 100 → 100ಮೀ ["integer=100","unit=ಮೀ"]
+fa {"style":"currency","currency":"JPY","currencyDisplay":"symbol","currencySign":"accounting","notation":"compact","minimumFractionDigits":1,"signDisplay":"exceptZero"} 100 → ‎+‎¥ ۱۰۰٫۰ ["literal=‎","plusSign=+","literal=‎","currency=¥","literal= ","integer=۱۰۰","decimal=٫","fraction=۰"]
+si {"style":"currency","currency":"EUR","currencyDisplay":"narrowSymbol","useGrouping":false,"signDisplay":"always","numberingSystem":"latn"} 0.15 → +€0.15 ["plusSign=+","currency=€","integer=0","decimal=.","fraction=15"]
+el {"style":"unit","unit":"kilometer","unitDisplay":"long","notation":"scientific","minimumIntegerDigits":2} 1200000000000 → 01,2e12 χιλιόμετρα ["integer=01","decimal=,","fraction=2","exponentSeparator=e","exponentInteger=12","literal= ","unit=χιλιόμετρα"]{"locale":"el","numberingSystem":"latn","style":"unit","unit":"kilometer","unitDisplay":"long","minimumIntegerDigits":2,"minimumFractionDigits":0,"maximumFractionDigits":3,"useGrouping":"auto","notation":"scientific","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+uk {"style":"unit","unit":"liter","unitDisplay":"short","signDisplay":"exceptZero"} 9.99 → +9,99 л ["plusSign=+","integer=9","decimal=,","fraction=99","literal= ","unit=л"]
+it {"style":"unit","unit":"mile","maximumFractionDigits":4} 1000 → 1000 mi ["integer=1000","literal= ","unit=mi"]{"locale":"it","numberingSystem":"latn","style":"unit","unit":"mile","unitDisplay":"short","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":4,"useGrouping":"auto","notation":"standard","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+bn {"notation":"compact","useGrouping":"always"} 21 → ২১ ["integer=২১"]{"locale":"bn","numberingSystem":"beng","style":"decimal","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":0,"minimumSignificantDigits":1,"maximumSignificantDigits":2,"useGrouping":"always","notation":"compact","compactDisplay":"short","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"morePrecision","trailingZeroDisplay":"auto"}
+sk {} 1e+21 → 1 000 000 000 000 000 000 000 ["integer=1","group= ","integer=000","group= ","integer=000","group= ","integer=000","group= ","integer=000","group= ","integer=000","group= ","integer=000","group= ","integer=000"]{"locale":"sk","numberingSystem":"latn","style":"decimal","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":3,"useGrouping":"auto","notation":"standard","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+et {"style":"currency","currency":"XYZ","currencyDisplay":"symbol","currencySign":"standard","signDisplay":"auto"} 10 → 10,00 XYZ ["integer=10","decimal=,","fraction=00","literal= ","currency=XYZ"]{"locale":"et","numberingSystem":"latn","style":"currency","currency":"XYZ","currencyDisplay":"symbol","currencySign":"standard","minimumIntegerDigits":1,"minimumFractionDigits":2,"maximumFractionDigits":2,"useGrouping":"auto","notation":"standard","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+et {"style":"currency","currency":"GBP","currencyDisplay":"narrowSymbol","currencySign":"standard","maximumFractionDigits":5,"minimumSignificantDigits":1,"roundingPriority":"lessPrecision","numberingSystem":"thai"} 1000000 → ๑ ๐๐๐ ๐๐๐,๐๐ £ ["integer=๑","group= ","integer=๐๐๐","group= ","integer=๐๐๐","decimal=,","fraction=๐๐","literal= ","currency=£"]
+si {} 1700000000000000000 → 1,700,000,000,000,000,000 ["integer=1","group=,","integer=700","group=,","integer=000","group=,","integer=000","group=,","integer=000","group=,","integer=000","group=,","integer=000"]
+fa {"style":"unit","unit":"week","unitDisplay":"short","minimumIntegerDigits":5,"useGrouping":"min2"} Infinity → ∞ هفته ["infinity=∞","literal= ","unit=هفته"]{"locale":"fa","numberingSystem":"arabext","style":"unit","unit":"week","unitDisplay":"short","minimumIntegerDigits":5,"minimumFractionDigits":0,"maximumFractionDigits":3,"useGrouping":"min2","notation":"standard","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+ar {"style":"currency","currency":"KRW","minimumFractionDigits":2,"maximumSignificantDigits":1} Infinity → ‏∞ ₩ ["literal=‏","infinity=∞","literal= ","currency=₩"]
+en-GB {"notation":"compact","signDisplay":"always"} 123456789012345 → +123tn ["plusSign=+","integer=123","compact=tn"]
+es {"style":"percent","roundingPriority":"lessPrecision"} 0.5 → 50 % ["integer=50","literal= ","percentSign=%"]
+vi {"style":"currency","currency":"CHF","trailingZeroDisplay":"stripIfInteger"} 0 → 0 CHF ["integer=0","literal= ","currency=CHF"]
+ru {"notation":"engineering","compactDisplay":"long","minimumIntegerDigits":5} 5 → 00 005E0 ["integer=00","group= ","integer=005","exponentSeparator=E","exponentInteger=0"]{"locale":"ru","numberingSystem":"latn","style":"decimal","minimumIntegerDigits":5,"minimumFractionDigits":0,"maximumFractionDigits":3,"useGrouping":"auto","notation":"engineering","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+vi {"style":"unit","unit":"second","unitDisplay":"short","minimumFractionDigits":3,"maximumFractionDigits":4,"useGrouping":"always","trailingZeroDisplay":"stripIfInteger","numberingSystem":"hanidec"} 2.5 → 二,五〇〇 giây ["integer=二","decimal=,","fraction=五〇〇","literal= ","unit=giây"]
+ro {} 999 → 999 ["integer=999"]
+zh {"style":"unit","unit":"day","notation":"scientific","compactDisplay":"short","minimumFractionDigits":1} 3 → 3.0E0天 ["integer=3","decimal=.","fraction=0","exponentSeparator=E","exponentInteger=0","unit=天"]
+zh {"style":"currency","currency":"CHF","signDisplay":"never","roundingMode":"halfExpand","numberingSystem":"fullwide"} 99.95 → CHF ９９.９５ ["currency=CHF","literal= ","integer=９９","decimal=.","fraction=９５"]
+ml {"style":"unit","unit":"second","unitDisplay":"narrow","roundingMode":"floor"} 0.5 → 0.5 സെ. ["integer=0","decimal=.","fraction=5","literal= ","unit=സെ."]{"locale":"ml","numberingSystem":"latn","style":"unit","unit":"second","unitDisplay":"narrow","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":3,"useGrouping":"auto","notation":"standard","signDisplay":"auto","roundingIncrement":1,"roundingMode":"floor","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+id {"useGrouping":true,"signDisplay":"negative","numberingSystem":"latn"} NaN → NaN ["nan=NaN"]
+es {"style":"unit","unit":"kilometer-per-hour","unitDisplay":"narrow","notation":"compact"} 9.99 → 10km/h ["integer=10","unit=km/h"]
+ar {"minimumSignificantDigits":1,"useGrouping":"min2"} 10 → 10 ["integer=10"]{"locale":"ar","numberingSystem":"latn","style":"decimal","minimumIntegerDigits":1,"minimumSignificantDigits":1,"maximumSignificantDigits":21,"useGrouping":"min2","notation":"standard","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+hy {"notation":"engineering","compactDisplay":"short","maximumFractionDigits":5} 10000000000000000 → 10E15 ["integer=10","exponentSeparator=E","exponentInteger=15"]
+ar {"style":"unit","unit":"meter","maximumFractionDigits":4} 99.95 → 99.95 متر ["integer=99","decimal=.","fraction=95","literal= ","unit=متر"]
+de-CH {"style":"currency","currency":"THB","currencySign":"standard","minimumFractionDigits":0,"roundingMode":"halfEven"} 1000000000000000 → ฿ 1'000'000'000'000'000 ["currency=฿","literal= ","integer=1","group='","integer=000","group='","integer=000","group='","integer=000","group='","integer=000","group='","integer=000"]
+gu {"style":"currency","currency":"KRW","maximumFractionDigits":5,"signDisplay":"negative"} 999999 → ₩9,99,999 ["currency=₩","integer=9","group=,","integer=99","group=,","integer=999"]{"locale":"gu","numberingSystem":"latn","style":"currency","currency":"KRW","currencyDisplay":"symbol","currencySign":"standard","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":5,"useGrouping":"auto","notation":"standard","signDisplay":"negative","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+sl {"minimumFractionDigits":1,"numberingSystem":"hanidec"} 999999 → 九九九.九九九,〇 ["integer=九九九","group=.","integer=九九九","decimal=,","fraction=〇"]
+hy {"style":"currency","currency":"USD","currencySign":"standard","minimumFractionDigits":1} -0 → -0,0 $ ["minusSign=-","integer=0","decimal=,","fraction=0","literal= ","currency=$"]
+ka {"maximumFractionDigits":3,"signDisplay":"always"} 2 → +2 ["plusSign=+","integer=2"]
+zh {"style":"percent","minimumFractionDigits":0,"minimumSignificantDigits":1,"roundingMode":"halfTrunc"} 101 → 10,100% ["integer=10","group=,","integer=100","percentSign=%"]{"locale":"zh","numberingSystem":"latn","style":"percent","minimumIntegerDigits":1,"minimumSignificantDigits":1,"maximumSignificantDigits":21,"useGrouping":"auto","notation":"standard","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfTrunc","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+en-US {"notation":"compact","compactDisplay":"short","minimumFractionDigits":2,"roundingPriority":"morePrecision","numberingSystem":"deva"} 99.95 → ९९.९५ ["integer=९९","decimal=.","fraction=९५"]
+mr {"style":"percent"} 0.001234 → ०% ["integer=०","percentSign=%"]
+et {"maximumFractionDigits":3,"roundingMode":"halfEven"} 12345 → 12 345 ["integer=12","group= ","integer=345"]
+lt {"notation":"engineering","compactDisplay":"short","maximumSignificantDigits":3,"signDisplay":"exceptZero"} -0.0001 → −100×10^−6 ["minusSign=−","integer=100","exponentSeparator=×10^","exponentMinusSign=−","exponentInteger=6"]
+en-CA {"useGrouping":"min2","roundingMode":"floor"} 1 → 1 ["integer=1"]
+es-MX {"notation":"engineering","compactDisplay":"short","minimumFractionDigits":0,"maximumSignificantDigits":5,"useGrouping":"min2","signDisplay":"always"} 1234 → +1.234E3 ["plusSign=+","integer=1","decimal=.","fraction=234","exponentSeparator=E","exponentInteger=3"]{"locale":"es-MX","numberingSystem":"latn","style":"decimal","minimumIntegerDigits":1,"minimumSignificantDigits":1,"maximumSignificantDigits":5,"useGrouping":"min2","notation":"engineering","signDisplay":"always","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+es-MX {"minimumFractionDigits":2,"roundingPriority":"morePrecision"} 999.5 → 999.5 ["integer=999","decimal=.","fraction=5"]
+pl {"style":"currency","currency":"CHF"} -Infinity → -∞ CHF ["minusSign=-","infinity=∞","literal= ","currency=CHF"]
+fr {"style":"currency","currency":"TRY","maximumSignificantDigits":3} 5 → 5 TRY ["integer=5","literal= ","currency=TRY"]
+ne {"style":"percent","notation":"compact","numberingSystem":"beng"} 999.5 → ১ लाख% ["integer=১","literal= ","compact=लाख","percentSign=%"]
+fa {"style":"currency","currency":"TRY","notation":"compact","roundingPriority":"morePrecision","numberingSystem":"latn"} 10 → ‎TRY 10 ["literal=‎","currency=TRY","literal= ","integer=10"]
+de-AT {"style":"percent","signDisplay":"never"} 101 → 10 100 % ["integer=10","group= ","integer=100","literal= ","percentSign=%"]
+ne {"maximumFractionDigits":4} 123456789012345 → १२,३४,५६,७८,९०,१२,३४५ ["integer=१२","group=,","integer=३४","group=,","integer=५६","group=,","integer=७८","group=,","integer=९०","group=,","integer=१२","group=,","integer=३४५"]
+ml {"style":"currency","currency":"CNY","currencyDisplay":"symbol","notation":"compact","maximumFractionDigits":4,"numberingSystem":"thai"} 12345 → CN¥๑๒.๓๔๕K ["currency=CN¥","integer=๑๒","decimal=.","fraction=๓๔๕","compact=K"]
+sk {"style":"percent","numberingSystem":"hanidec"} 999999 → 九九 九九九 九〇〇 % ["integer=九九","group= ","integer=九九九","group= ","integer=九〇〇","literal= ","percentSign=%"]
+fa {"style":"unit","unit":"byte","unitDisplay":"short","notation":"compact","compactDisplay":"short"} 123456.789 → ۱۲۳ هزار بایت ["integer=۱۲۳","literal= ","compact=هزار","literal= ","unit=بایت"]{"locale":"fa","numberingSystem":"arabext","style":"unit","unit":"byte","unitDisplay":"short","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":0,"minimumSignificantDigits":1,"maximumSignificantDigits":2,"useGrouping":"min2","notation":"compact","compactDisplay":"short","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"morePrecision","trailingZeroDisplay":"auto"}
+hy {} 11 → 11 ["integer=11"]{"locale":"hy","numberingSystem":"latn","style":"decimal","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":3,"useGrouping":"auto","notation":"standard","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+mr {"style":"currency","currency":"RUB"} 21 → RUB २१.०० ["currency=RUB","literal= ","integer=२१","decimal=.","fraction=००"]{"locale":"mr","numberingSystem":"deva","style":"currency","currency":"RUB","currencyDisplay":"symbol","currencySign":"standard","minimumIntegerDigits":1,"minimumFractionDigits":2,"maximumFractionDigits":2,"useGrouping":"auto","notation":"standard","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+km {"style":"unit","unit":"percent","unitDisplay":"long","roundingMode":"expand","roundingPriority":"lessPrecision","trailingZeroDisplay":"stripIfInteger","numberingSystem":"deva"} 0.15 → ०.१५ ភាគរយ ["integer=०","decimal=.","fraction=१५","literal= ","unit=ភាគរយ"]
+en {"style":"currency","currency":"GBP","signDisplay":"exceptZero"} 1e+21 → +£1,000,000,000,000,000,000,000.00 ["plusSign=+","currency=£","integer=1","group=,","integer=000","group=,","integer=000","group=,","integer=000","group=,","integer=000","group=,","integer=000","group=,","integer=000","group=,","integer=000","decimal=.","fraction=00"]
+mr {"maximumFractionDigits":3} 98765432.1 → ९,८७,६५,४३२.१ ["integer=९","group=,","integer=८७","group=,","integer=६५","group=,","integer=४३२","decimal=.","fraction=१"]
+ml {"style":"unit","unit":"fahrenheit","unitDisplay":"narrow","minimumFractionDigits":3,"useGrouping":"always"} 101 → 101.000°ഫാ ["integer=101","decimal=.","fraction=000","unit=°ഫാ"]{"locale":"ml","numberingSystem":"latn","style":"unit","unit":"fahrenheit","unitDisplay":"narrow","minimumIntegerDigits":1,"minimumFractionDigits":3,"maximumFractionDigits":3,"useGrouping":"always","notation":"standard","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+ms {"style":"percent","notation":"engineering","minimumFractionDigits":1,"minimumSignificantDigits":1} 1 → 100E0% ["integer=100","exponentSeparator=E","exponentInteger=0","percentSign=%"]
+ro {"notation":"scientific","minimumSignificantDigits":1} 0.0000012 → 1,2E-6 ["integer=1","decimal=,","fraction=2","exponentSeparator=E","exponentMinusSign=-","exponentInteger=6"]{"locale":"ro","numberingSystem":"latn","style":"decimal","minimumIntegerDigits":1,"minimumSignificantDigits":1,"maximumSignificantDigits":21,"useGrouping":"auto","notation":"scientific","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+ne {"style":"currency","currency":"RUB","currencyDisplay":"symbol","currencySign":"standard","useGrouping":true,"signDisplay":"never","roundingMode":"halfTrunc"} NaN → RUB NaN ["currency=RUB","literal= ","nan=NaN"]
+hi {"style":"currency","currency":"RUB","currencySign":"standard","signDisplay":"always"} 1200000000000 → +RUB 12,00,00,00,00,000.00 ["plusSign=+","currency=RUB","literal= ","integer=12","group=,","integer=00","group=,","integer=00","group=,","integer=00","group=,","integer=00","group=,","integer=000","decimal=.","fraction=00"]
+bg {"style":"currency","currency":"USD","currencyDisplay":"symbol"} -0.0001 → -0,00 щ.д. ["minusSign=-","integer=0","decimal=,","fraction=00","literal= ","currency=щ.д."]
+de-CH {"numberingSystem":"arab"} NaN → NaN ["nan=NaN"]
+de-AT {} 100 → 100 ["integer=100"]
+hi {"style":"currency","currency":"CNY","currencyDisplay":"narrowSymbol","maximumFractionDigits":3,"maximumSignificantDigits":2,"numberingSystem":"latn"} 3 → ¥3 ["currency=¥","integer=3"]{"locale":"hi","numberingSystem":"latn","style":"currency","currency":"CNY","currencyDisplay":"narrowSymbol","currencySign":"standard","minimumIntegerDigits":1,"minimumSignificantDigits":1,"maximumSignificantDigits":2,"useGrouping":"auto","notation":"standard","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+kn {"style":"currency","currency":"EUR","minimumSignificantDigits":1} 999 → €999 ["currency=€","integer=999"]
+pl {"style":"currency","currency":"CNY","currencyDisplay":"code","currencySign":"accounting","maximumFractionDigits":5,"useGrouping":"auto"} 1.005 → 1,005 CNY ["integer=1","decimal=,","fraction=005","literal= ","currency=CNY"]
+es {"numberingSystem":"thai"} 1000000000 → ๑.๐๐๐.๐๐๐.๐๐๐ ["integer=๑","group=.","integer=๐๐๐","group=.","integer=๐๐๐","group=.","integer=๐๐๐"]
+lt {"style":"currency","currency":"KWD","minimumFractionDigits":0,"maximumFractionDigits":5,"useGrouping":false} 123456789012345 → 123456789012345 KWD ["integer=123456789012345","literal= ","currency=KWD"]
+tr {} 999 → 999 ["integer=999"]
+ro {"style":"currency","currency":"KRW","currencyDisplay":"code","notation":"engineering","compactDisplay":"short","minimumSignificantDigits":1,"minimumFractionDigits":1,"maximumFractionDigits":4} 0.001234 → 1,234E-3 KRW ["integer=1","decimal=,","fraction=234","exponentSeparator=E","exponentMinusSign=-","exponentInteger=3","literal= ","currency=KRW"]
+hy {"style":"currency","currency":"INR"} 1.5 → 1,50 ₹ ["integer=1","decimal=,","fraction=50","literal= ","currency=₹"]{"locale":"hy","numberingSystem":"latn","style":"currency","currency":"INR","currencyDisplay":"symbol","currencySign":"standard","minimumIntegerDigits":1,"minimumFractionDigits":2,"maximumFractionDigits":2,"useGrouping":"auto","notation":"standard","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+es-MX {"style":"unit","unit":"fahrenheit","unitDisplay":"short","roundingPriority":"morePrecision"} 9999 → 9,999 °F ["integer=9","group=,","integer=999","literal= ","unit=°F"]
+gu {"style":"currency","currency":"THB","currencySign":"accounting","useGrouping":"min2"} 1700000000000000000 → ฿17,00,00,00,00,00,00,00,000.00 ["currency=฿","integer=17","group=,","integer=00","group=,","integer=00","group=,","integer=00","group=,","integer=00","group=,","integer=00","group=,","integer=00","group=,","integer=00","group=,","integer=000","decimal=.","fraction=00"]
+nl {"useGrouping":false,"signDisplay":"auto"} 999 → 999 ["integer=999"]
+mr {"style":"currency","currency":"CNY","signDisplay":"exceptZero"} -0 → CN¥०.०० ["currency=CN¥","integer=०","decimal=.","fraction=००"]{"locale":"mr","numberingSystem":"deva","style":"currency","currency":"CNY","currencyDisplay":"symbol","currencySign":"standard","minimumIntegerDigits":1,"minimumFractionDigits":2,"maximumFractionDigits":2,"useGrouping":"auto","notation":"standard","signDisplay":"exceptZero","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+en-IN {"style":"percent","notation":"compact","minimumFractionDigits":3,"trailingZeroDisplay":"stripIfInteger"} 1.005 → 100.500% ["integer=100","decimal=.","fraction=500","percentSign=%"]{"locale":"en-IN","numberingSystem":"latn","style":"percent","minimumIntegerDigits":1,"minimumFractionDigits":3,"maximumFractionDigits":3,"useGrouping":"min2","notation":"compact","compactDisplay":"short","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"stripIfInteger"}
+kn {"style":"currency","currency":"BRL","currencySign":"accounting","maximumFractionDigits":3} -5.5 → (R$5.50) ["literal=(","currency=R$","integer=5","decimal=.","fraction=50","literal=)"]
+zh {"notation":"scientific","compactDisplay":"short","minimumFractionDigits":0,"maximumSignificantDigits":4,"minimumSignificantDigits":1,"signDisplay":"never"} 999999 → 1E6 ["integer=1","exponentSeparator=E","exponentInteger=6"]
+sr {"notation":"engineering","compactDisplay":"short","maximumSignificantDigits":4} 1 → 1E0 ["integer=1","exponentSeparator=E","exponentInteger=0"]{"locale":"sr","numberingSystem":"latn","style":"decimal","minimumIntegerDigits":1,"minimumSignificantDigits":1,"maximumSignificantDigits":4,"useGrouping":"auto","notation":"engineering","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+et {"notation":"engineering","compactDisplay":"short"} -5.5 → −5,5×10^0 ["minusSign=−","integer=5","decimal=,","fraction=5","exponentSeparator=×10^","exponentInteger=0"]{"locale":"et","numberingSystem":"latn","style":"decimal","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":3,"useGrouping":"auto","notation":"engineering","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+en-CA {"style":"unit","unit":"week","unitDisplay":"short"} NaN → NaN wks ["nan=NaN","literal= ","unit=wks"]{"locale":"en-CA","numberingSystem":"latn","style":"unit","unit":"week","unitDisplay":"short","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":3,"useGrouping":"auto","notation":"standard","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+sk {"style":"currency","currency":"CHF","currencyDisplay":"code","signDisplay":"exceptZero"} -0.0001 → 0,00 CHF ["integer=0","decimal=,","fraction=00","literal= ","currency=CHF"]
+en-CA {"style":"currency","currency":"THB","currencyDisplay":"symbol","notation":"scientific","compactDisplay":"short","useGrouping":"min2","minimumFractionDigits":1,"maximumFractionDigits":4} -1 → -THB 1.0E0 ["minusSign=-","currency=THB","literal= ","integer=1","decimal=.","fraction=0","exponentSeparator=E","exponentInteger=0"]
+bn {"style":"currency","currency":"EUR","notation":"engineering","minimumIntegerDigits":2,"useGrouping":false,"signDisplay":"always","minimumFractionDigits":1,"maximumFractionDigits":4} 0.05 → +৫০.০E-৩€ ["plusSign=+","integer=৫০","decimal=.","fraction=০","exponentSeparator=E","exponentMinusSign=-","exponentInteger=৩","currency=€"]
+kk {"style":"unit","unit":"kilogram","unitDisplay":"short","notation":"compact","compactDisplay":"short","useGrouping":"auto"} 1234 → 1,2 мың кг ["integer=1","decimal=,","fraction=2","literal= ","compact=мың","literal= ","unit=кг"]{"locale":"kk","numberingSystem":"latn","style":"unit","unit":"kilogram","unitDisplay":"short","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":0,"minimumSignificantDigits":1,"maximumSignificantDigits":2,"useGrouping":"auto","notation":"compact","compactDisplay":"short","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"morePrecision","trailingZeroDisplay":"auto"}
+ko {"style":"currency","currency":"BRL","notation":"compact"} 9999 → R$1만 ["currency=R$","integer=1","compact=만"]
+sw {"style":"currency","currency":"XYZ","currencyDisplay":"symbol","currencySign":"accounting","minimumFractionDigits":1,"roundingPriority":"lessPrecision"} 999 → XYZ 999.0 ["currency=XYZ","literal= ","integer=999","decimal=.","fraction=0"]
+nb {} 11 → 11 ["integer=11"]{"locale":"nb","numberingSystem":"latn","style":"decimal","minimumIntegerDigits":1,"minimumFractionDigits":0,"maximumFractionDigits":3,"useGrouping":"auto","notation":"standard","signDisplay":"auto","roundingIncrement":1,"roundingMode":"halfExpand","roundingPriority":"auto","trailingZeroDisplay":"auto"}
+ml {"minimumFractionDigits":0,"maximumFractionDigits":4,"useGrouping":"auto","signDisplay":"exceptZero"} 1234.5 → +1,234.5 ["plusSign=+","integer=1","group=,","integer=234","decimal=.","fraction=5"]
+gu {"maximumSignificantDigits":3} 9.99 → 9.99 ["integer=9","decimal=.","fraction=99"]
+fr {"style":"unit","unit":"mile-per-gallon","unitDisplay":"long","minimumFractionDigits":0,"maximumSignificantDigits":4,"signDisplay":"never","roundingMode":"halfEven"} 999999 → 1 000 000 miles par gallon ["integer=1","group= ","integer=000","group= ","integer=000","literal= ","unit=miles par gallon"]
+nb {"style":"currency","currency":"TRY","minimumFractionDigits":0} 9.99 → 9,99 TRY ["integer=9","decimal=,","fraction=99","literal= ","currency=TRY"]
+ko {"style":"percent","useGrouping":"min2","trailingZeroDisplay":"stripIfInteger"} 0.001234 → 0% ["integer=0","percentSign=%"]
+pt {"style":"percent","useGrouping":"always","numberingSystem":"arab"} 1000000 → ١٠٠٬٠٠٠٬٠٠٠٪؜ ["integer=١٠٠","group=٬","integer=٠٠٠","group=٬","integer=٠٠٠","percentSign=٪","literal=؜"]
+en-US {"style":"currency","currency":"USD","currencyDisplay":"symbol","currencySign":"standard","minimumFractionDigits":3} 12345 → $12,345.000 ["currency=$","integer=12","group=,","integer=345","decimal=.","fraction=000"]
+si {"minimumFractionDigits":3} 10000000000000000 → 10,000,000,000,000,000.000 ["integer=10","group=,","integer=000","group=,","integer=000","group=,","integer=000","group=,","integer=000","group=,","integer=000","decimal=.","fraction=000"]
+hu {"style":"currency","currency":"USD","currencyDisplay":"name","currencySign":"accounting"} 123456789012345 → 123 456 789 012 345,00–21,00 USA-dollár ["sinteger=123","sgroup= ","sinteger=456","sgroup= ","sinteger=789","sgroup= ","sinteger=012","sgroup= ","sinteger=345","sdecimal=,","sfraction=00","sliteral=–","einteger=21","edecimal=,","efraction=00","sliteral= ","scurrency=USA-dollár"]
+ms {"style":"currency","currency":"KWD"} 0.15 → RangeError
+it {"style":"unit","unit":"week","unitDisplay":"narrow","maximumFractionDigits":4,"maximumSignificantDigits":4} -5.5 → -5,5 - -0,0001sett. ["sminusSign=-","sinteger=5","sdecimal=,","sfraction=5","sliteral= - ","eminusSign=-","einteger=0","edecimal=,","efraction=0001","sunit=sett."]
+en-GB {"style":"currency","currency":"THB","currencySign":"standard","notation":"engineering","signDisplay":"always","roundingMode":"halfCeil","minimumFractionDigits":1,"maximumFractionDigits":4} 0.15 → +THB 150.0E-3 – -THB∞ ["splusSign=+","scurrency=THB","sliteral= ","sinteger=150","sdecimal=.","sfraction=0","sexponentSeparator=E","sexponentMinusSign=-","sexponentInteger=3","sliteral= – ","eminusSign=-","ecurrency=THB","einfinity=∞"]
+hi-IN {"style":"percent","notation":"scientific","signDisplay":"negative","numberingSystem":"deva"} 9999 → १E६% – ०E०% ["sinteger=१","sexponentSeparator=E","sexponentInteger=६","spercentSign=%","sliteral= – ","einteger=०","eexponentSeparator=E","eexponentInteger=०","epercentSign=%"]
+uk {"style":"unit","unit":"kilogram","unitDisplay":"short","maximumFractionDigits":4} 9.99 → 9,99–99 кг ["sinteger=9","sdecimal=,","sfraction=99","sliteral=–","einteger=99","sliteral= ","sunit=кг"]
+cs {"style":"currency","currency":"JPY","currencyDisplay":"symbol","maximumFractionDigits":4,"signDisplay":"negative","numberingSystem":"fullwide"} 9.99 → ９,９９ JP¥ – -０,０００１ JP¥ ["sinteger=９","sdecimal=,","sfraction=９９","sliteral= ","scurrency=JP¥","sliteral= – ","eminusSign=-","einteger=０","edecimal=,","efraction=０００１","eliteral= ","ecurrency=JP¥"]
+hi {"style":"unit","unit":"meter","unitDisplay":"short","notation":"scientific","compactDisplay":"long","trailingZeroDisplay":"stripIfInteger","numberingSystem":"fullwide"} 0.15 → １.５E-１ – １E２１ मी ["sinteger=１","sdecimal=.","sfraction=５","sexponentSeparator=E","sexponentMinusSign=-","sexponentInteger=１","sliteral= – ","einteger=１","eexponentSeparator=E","eexponentInteger=２１","sliteral= ","sunit=मी"]
+hi {"style":"percent","useGrouping":"min2"} 1.005 → 101% – 1,23,45,679% ["sinteger=101","spercentSign=%","sliteral= – ","einteger=1","egroup=,","einteger=23","egroup=,","einteger=45","egroup=,","einteger=679","epercentSign=%"]
+pl {"style":"unit","unit":"day","maximumSignificantDigits":3,"signDisplay":"never"} 98765432.1 → 98 800 000–1 000 000 dni ["sinteger=98","sgroup= ","sinteger=800","sgroup= ","sinteger=000","sliteral=–","einteger=1","egroup= ","einteger=000","egroup= ","einteger=000","sliteral= ","sunit=dni"]
+mr {"style":"percent","minimumFractionDigits":2,"useGrouping":"min2","numberingSystem":"hanidec"} 2.5 → 二五〇.〇〇% – 二〇〇.〇〇% ["sinteger=二五〇","sdecimal=.","sfraction=〇〇","spercentSign=%","sliteral= – ","einteger=二〇〇","edecimal=.","efraction=〇〇","epercentSign=%"]
+lt {"style":"percent","numberingSystem":"latn"} 10000000000000000 → 1 000 000 000 000 000 000–500 % ["sinteger=1","sgroup= ","sinteger=000","sgroup= ","sinteger=000","sgroup= ","sinteger=000","sgroup= ","sinteger=000","sgroup= ","sinteger=000","sgroup= ","sinteger=000","sliteral=–","einteger=500","sliteral= ","spercentSign=%"]
+fi {"style":"currency","currency":"XYZ","numberingSystem":"hanidec"} 0 → 〇,〇〇 XYZ – −∞ XYZ ["sinteger=〇","sdecimal=,","sfraction=〇〇","sliteral= ","scurrency=XYZ","sliteral= – ","eminusSign=−","einfinity=∞","eliteral= ","ecurrency=XYZ"]
+en-CA {"style":"unit","unit":"minute-per-mile"} 1 → 1–21 mins/mi ["sinteger=1","sliteral=–","einteger=21","sliteral= ","sunit=mins/mi"]
+ur {"style":"percent","trailingZeroDisplay":"stripIfInteger"} 11 → 1,100% – 0% ["sinteger=1","sgroup=,","sinteger=100","spercentSign=%","sliteral= – ","einteger=0","epercentSign=%"]
+kk {"notation":"compact","compactDisplay":"short"} 1.5 → 1,5–1 ["sinteger=1","sdecimal=,","sfraction=5","sliteral=–","einteger=1"]
+lt {} 2 → 2–−∞ ["sinteger=2","sliteral=–","eminusSign=−","einfinity=∞"]
+en-AU {"style":"percent","useGrouping":true} 999.5 → 99,950% – 100,000,000,000,000,000,000,000% ["sinteger=99","sgroup=,","sinteger=950","spercentSign=%","sliteral= – ","einteger=100","egroup=,","einteger=000","egroup=,","einteger=000","egroup=,","einteger=000","egroup=,","einteger=000","egroup=,","einteger=000","egroup=,","einteger=000","egroup=,","einteger=000","epercentSign=%"]
+ko {"style":"unit","unit":"kilometer-per-hour","unitDisplay":"long"} 1234 → 시속 1,234~98,765,432.1킬로미터 ["sunit=시속","sliteral= ","sinteger=1","sgroup=,","sinteger=234","sliteral=~","einteger=98","egroup=,","einteger=765","egroup=,","einteger=432","edecimal=.","efraction=1","sunit=킬로미터"]
+de-CH {"style":"currency","currency":"CHF","currencyDisplay":"symbol","notation":"scientific","minimumFractionDigits":1,"maximumFractionDigits":4} 123456.789 → CHF 1.2346E5 – 1.2346E6 ["scurrency=CHF","sliteral= ","sinteger=1","sdecimal=.","sfraction=2346","sexponentSeparator=E","sexponentInteger=5","sliteral= – ","einteger=1","edecimal=.","efraction=2346","eexponentSeparator=E","eexponentInteger=6"]
+sv {"style":"percent","maximumFractionDigits":5,"signDisplay":"negative"} -5.5 → −550 % – 150 % ["sminusSign=−","sinteger=550","sliteral= ","spercentSign=%","sliteral= – ","einteger=150","eliteral= ","epercentSign=%"]
+pt-PT {"style":"currency","currency":"EUR","currencyDisplay":"name","currencySign":"accounting","notation":"compact","compactDisplay":"short","signDisplay":"exceptZero"} 1.5 → +1,5 - +∞ euros ["splusSign=+","sinteger=1","sdecimal=,","sfraction=5","sliteral= - ","eplusSign=+","einfinity=∞","sliteral= ","scurrency=euros"]
+pl {"style":"currency","currency":"USD","currencyDisplay":"name","notation":"compact","maximumSignificantDigits":5,"signDisplay":"exceptZero"} -1234.567 → -1,2346 tys. – +0,0000012 dolara amerykańskiego ["sminusSign=-","sinteger=1","sdecimal=,","sfraction=2346","sliteral= ","scompact=tys.","sliteral= – ","eplusSign=+","einteger=0","edecimal=,","efraction=0000012","sliteral= ","scurrency=dolara amerykańskiego"]
+lt {"notation":"compact","compactDisplay":"long"} 0.0000012 → 0,0000012–1 tūkstantis ["sinteger=0","sdecimal=,","sfraction=0000012","sliteral=–","einteger=1","eliteral= ","ecompact=tūkstantis"]
+ml {"style":"percent","notation":"engineering","signDisplay":"never","roundingMode":"halfExpand"} NaN → RangeError
+mr {"notation":"compact","roundingMode":"trunc"} 1234567.891 → १२ लाख – १५ ["sinteger=१२","sliteral= ","scompact=लाख","sliteral= – ","einteger=१५"]
+da {"style":"unit","unit":"degree","unitDisplay":"short","notation":"compact","compactDisplay":"short","maximumFractionDigits":3,"useGrouping":false,"signDisplay":"never","roundingMode":"halfExpand"} 999999 → 999,999 t - 21° ["sinteger=999","sdecimal=,","sfraction=999","sliteral= ","scompact=t","sliteral= - ","einteger=21","sunit=°"]
+ne {"signDisplay":"exceptZero"} 1234.5 → +१,२३४.५ – +९,९९,९९९ ["splusSign=+","sinteger=१","sgroup=,","sinteger=२३४","sdecimal=.","sfraction=५","sliteral= – ","eplusSign=+","einteger=९","egroup=,","einteger=९९","egroup=,","einteger=९९९"]
+si {"notation":"compact","compactDisplay":"short","maximumFractionDigits":4,"minimumSignificantDigits":1,"roundingMode":"expand"} 5 → 5–12 ["sinteger=5","sliteral=–","einteger=12"]
+pl {"notation":"compact","maximumFractionDigits":5,"useGrouping":false,"signDisplay":"never","roundingMode":"trunc"} 9999 → 9,999 tys. – 1,2 bln ["sinteger=9","sdecimal=,","sfraction=999","sliteral= ","scompact=tys.","sliteral= – ","einteger=1","edecimal=,","efraction=2","eliteral= ","ecompact=bln"]
+list sk {"type":"unit"} ["सेब"] → ["element=सेब"]
+list id {"style":"short"} [] → []
+list he {"type":"conjunction","style":"narrow"} ["सेब"] → ["element=सेब"]
+list en-IN {"type":"unit","style":"long"} ["सेब","Orange","iglesia"] → ["element=सेब","literal=, ","element=Orange","literal=, ","element=iglesia"]
+list de-CH {"style":"narrow"} ["hielo","ocho","iglesia","Orange","सेब"] → ["element=hielo","literal=, ","element=ocho","literal=, ","element=iglesia","literal=, ","element=Orange","literal= und ","element=सेब"]
+list de-CH {"type":"disjunction","style":"long"} ["सेब","Orange","iglesia","ocho"] → ["element=सेब","literal=, ","element=Orange","literal=, ","element=iglesia","literal= oder ","element=ocho"]
+list pt {"type":"disjunction"} ["सेब"] → ["element=सेब"]
+list id {"type":"unit"} ["सेब","Orange","iglesia","ocho","hielo"] → ["element=सेब","literal=, ","element=Orange","literal=, ","element=iglesia","literal=, ","element=ocho","literal=, ","element=hielo"]
+list ka {"style":"long"} ["hielo","ocho","iglesia","Orange","सेब"] → ["element=hielo","literal=, ","element=ocho","literal=, ","element=iglesia","literal=, ","element=Orange","literal= და ","element=सेब"]
+list si {} [] → []
+list az {"style":"short"} [] → []
+list te {"type":"disjunction","style":"narrow"} ["hielo","ocho","iglesia","Orange","सेब"] → ["element=hielo","literal=, ","element=ocho","literal=, ","element=iglesia","literal=, ","element=Orange","literal= లేదా ","element=सेब"]
+list it {"style":"long"} ["सेब","Orange","iglesia"] → ["element=सेब","literal=, ","element=Orange","literal= e ","element=iglesia"]
+list te {"type":"conjunction","style":"narrow"} ["iglesia","Orange","सेब"] → ["element=iglesia","literal=, ","element=Orange","literal=, ","element=सेब"]
+list nb {"type":"unit","style":"narrow"} ["सेब","Orange","iglesia","ocho","hielo"] → ["element=सेब","literal=, ","element=Orange","literal=, ","element=iglesia","literal=, ","element=ocho","literal=, ","element=hielo"]
+list hi {"type":"unit","style":"narrow"} ["hielo","ocho","iglesia","Orange","सेब"] → ["element=hielo","literal=, ","element=ocho","literal=, ","element=iglesia","literal=, ","element=Orange","literal= ","element=सेब"]
+list he {} ["सेब"] → ["element=सेब"]
+list pt-PT {"type":"conjunction"} ["सेब"] → ["element=सेब"]
+list en-AU {"type":"conjunction","style":"long"} ["सेब"] → ["element=सेब"]
+list ka {"type":"conjunction","style":"long"} ["ocho","iglesia","Orange","सेब"] → ["element=ocho","literal=, ","element=iglesia","literal=, ","element=Orange","literal= და ","element=सेब"]
+list ar-EG {"style":"narrow"} ["iglesia","Orange","सेब"] → ["element=iglesia","literal= و","element=Orange","literal= و","element=सेब"]
+list vi {"type":"disjunction"} ["ocho","iglesia","Orange","सेब"] → ["element=ocho","literal=, ","element=iglesia","literal=, ","element=Orange","literal= hoặc ","element=सेब"]
+list cs {"type":"conjunction","style":"short"} ["सेब","Orange","iglesia","ocho","hielo"] → ["element=सेब","literal=, ","element=Orange","literal=, ","element=iglesia","literal=, ","element=ocho","literal= a ","element=hielo"]
+list kn {"type":"conjunction"} ["सेब","Orange","iglesia"] → ["element=सेब","literal=, ","element=Orange","literal=, ಮತ್ತು ","element=iglesia"]
+list sl {"type":"unit","style":"narrow"} ["सेब"] → ["element=सेब"]
+list bn {"style":"long"} ["सेब"] → ["element=सेब"]
+list en-IN {"type":"unit","style":"long"} ["सेब","Orange","iglesia","ocho","hielo"] → ["element=सेब","literal=, ","element=Orange","literal=, ","element=iglesia","literal=, ","element=ocho","literal=, ","element=hielo"]
+list hi-IN {"type":"disjunction","style":"short"} ["सेब","Orange"] → ["element=सेब","literal= या ","element=Orange"]
+list pt {"style":"short"} [] → []
+list sk {"type":"disjunction","style":"long"} [] → []
+list ja {"type":"unit","style":"narrow"} ["hielo","ocho","iglesia","Orange","सेब"] → ["element=hielo","element=ocho","element=iglesia","element=Orange","element=सेब"]
+list ne {"type":"unit","style":"short"} ["Orange","सेब"] → ["element=Orange","literal= ","element=सेब"]
+list de {"type":"conjunction","style":"short"} ["सेब","Orange","iglesia","ocho"] → ["element=सेब","literal=, ","element=Orange","literal=, ","element=iglesia","literal= und ","element=ocho"]
+list da {"type":"disjunction"} ["सेब"] → ["element=सेब"]
+list de-AT {"type":"unit","style":"narrow"} ["hielo","ocho","iglesia","Orange","सेब"] → ["element=hielo","literal=, ","element=ocho","literal=, ","element=iglesia","literal=, ","element=Orange","literal= und ","element=सेब"]
+list km {"type":"disjunction","style":"short"} ["सेब"] → ["element=सेब"]
+list hy {"type":"disjunction","style":"long"} [] → []
+list fa {"type":"conjunction"} ["iglesia","Orange","सेब"] → ["element=iglesia","literal=،‏ ","element=Orange","literal=، و ","element=सेब"]
+list hi {"type":"unit"} ["सेब"] → ["element=सेब"]
+list si {"type":"disjunction","style":"short"} ["सेब","Orange","iglesia","ocho"] → ["element=सेब","literal=, ","element=Orange","literal=, ","element=iglesia","literal=, හෝ ","element=ocho"]
+list pa {"style":"long"} ["hielo","ocho","iglesia","Orange","सेब"] → ["element=hielo","literal=, ","element=ocho","literal=, ","element=iglesia","literal=, ","element=Orange","literal= ਅਤੇ ","element=सेब"]
+list az {"type":"disjunction","style":"narrow"} ["सेब","Orange","iglesia"] → ["element=सेब","literal=, ","element=Orange","literal=, yaxud ","element=iglesia"]
+list pt {} ["सेब"] → ["element=सेब"]
+list sw {"type":"conjunction","style":"narrow"} ["सेब"] → ["element=सेब"]
+list lv {"type":"unit","style":"short"} [] → []
+list km {} ["iglesia","Orange","सेब"] → ["element=iglesia","literal=, ","element=Orange","literal= និង ","element=सेब"]
+list sl {"type":"unit","style":"narrow"} [] → []
+list ar-EG {"type":"disjunction"} ["सेब"] → ["element=सेब"]
+list km {"type":"disjunction","style":"short"} ["सेब","Orange","iglesia","ocho","hielo"] → ["element=सेब","literal=, ","element=Orange","literal=, ","element=iglesia","literal=, ","element=ocho","literal= ឬ ","element=hielo"]
+list nb {"type":"disjunction","style":"short"} [] → []
+list mr {"type":"conjunction","style":"long"} ["सेब"] → ["element=सेब"]
+list bg {"type":"conjunction"} ["iglesia","Orange","सेब"] → ["element=iglesia","literal=, ","element=Orange","literal= и ","element=सेब"]
+list sv {"type":"disjunction","style":"narrow"} ["सेब","Orange"] → ["element=सेब","literal= eller ","element=Orange"]
+list nb {"type":"conjunction","style":"short"} ["iglesia","Orange","सेब"] → ["element=iglesia","literal=, ","element=Orange","literal= og ","element=सेब"]
+list ta {"type":"unit"} ["सेब","Orange"] → ["element=सेब","literal=, ","element=Orange"]
+list sv {"type":"unit","style":"short"} ["सेब","Orange","iglesia","ocho","hielo"] → ["element=सेब","literal=, ","element=Orange","literal=, ","element=iglesia","literal=, ","element=ocho","literal=, ","element=hielo"]
+list pa {"style":"long"} [] → []
+list sk {"type":"disjunction","style":"short"} ["सेब","Orange","iglesia","ocho"] → ["element=सेब","literal=, ","element=Orange","literal=, ","element=iglesia","literal= alebo ","element=ocho"]
+list de {"type":"disjunction"} ["iglesia","Orange","सेब"] → ["element=iglesia","literal=, ","element=Orange","literal= oder ","element=सेब"]
+list kn {"type":"unit","style":"narrow"} ["सेब","Orange"] → ["element=सेब","literal= ","element=Orange"]
+rel sk {"numeric":"auto"} [-1,"week"] → ["literal=minulý týždeň"]
+rel id {"style":"short"} [0,"day"] → ["integer=0:day","literal= h lalu"]
+rel he {"numeric":"always","style":"narrow"} [2,"minutes"] → ["literal=בעוד ","integer=2:minute","literal= דק׳"]
+rel en-IN {"numeric":"auto","style":"long"} [11,"days"] → ["literal=in ","integer=11:day","literal= days"]
+rel de-CH {"style":"narrow"} [12345,"hour"] → ["literal=in ","integer=12:hour","group=':hour","integer=345:hour","literal= Std."]
+rel de-CH {"numeric":"always","style":"long"} [21,"week"] → ["literal=in ","integer=21:week","literal= Wochen"]
+rel pt {"numeric":"auto"} [-1,"year"] → ["literal=ano passado"]
+rel id {"numeric":"auto"} [1.5,"month"] → ["literal=dalam ","integer=1:month","decimal=,:month","fraction=5:month","literal= bulan"]
+rel ka {"style":"long"} [1.5,"hour"] → ["integer=1:hour","decimal=,:hour","fraction=5:hour","literal= საათში"]
+rel si {} [1,"month"] → ["literal=මාස ","integer=1:month","literal=කින්"]
+rel az {"style":"short"} [0,"day"] → ["integer=0:day","literal= gün öncə"]
+rel te {"numeric":"auto","style":"narrow"} [100,"hour"] → ["integer=100:hour","literal= గం.లో"]
+rel it {"style":"long"} [11,"days"] → ["literal=tra ","integer=11:day","literal= giorni"]
+rel te {"numeric":"always","style":"narrow"} [11,"minutes"] → ["integer=11:minute","literal= నిమి.లో"]
+rel nb {"numeric":"auto","style":"narrow"} [12345,"quarter"] → ["literal=+","integer=12:quarter","group= :quarter","integer=345:quarter","literal= kv."]
+rel hi {"numeric":"auto","style":"narrow"} [1.5,"second"] → ["integer=1:second","decimal=.:second","fraction=5:second","literal= से॰ में"]
+rel he {} [-1,"second"] → ["literal=לפני שנייה"]
+rel pt-PT {"numeric":"always"} [2,"year"] → ["literal=dentro de ","integer=2:year","literal= anos"]
+rel en-AU {"style":"short"} [2,"minutes"] → ["literal=in ","integer=2:minute","literal= mins"]
+rel fa {"style":"long"} [0,"second"] → ["integer=۰:second","literal= ثانیه پیش"]
+rel fr-CA {"numeric":"always"} [2,"year"] → ["literal=dans ","integer=2:year","literal= ans"]
+rel fi {"style":"long"} [5,"month"] → ["integer=5:month","literal= kuukauden päästä"]
+rel fr-CA {"numeric":"auto","style":"long"} [2,"day"] → ["literal=après-demain"]
+rel ne {"numeric":"always","style":"long"} [1.5,"days"] → ["integer=१:day","decimal=.:day","fraction=५:day","literal= दिनमा"]
+rel ro {"numeric":"always"} [0,"month"] → ["literal=acum ","integer=0:month","literal= luni"]
+rel ur {"numeric":"auto"} [0,"second"] → ["literal=اب"]
+rel ru {"numeric":"auto","style":"narrow"} [-1,"second"] → ["literal=-","integer=1:second","literal= с"]
+rel am {"numeric":"auto","style":"short"} [-7,"days"] → ["literal=ከ","integer=7:day","literal= ቀኖች በፊት"]
+rel pa {"numeric":"always"} [-7,"days"] → ["integer=7:day","literal= ਦਿਨ ਪਹਿਲਾਂ"]
+rel en-IN {"style":"long"} [-7,"week"] → ["integer=7:week","literal= weeks ago"]
+rel hi-IN {"numeric":"always","style":"short"} [100,"week"] → ["integer=100:week","literal= सप्ताह में"]
+rel et {"numeric":"auto"} [0,"quarter"] → ["literal=käesolev kvartal"]
+rel el {"numeric":"always","style":"narrow"} [-2,"second"] → ["integer=2:second","literal= δ. πριν"]
+rel da {} [3,"month"] → ["literal=om ","integer=3:month","literal= måneder"]
+rel en-GB {"style":"narrow"} [21,"second"] → ["literal=in ","integer=21:second","literal= sec"]
+rel uk {"numeric":"auto"} [2,"year"] → ["literal=через ","integer=2:year","literal= роки"]
+rel en-AU {"numeric":"auto","style":"long"} [1,"year"] → ["literal=next year"]
+rel lt {"numeric":"auto","style":"long"} [12345,"hour"] → ["literal=po ","integer=12:hour","group= :hour","integer=345:hour","literal= valandų"]
+rel hi {"numeric":"auto","style":"short"} [0,"week"] → ["literal=इस सप्ताह"]
+rel en {"style":"short"} [1.5,"week"] → ["literal=in ","integer=1:week","decimal=.:week","fraction=5:week","literal= wk."]
+rel bg {"style":"narrow"} [1.5,"day"] → ["literal=сл. ","integer=1:day","decimal=,:day","fraction=5:day","literal= д"]
+rel de-CH {"numeric":"always"} [-2,"year"] → ["literal=vor ","integer=2:year","literal= Jahren"]
+rel nb {"numeric":"always"} [-7,"month"] → ["literal=for ","integer=7:month","literal= måneder siden"]
+rel pt {} [-1,"hour"] → ["literal=há ","integer=1:hour","literal= hora"]
+rel sw {"numeric":"always","style":"narrow"} [2,"day"] → ["literal=baada ya siku ","integer=2:day"]
+rel lv {} [11,"days"] → ["literal=pēc ","integer=11:day","literal= dienām"]
+rel fr {"style":"narrow"} [12345,"week"] → ["literal=+","integer=12:week","group= :week","integer=345:week","literal= sem."]
+rel pl {"style":"narrow"} [-2,"year"] → ["integer=2:year","literal= lata temu"]
+rel en-IN {"numeric":"always","style":"short"} [100,"hour"] → ["literal=in ","integer=100:hour","literal= hr"]
+rel es-MX {"numeric":"always","style":"short"} [-2,"year"] → ["literal=hace ","integer=2:year","literal= a"]
+rel lt {"numeric":"always","style":"long"} [5,"second"] → ["literal=po ","integer=5:second","literal= sekundžių"]
+rel hu {"numeric":"always","style":"long"} [2,"hour"] → ["integer=2:hour","literal= óra múlva"]
+rel sk {"numeric":"always","style":"narrow"} [5,"minutes"] → ["literal=o ","integer=5:minute","literal= min"]
+rel sv {"numeric":"always","style":"narrow"} [-2,"week"] → ["literal=−","integer=2:week","literal= v"]
+rel nb {"numeric":"always","style":"short"} [5,"second"] → ["literal=om ","integer=5:second","literal= sek"]
+rel ta {} [1.5,"days"] → ["integer=1:day","decimal=.:day","fraction=5:day","literal= நாட்களில்"]
+rel fr-CH {"numeric":"always"} [0,"day"] → ["literal=dans ","integer=0:day","literal= jour"]
+rel en-CA {"numeric":"auto"} [-7,"minutes"] → ["integer=7:minute","literal= minutes ago"]
+rel en-GB {"style":"short"} [3,"hour"] → ["literal=in ","integer=3:hour","literal= hr"]
+rel sk {"style":"narrow"} [5,"day"] → ["literal=o ","integer=5:day","literal= d."]
+plural it {"type":"ordinal"} [20,100] → other other
+plural da {"minimumFractionDigits":1} [5,100] → other other
+plural de {"type":"ordinal"} [1000,21] → other otherother
+plural tr {} [4,100] → other other
+plural ms {} [102,2] → other other
+plural fr {} [1,5] → one other
+plural am {"minimumFractionDigits":1} [6,5] → other otherone,other
+plural fr {"minimumFractionDigits":0} [100,21] → other other
+plural zh-Hant {} [0,21] → other other
+plural he {} [102,100] → other other
+plural de {"type":"ordinal"} [12,5] → other other
+plural id {} [111,100] → other other
+plural fa {"type":"ordinal","minimumFractionDigits":2} [1000000000000000,1] → other other
+plural kn {"type":"ordinal","minimumFractionDigits":0} [1000,1] → other other
+plural zh-Hant {"type":"ordinal"} [8,1] → other other
+plural cs {"type":"ordinal","minimumFractionDigits":2,"maximumSignificantDigits":2} [21,100] → other other
+plural zh {"type":"ordinal","minimumFractionDigits":2} [1000000000000000,1] → other other
+plural en-CA {} [7,21] → other other
+plural fr-CA {"type":"ordinal"} [2.1,1] → other other
+plural en-GB {"type":"ordinal"} [0,1] → other other
+plural el {"minimumFractionDigits":0} [10,21] → other other
+plural ar-EG {"maximumSignificantDigits":2} [14,2] → many other
+plural lt {} [6,100] → few other
+plural pt {} [1.2,21] → one other
+plural ml {"type":"ordinal"} [111,100] → other other
+plural ka {"type":"ordinal"} [0.5,21] → many other
+plural en-IN {} [111,2] → other other
+plural my {"type":"ordinal","minimumFractionDigits":0} [6,2] → other other
+plural vi {} [11,1] → other other
+plural hr {"type":"ordinal","minimumFractionDigits":1,"maximumSignificantDigits":2} [101,100] → other otherother
+plural et {} [42,2] → other other
+plural my {} [103,1] → other other
+plural lt {"type":"ordinal","minimumFractionDigits":1} [15,100] → other other
+plural zh-Hant {"minimumFractionDigits":0} [15,1] → other other
+plural en {} [7,21] → other otherone,other
+plural pl {"minimumFractionDigits":2} [2,5] → other other
+plural zh {"type":"ordinal"} [0,100] → other other
+plural si {"type":"ordinal"} [1000000,2] → other other
+plural el {} [11,21] → other other
+plural fa {} [22,100] → other other
+disp sw {"type":"currency","style":"short","fallback":"none"} "ABC" → undefined
+disp ko {"type":"language","style":"long","languageDisplay":"standard"} "zh-Hant" → 중국어(번체)
+disp kk {"type":"language","style":"long"} "mr-IN" → маратхи тілі (Үндістан)
+disp ka {"type":"dateTimeField","style":"long","languageDisplay":"standard"} "year" → წელი
+disp nb {"type":"language","style":"narrow"} "es-419" → spansk (Latin-Amerika)
+disp ne {"type":"currency","fallback":"none","languageDisplay":"standard"} "EUR" → युरो
+disp sv {"type":"language","style":"short"} "mr-IN" → marathi (Indien)
+disp uz {"type":"currency","fallback":"none"} "INR" → Hindiston rupiyasi
+disp en-GB {"type":"calendar"} "iso8601" → Gregorian Calendar (ISO 8601 Weeks)
+disp ro {"type":"currency","languageDisplay":"standard"} "JPY" → yen japonez
+disp ar {"type":"language","style":"narrow"} "zh-Hans-CN" → الصينية (المبسطة، الصين)
+disp mr {"type":"language","fallback":"none","languageDisplay":"standard"} "sr-Latn-RS" → सर्बियन (लॅटिन, सर्बिया)
+disp de-AT {"type":"dateTimeField","style":"long","fallback":"none"} "weekday" → Wochentag
+disp nl {"type":"dateTimeField","style":"narrow","fallback":"none"} "month" → mnd
+disp hu {"type":"dateTimeField","style":"short","languageDisplay":"standard"} "month" → hónap
+disp sw {"type":"calendar","style":"short","languageDisplay":"standard"} "roc" → Kalenda ya Jamhuri ya Uchina
+disp ar {"type":"dateTimeField","style":"long"} "era" → العصر
+disp it {"type":"region","style":"long"} "MM" → Myanmar (Birmania)
+disp nb {"type":"script","style":"long","languageDisplay":"standard"} "Deva" → devanagari
+disp fi {"type":"region","fallback":"none","languageDisplay":"standard"} "ZZ" → tuntematon alue
+disp ko {"type":"language"} "hi-Latn" → 힌디어(로마자)
+disp el {"type":"calendar","style":"short"} "iso8601" → Ημερολόγιο ISO-8601
+disp fr-CH {"type":"script","style":"narrow"} "Deva" → dévanagari
+disp sr {"type":"script","fallback":"none"} "Zzzz" → непознато писмо
+disp en-CA {"type":"calendar","style":"short"} "iso8601" → ISO-8601 calendar
+uk {"sensitivity":"case"} 0 → ло < ЛО < лоASgл < лоty < лe < цhCъ < zzN
+fr-CA {"ignorePunctuation":false} 1 → $o < j/dz < jà/dz < JÀ/DZ < jå/dz < yele < YELE
+fr-CA {"sensitivity":"base"} 2 → C < cdz < ñțh = ÑȚH < nyâyw = NYÂYW < nyyw
+vi {"sensitivity":"accent"} 3 → b < Fwfb < gęfa < GEn < gfa < gfz < oG
+ru {} 4 → фļβа < фoeф < ФOEФ < фoeфšoeεoe < è < ędπ < wίψ
+lt {} 5 → $bu < $BU = $BU = $BU < $ota < csly < gym
+th {} 6 → €็ < 7ny < B < m) < qC่ < QC่ = QC่
+es {"sensitivity":"case","numeric":true,"caseFirst":"upper"} 7 → 8øb6 < 8őþbGHl < 8þbGHl < 8ÞX < 8þx < Cnjdđ < ê
+te {"caseFirst":"lower"} 8 → CcsėZ < Ch < Cvğ < p < P < ü < ガZzs
+ko {"sensitivity":"variant","numeric":true} 9 → gh가 < qZ < S < t$B < t$B#dd < z < zļ
+hu {"sensitivity":"case"} 10 → Aaeaall < BiSj < oASk < oll < on < os < yopo
+zh {} 11 → 上 < D二二g < D二o < D二O < Dz < Fhfa < lE一
+sq {} 12 → A23s < A2B < A2Bı < f < ffwl < psz < SA
+lt {"sensitivity":"case"} 13 → aaว < AAว < chėu < Dćพ < DćพENny < pö < ุE
+el {} 14 → ήE < σζά < σζάiEDa < aψBF < b < vu < VU
+el {"ignorePunctuation":true} 15 → Cpx < jo < N = N < Nεw < Nį < ymά
+sv {"sensitivity":"case"} 16 → bj < bjHvww < bt < btl < oeswl < śàbt < śbt
+he {"caseFirst":"false"} 17 → ר7כ < רzsse < תטf < תp4d < oeאll < oeאllט5 < osszAs
+hu {"sensitivity":"case"} 18 → gB < kģl < kl < KL < tD < tDc < tDpGsA
+nb {"sensitivity":"accent"} 19 → čF < ChC < CHHCh@ < pDy < şpDy < ß?dZ < x
+lt {} 20 → D < Nl"u < Så < SuåB < SuB < ty < zs-ny
+de-u-co-phonebk {"ignorePunctuation":true} 21 → Caežy < CaffųDd < sscg < ssxu < szi < w < wđűly
+de {"sensitivity":"base"} 22 → AZE < AZn < AZßE < Fthla < m < pnjt < xoer
+ko {"sensitivity":"case"} 23 → 라äe < 마사 < 마Au < 마S < 사마zi < ëlğzsg < ëy가
+ko {"sensitivity":"case","numeric":true} 24 → 글u글 < 마나 = 마나 < 마나i한가t < 마ecf < mG < p국
+zh-Hant {} 25 → 张 < 海字h < æb字人s < AHw < b字人s < k < w人二
+hi {} 26 → iउ < Iउ < iđउ < iđśउ < lj < rhE < wळ
+tr {"sensitivity":"base"} 27 → Aa < gyqEy < pCHxj < szr = SZR < szruaewm = SZRUAEWM
+ta {} 28 → &s < €tg < ģ?Dâ < Ģ?DÂ < i < mi'- < mi'-gy
+de-u-co-phonebk {} 29 → âğ < fņæ < ğ < ğà < ĞÀ < ĞCh < m
+sv {} 30 → čøë < Dymķ < Döymķ < Dőymķ < DŐYMĶ < ğpn < t
+hi {"sensitivity":"variant"} 31 → őCnćy < őCny < őCp < őķCąp < őķCp < x < Zöa
+hu {} 32 → đņobCà < ĐŅOBCÀ < gtv < ņobCà < ņoEZZ < ņois < ņoyiBp
+fr-CA {} 33 → alycG < Ddaa < Ddëaa < n < ngS < pz < zNE
+mr {} 34 → यB < ļūेइ < š < šê < xaa < žjC < žjcsvध
+et {"ignorePunctuation":true} 35 → Ctng < ny < oDzsy < zngF < zngw < vp < xng
+hr {} 36 → 0 < 4fty < H < hoeB < HOEB < įn < ly
+he {"sensitivity":"base"} 37 → ח < Aköw < Aköwú < Akw < Dsgyo < ki = KI
+et {} 38 → Câ < Egy < EgyzEu < Hżba < oeCql < rhGCae < SBøb
+cy {"ignorePunctuation":true} 39 → B < dZ < dZlke < ddB < E < kroC < u
+en {"sensitivity":"accent"} 40 → E < Eļ < l F < nģ < oDż < w < žny/p
+ar {} 41 → لt < bhط < BHط < cAخa < eE < Gzگ < H
+de-u-co-phonebk {"caseFirst":"lower"} 42 → c < fE < Gzq? < lD < lDð < njzlE < NJZLE
+en {"sensitivity":"base"} 43 → aez)E < BA < bSr < o < ss < w < z
+uk {} 44 → dzļFa < FFêFF < Ffff < FFFF = FFFF < lgбr < Z
+pl {"sensitivity":"case"} 45 → /  < /ó  < gl6a < l5oz < L5OZ < ljBc < p/A
+de-u-co-phonebk {"sensitivity":"base"} 46 → fNu < G < hanv < hhCH < hhCHq < hhCHyocsl < ühhCHyocsl
+zh {} 47 → 1F文 < 5二4i < 字2文 < 字2文2 < 字2yE < gyg < i
+pl {"caseFirst":"upper"} 48 → 0ūszCH < e1 < eë < ny < O < o < pdžż
+de-u-co-phonebk {} 49 → 9edzC < fqSi < Nj < p5m < p5mddb < P5MDDB < sz
+cy {"sensitivity":"base","caseFirst":"false"} 50 → A < FhkCH < HiDvf < HiGG < HiGw < oth = OTH
+hr {"sensitivity":"accent"} 51 → àAa < àAagjr < njfj < øbEa < wzs < wzslSy = WZSLSY
+lv {"sensitivity":"accent","numeric":true} 52 → C < n < pgy < u < uą < usbE < uZel
+pl {} 53 → 6 < 652ff < 652FF < Aa4 < Nn5ff < Nnæ5ff < NNÆ5FF
+nb {} 54 → eąeõ < ećąė < efwG < jwnjG < lģķF < lGN < s
+hr {} 55 → CAN < ėp < FéDN < İėp < ixâ < llä < p
+az {"numeric":true} 56 → Aa < ånğ < ć < İðsg < uœpf < ut < z
+pl {} 57 → c < Efl < ffvuB < fõfvuB < tyq < TYQ < vFg
+th {} 58 → 42 < 4B < จ7 < บ7kđt < บ7kt < rа < уs1
+ro {"caseFirst":"false"} 59 → " < D < įpz? < NaN < pz? < pzâ? < y-dd
+fi {"ignorePunctuation":true} 60 → ANG < GCn < gSi < inl < nCo < NCO < qa
+cy {"caseFirst":"upper"} 61 → 2u < aļch < FngAaC < FngşAaC < øœņ < øœņłnj < øœņøsw
+zh {"ignorePunctuation":true} 62 → 大rhzs < ç一ű < çs一A < ee < eess二 < ø < ykè
+ko {"sensitivity":"variant","caseFirst":"upper"} 63 → 글나aef < 글나AEF가 < 글나aef가 < 글나aep < B < Gu < lmn
+en {} 64 → em < EM < EMarw < embSegy < rff < S < zntyq
+sv {"sensitivity":"base"} 65 → 0 < 9 = 9 < Bmljq < Nw < NZþZ < NZZ
+nb {"numeric":true} 66 → 1wArh < 8D < ah < b < Gllw < l9N < lż9N
+az {"sensitivity":"accent","numeric":true,"caseFirst":"lower","ignorePunctuation":true} 67 → ,+ < $ < àkeh < dg$ < dz!d < İ < Nm
+el {"sensitivity":"base"} 68 → ήrh上δ < Aι二海 < D < H < nηψβ < 小bsaa < 赵
+zh {} 69 → âF < F < õ王ff < őBóş < őCh < szvųı < þæ小
+th {"sensitivity":"accent","caseFirst":"lower"} 70 → ลbxcs < อ < Hเ < kF < kuxlะ < ๊llCS < tSu
+cy {"ignorePunctuation":true} 71 → fwh < HGpG < ncb < tdz < x < xę < xZn
+sv {} 72 → e < Fb < nny < rNFH < rNFHū < rNFHūđ < åFb
+zh-Hant {} 73 → 文王Z < 文DHj < cnj < e中 < r < wiE < wS
+fa {} 74 → ض < فbنچ < hE < j6e < ssdd < ssmi < t6مc
+ro {"caseFirst":"upper"} 75 → 17 < 1G < m3 < m3çy < üth < ždD < ždð87b
+ja {"sensitivity":"accent"} 76 → dてdk < Gtし < ioejb < kthッ = KTHッ < Nspoq < Nspす
+sq {"numeric":true} 77 → èsż사dž바 < hźS < nk < ss < ssd < sż사dž바 < 다c
+ro {"sensitivity":"case"} 78 → nj < rheSé < ųS < ųzsgyz < wjūi < wjūirö < zsuč
+fa {"caseFirst":"upper"} 79 → 6 < 7 < چmژ < C < CEdž6ف < GCHci < hp
+sq {} 80 → GBe < GBE < GG < GźG < hjc < kn < mCbp
+fi {"sensitivity":"base"} 81 → DGDE < Dm = DM = DM < Sx < zpddoF < zpdža
+mr {"ignorePunctuation":true} 82 → ँw < नó < नóG < मzfF < gb < įघņZ < žny
+hu {"numeric":true} 83 → kh < m < pé < ts < u < xmD < Zf
+ro {"sensitivity":"accent"} 84 → Ca < CSENfsz < csezw = CSEZW < csezwö < rw < zstylo
+te {"numeric":true,"ignorePunctuation":false} 85 → 1j < 1J < 1ya5 < 3 < CBx < coyk < COYK
+ko {} 86 → 다G < bdaa < bdaęa < bNq라 < BNQ라 < sp다 < zx글
+nb {"numeric":true} 87 → ND < pxnd < rhdžt < wty < WTY < wwidzz < y
+ar {} 88 → EssSh < ESSSH < nyčss < NYČSS < NYČSthژk < NYČSTHژK < nyss
+fi {} 89 → id < lG < lj < ņę < ŅĘ < vé < vİé
+he {} 90 → ח = ח < Gנ < t < tı < tytS < x文CH
+hu {} 91 → (#eū < + < +ą < ddhj < ę+ < İ < o,
+es {} 92 → C = C = C < eG < p < sna < t
+cs {"sensitivity":"case","numeric":true,"caseFirst":"lower"} 93 →   < S@pae < S@PAE < S@paeF < x < zsHaaly < ZSHAALY
+el {"sensitivity":"accent","numeric":true} 94 → _क < _को < ,"dक < mfp < x < स < सg
+fi {} 95 → bąhl < CHx < G < H < q < v3 < v3H
+hu {"sensitivity":"case","caseFirst":"false"} 96 → 1įl < 1l < ddny5j < DgyrbSH < Dgyūss < f < ó
+hu {"caseFirst":"lower"} 97 → -r < l < łıw < lln < łw < N < óo
+fr-CA {"sensitivity":"accent"} 98 → cp = CP < cżp < ff < rru < rruț < szddd
+sk {"numeric":true,"caseFirst":"upper"} 99 → AgdzN < b < cfah < ZSDŽ = ZSDŽ < ZSdž < ZSdžț
+lv {"caseFirst":"false"} 100 → chjr < i < m < p = p < pk < pø
+et {} 101 → Fmv < oDny < oeN < tzshA < tzsu < tuor < wSm
+zh-Hant {"caseFirst":"lower"} 102 → +psz < 赵e张上 < n(- < ng€!S < Sm( < Sm(张s海@ < w人e
+de {"sensitivity":"accent","caseFirst":"false"} 103 → Acdk < c' < Ch# < F < gv < i mss < Si
+et {} 104 → 0ll3ff < 2lq < 9S5 < DHD < gdzFll < sF < yg
+cy {} 105 → nhxn < nhxqF < oech < oechv < OECHV < otF < zs
+hr {"caseFirst":"upper"} 106 → i < njrhyo < ösśr < rhéGå < wxsfm < wxssA < wxv
+en {} 107 → 2 < 7D < 7vq < i < Sx < sz9 < vs5
+hr {"ignorePunctuation":true} 108 → ćεAa < ibnjθζ < IBNJΘΖ < iς < IΣ < ngo < ochN
+en {"numeric":true} 109 → Fচq < FচuBza < FচUBZA < xN < yt < ytpgzll < ক
+de {"numeric":true} 110 → 7C < owZå < pūis < r < rrh2 < ß < zH8
+fa {"numeric":true} 111 → بN < ش < ضFFp < Hآs < ķش < nذ < tcZB
+ro {"caseFirst":"false","ignorePunctuation":true} 112 → gF < oD < pàcGb < pcGb < qaakch < sdN < wkus
+fi {"sensitivity":"base"} 113 → bHZo < Chwb6 < Dö < ğq < q < qoZ < yny
+zh {"numeric":true} 114 → A < d < d上chCH < dð < ny < S < Sė
+et {} 115 → - = - < @rhA < BGGp < CHpN < CHPN < o€l
+tr {} 116 → llg@ < N(+4 < NG < r < r$l < R$L < w€3l
+et {"sensitivity":"base","ignorePunctuation":true} 117 → B < if < ioEd < irF < irıF < lug < lugvpp
+de-u-co-phonebk {"sensitivity":"case","ignorePunctuation":true} 118 → bh < hchc < ķVSLL < vSll < VSLL < vSllrhngH < wrhwC
+ko {"sensitivity":"variant"} 119 → 1lyf < 4o < 한h마 < 한hr < 한HR < 한hų마 < q
+de {} 120 → Aa < č < įäc < įc < œddFE < zčs < zs
+sq {} 121 → 34mı < 7ğ < fź < l < nyA < ź < Z08S
+az {"numeric":true} 122 → AivD < Aivf < lju < lS < lSè < slm < t
+el {"caseFirst":"lower"} 123 → 7#) = 7#) < 7%/ly < àållš < ållš < ţ < ţê
+ko {} 124 → /Eiu < 나국, < 나국zsmcs < 나국zsmcsmq < db@ < hly < p사바
+te {} 125 → 'lyDnj < åoj < çgk < gk < jl < N&fr < Nð&fr
+en {} 126 → C$ëN < C$N < jdmf < l < pDjp < svN < xqS
+ar {} 127 → ذ < و < وliö < lqłg < ocsoج < OCSOج < x
+ko {} 128 → 바나사dd < 바나사DD = 바나사DD = 바나사DD = 바나사DD < 바나사deđ < t
+ro {} 129 → fNEa < ņ < ngśdžc < ngśdžcrlc < osz < ZłrZ < ZpwZ
+cy {"sensitivity":"base","caseFirst":"false"} 130 → Aaf < gHx < ngdd < ngțdd < ntcs < rsdi < w
+ja {"numeric":true,"caseFirst":"false"} 131 → Az < ch < ęnff < nyv < p京えっ < td < 人nź
+da {"ignorePunctuation":true} 132 → $5ff% < 3u < 6 7 < 8 = 8@ < -CE < xdh
+cs {} 133 → csghv < ihd < IHD < IHDğ < jj < jjSD < q
+pl {"sensitivity":"case","ignorePunctuation":false} 134 → cCH < eyns < jtBe < me < rmk < vzs < wNF
+fi {"numeric":true} 135 → aa < b < CkmE < njzxa < Nowo < owêN < owN
+az {"numeric":true} 136 → cćC < CĆC < Hh < p < pijš < szBßch < vv
+es {"ignorePunctuation":true} 137 → CåNsf < CNsf < ngàg < ngägghHp < ngg < nggghHp < nggnu
+cs {} 138 → g < lszF < Nu < NU < nzp < õNu < u
+ar {"numeric":true} 139 → 6aa1e < 6AA1E < 6aëa1e < mپءrh < qlvB < sCH8 < uxe3
+en {"numeric":true,"ignorePunctuation":true} 140 → CDdl < Cfæjœ < d < ņxrh < sa < SA = SA
+th {"numeric":true} 141 → ะ < โG < aiชHGë < aiชțHGë < aiผ < aiėผ < ű
+sv {} 142 → E = E < ebnyc < gFcq < N < Nñ < Nț
+th {"numeric":true,"ignorePunctuation":true} 143 → จEt < จNuy < จNUY < ศ < ddGhZ < njF < q
+bg {"numeric":true} 144 → юCsБ < яж < ķщ < ĶЩ < lóЙ < účل < ÚČل
+zh-Hant {} 145 → 上 = 上 < çex < r文小海 < S文iaa < ú人h < zCşß
+hr {} 146 → eddN < ėñg < gz < lG < lGñH < nűà < þöê
+az {"sensitivity":"case","numeric":true} 147 → 2 < 4oe다마 < 4oe다마p4바 < 4ZG < E < rh < ųä
+el {"numeric":true} 148 → ,ήη < π/λl < π/àλl < i# < psæ < qξ < Z
+hi {} 149 → िय < öआ5i < öआ5injحcs < ü < väआ9 < väआ9ğ < ه3
+zh {} 150 → 人 < 人4cė& < 赵 < g < oe文 < th1上 < TH1上
+zh {"ignorePunctuation":false} 151 → c(q? < e < G < g"h4 < ny < ny北D < oe&bj
+fr-CA {} 152 → 3Z < 4c < 72C < exw < i < rF < rFEf
+lt {"caseFirst":"upper"} 153 → hj < LSSBW < lssbw < lv < øLSSBW < r < rh
+mr {"sensitivity":"variant","ignorePunctuation":true} 154 → रौख < रौmđbb < DF = DF < DįF < nद < nदę
+he {"sensitivity":"accent"} 155 → ק < קğ < e < Eo < gy < h < ld
+lt {} 156 → D < dd < dķd < DĶD < e < y < xEF
+en {} 157 → ff < mp < tEoe < TEOE < tEoyzxu < th < vZHC
+hu {} 158 → % < %-)/E < %-)/įE < pch < ssu < ţ < y
+vi {"numeric":true} 159 → gf < hæpq < hB < hpq < qhkj < uefz < xd
+es {"sensitivity":"base","numeric":true,"caseFirst":"lower"} 160 → tlj1 = TLJ1 = TLJ1 < TLJ1şo < üâny < y3oe7 < zsH
+te {"sensitivity":"case"} 161 → +d < A < cFzd < CFZD < ckz < i < on
+en {} 162 → aCCHv < ai < àNe < maa < sb < þrhG < þyģt
+ar {} 163 → €z < ظ'zZ < غvإo < nl-_ < NL-_ < ww < z
+cs {"sensitivity":"case"} 164 → ek < elmh < sgyCg < SGYCG < SGYClyZ < üBąx < üBąxam
+sk {} 165 → CS8 < Hv < Hvt < HvvyC < i < m4ty < n
+fr-CA {"sensitivity":"case"} 166 → c3fiA < cmG < F < mkuG5s < mkuk < s < S
+az {} 167 → cEć < edžBč < edžţBč < eset < GN < p < s
+et {"numeric":true} 168 → e < Fo < FO < FOç < gF€q < mlly < xc
+ro {"sensitivity":"case","ignorePunctuation":true} 169 → bSka < ffeE < gs < gsujch < jAZ < S < Sg
+hi {"sensitivity":"accent","caseFirst":"upper"} 170 → ऊNsत < fCez < G < mrf < q < u < uउlE
+de {"sensitivity":"accent","caseFirst":"false"} 171 → aelnd < aelndų < CD < tfff < yo < yotyuae < yotyuaeo
+fi {"sensitivity":"base","caseFirst":"lower"} 172 → Fxboe < obzs < SSccf < ssrC = SSRC < ssrCE < ου
+uk {} 173 → ėяđ < ėяđä < ncsаї < tß < wİ < wőİ < wőİёkaev
+uk {"ignorePunctuation":true} 174 → бh < БH < Йд < n < uny < yj < YJ
+te {"numeric":true} 175 → ahtyC < ba? < BA? < BA?j < Bgy < se < u)dz
+ko {"sensitivity":"base","numeric":true} 176 → AneCH < BrrD < eA사 < eaie < eaßie < FhZi < S
+vi {} 177 → C < Cm < įs < niy < s < s4h < S4H
+de-u-co-phonebk {"sensitivity":"base","caseFirst":"lower"} 178 → fyar < i < k < llthzS < pnmj = PNMJ < ZSND
+nb {"caseFirst":"false"} 179 → BZCH < hu < n < nCcH < nNnjs < xcE < xcsj
+mr {"sensitivity":"accent"} 180 → C < nA < ty = TY = TY < z < zk
+mr {} 181 → @Aaजj < @Aaजjâ < ा < b$চ+ < jChdžN < njjng < sgyখZ
+hi {"numeric":true,"ignorePunctuation":true} 182 → चं8z < चंvDछ < चंvDdzu < चंvDdzu6 < चिts < gy8zs < Sv8l
+ro {"sensitivity":"case"} 183 → dxbİ < Fddy < FDDY < lljFqDţ < lljFr < llő < oūñ
+fa {"sensitivity":"variant","caseFirst":"false"} 184 → ف < B < g < gتgsd < İg < óB < v
+bn {"numeric":true} 185 → ুqdy < A = A = A < DS < jZpl < vDly
+fi {} 186 → Bvnjk < FZF < GzD < m < M < vhcsyp < vhk
+nb {"sensitivity":"case"} 187 → dm < fAD = fAD < fCm < HAix < qj < ubwD
+ru {} 188 → 0г < 4aЇd < Ааņż < Cngjż < ņ4aЇd < tq3l < TQ3L
+fr {"numeric":true} 189 → å < EA < fC < GjACH < k7zs < Nw < ó8
+et {"ignorePunctuation":false} 190 → čäljþ < i < IHS < iHš < IHŠ < iHšķ < rl
+nb {} 191 → Bmzs < cëä < csqnį < dêCdž < lF < œhCH < ŒHCH
+fi {} 192 → bav < BCn < fEiy < ñ < þx < ÞX = ÞX
+uk {} 193 → aljωρ < ALJΩΡ < lyrτ < N < nkґσ < Nζrh < ι
+fr {} 194 → Beyė < dçő < DÇŐ < džcs < GBά < Nn < οφB
+zh-Hant {"caseFirst":"upper"} 195 → !_CHsz < '张 < + < 上mFA < h < o中汉 < o中汉oeHv
+tr {} 196 → fSBu < FSBU < oDae < oDae? < wlyb < ylj < YLJ
+cs {"sensitivity":"case","numeric":true} 197 → dzkE < foyk < Fwz < G < xt < XT = XT
+fa {} 198 → آ < aDmF < Niج < Nky < vن < vنCH < VنCH
+ro {} 199 → æöźş < ljcn < øN < øNgNchļ < vf < Z < þ
+de-u-co-phonebk {} 200 → džd < F < hsaaa < hsaaåa < S < x < xa
+tr {} 201 → Cbb < ChljChD < chp1 < sBB < sBBthpyS < zHs < ZHS
+bg {"sensitivity":"variant"} 202 → иp < ЇChґв < ЇChґįв < сH < FZ < rhEк < Zгf
+sk {"sensitivity":"accent","caseFirst":"upper","ignorePunctuation":true} 203 → Ay < dąv < dv < E < nC < t = T
+fr {"sensitivity":"accent"} 204 → k < l < lq < oeHțd < šG < űissf < yxjn
+de-u-co-phonebk {"ignorePunctuation":true} 205 → efo < f < jem < l&C < mi < MI < z
+ru {"sensitivity":"base"} 206 → оķfs < ыmêć < ğсë < hø < õė = ÕĖ < qć
+lt {"sensitivity":"case"} 207 → aluv < liZ < liźDñ < LIŹDÑ < LIŹëDÑ < s < u
+pl {} 208 → B < bB < BB < d < yêg < yg < źB
+sq {} 209 → $k < hk < sz@((zsgy < sz@((zssGs < sz@(g < y < ygo€
+mr {} 210 → z가fmg < z국 < 글Aqष < 나é국 < 나국 < 라8t < 바
+nb {} 211 → bni < cvAl < llCSN < pBfn < r < xgy < ębni
+hu {"sensitivity":"base","numeric":true} 212 → chei < Gcț = GCȚ < Gccs < gGq = GGQ < øp
+cs {} 213 → 2 < Bgytd < dN < gybf < iN < NBcdz < NBcdzț
+sk {} 214 → Gűé < GŰÉ < Gűęvöü < GŰĘVÖÜ < İčêf < İêf < ıcçy
+lv {"sensitivity":"variant"} 215 → fBr < fc < fcð < fcðGm < x < xFqCh < Z
+fr {"sensitivity":"case"} 216 → d < D < èšD < šD < šźD < uz < w
+ja {} 217 →   < (Aa < ffgyあ < g < ļH < wGþç < つFn
+fr-CA {"ignorePunctuation":true} 218 → aa < eģB < g < Hx < ű < űğ < wvG
+bg {} 219 → ëцv < kгţ < kгţжf < KГŢЖF < KГŢЖFc < kгţzddrAųт < kгţzddüś
+de-u-co-phonebk {"numeric":true} 220 → aehoev < gE < jê < NES = NES < njrFú < üa
+fa {} 221 → ء < ءةك < ک < ة < ANmdd < Gh < ss
+zh-Hant {"caseFirst":"false"} 222 → 王h海z < 李京dž < 李ț < Bİæ < Dr < ßþsz < þsz
+fr {"numeric":true} 223 → Chks < fo < FO < nj < NJ < NJż < v
+cy {"sensitivity":"variant","caseFirst":"upper"} 224 → !" < @k < nų < s6dz < sz < sz3of < zf
+et {} 225 → A < AsnEū < ğśvgßC < śģrhq < śvgC < śvgßC < śyćğ
+ar {"sensitivity":"accent"} 226 → , < /Faam < CH" < CH"ţ < CHõ" < fto < tCش
+zh-Hant {"sensitivity":"base"} 227 → Fļś三 < gyd < hųvt < ņ一 < oa小g < ü < ź
+fr-CA {"numeric":true} 228 → (u < imgdzdžBu < imgll < imőgll < koy@ < y < ytqC
+hu {"caseFirst":"false"} 229 → 8õđ < aed < aedæ < cD < F5 < hb < p
+fr-CA {"sensitivity":"case","numeric":true} 230 → b < cj < d < drCHmS < ngbi < o < se
+ru {} 231 → БйAan < БйAqS < і < dз < F < kqй < y
+ar {} 232 → .م,+چ < .م,y < ت%mء < kcE < l < nH < nj
+zh-Hant {} 233 → 王李a < a小 < æ@F < lj < ż王rh < Z张 < Zœ张
+ja {} 234 → H < oNh < wcGaガ < wア < xčnyxさ < xnyxさ < さte
+ro {"caseFirst":"lower"} 235 →  at <  FA0 < ' < €Sk < 3Ch < brs2 < E0uZ
+th {} 236 → วo < a" < a"A.b < dz < kC < z/q < z/qถ
+ta {} 237 → D < E < èűąa < m < ßlðæ < űąa < w
+ja {} 238 → da日 < hb < kæた < kた < 字wたi < 字wたlウ < 字wたlウê
+sq {} 239 → %'_ = %'_ < 5b(į < 5þb(į < qu < Sè < ūęE
+es {"sensitivity":"variant"} 240 → 2ty( < 5 = 5 < 5č < ddCNd < ų < uę
+mr {"sensitivity":"variant"} 241 → _ू < सw < aa < AA < SG? = SG? < SG1chcे
+fr {"ignorePunctuation":true} 242 → +GBC < cs < fD < !uGo < -w@ < Z < Z?Fmn
+cs {"sensitivity":"case"} 243 → _0 < & < &1' < &ic < G < n < s3
+pl {} 244 → ffç < fty < FTY = FTY < mr < szAaj < ztoų
+bn {} 245 → ু < ু"3N < ুBচই < C,k < č6bে < čH < ģcskb
+lv {"numeric":true} 246 → bae < baúe < bñå < Eh < ųgéy < ųgy < ųgúéy
+th {"sensitivity":"case"} 247 → ๊ < 4ญ4 < ศ0kF < ศ0kF3i < dž < g96lj < gyr
+de {} 248 →  b < - < fA < Fgy < FkFG < ijffi < ñFkFG
+fi {"ignorePunctuation":true} 249 → csn < Gz < kF < kFrh < kg < ko < koAj
+sentence "3.14हिन्दीaЖלক্ষ3.14ß" → "3.14हिन्दीaЖלক্ষ3.14ß" 0
+grapheme "Y%ß%" → "Y" "%" "ß" "%" 3
+sentence "🏽‌Zᅡ1👨‍👩‍👧து״)‌" → "🏽‌Zᅡ1👨‍👩‍👧து״)‌" 0
+grapheme "ß écYक्ष;👨‍👩‍👧€" → "ß" " " "é" "c" "Y" "क्ष" ";" "👨‍👩‍👧" "€" 3
+sentence "é🏽ß:\thttps://a.b/c" → "é🏽ß:\thttps://a.b/c" 0
+grapheme "ᅡ:(カーꠀا?don’tb‌।" → "ᅡ" ":" "(" "カ" "ー" "ꠀ" "ا" "?" "d" "o" "n" "’" "t" "b‌" "।" 3
+grapheme "­" → "­" -
+sentence "a🇮🇳)don’tক্ষ2\tिé\tカー" → "a🇮🇳)don’tক্ষ2\tिé\tカー" 0
+sentence "%ൿ👨‍👩‍👧नमस्ते한국🇮x@y.z3.14!ל" → "%ൿ👨‍👩‍👧नमस्ते한국🇮x@y.z3.14!" "ל" 0
+grapheme "Mr.8x@y.z€4👍" → "M" "r" "." "8" "x" "@" "y" "." "z" "€" "4" "👍" 3
+word "हिन्दी8 %α" → *"हिन्दी8" " " "%" *"α" 0
+grapheme "🇮🇳Mr.)ᅡ," → "🇮🇳" "M" "r" "." ")" "ᅡ" "," 0
+sentence " து«…_9לé?\tカー-" → " து«…_9לé?\t" "カー-" 0
+word "_👨‍👩‍👧…\naक्-👍" → "_" "👨‍👩‍👧" "…" "\n" *"aक्" "-" "👍" 1
+sentence "ᆨ" → "ᆨ" -
+grapheme "‍" → "‍" -
+sentence "क्8क्»ক্ষ%éMr.1(ि\nЖé" → "क्8क्»ক্ষ%éMr.1(ि\n" "Жé" 0
+grapheme "한국👨‍👩‍👧ൿক্ষا" → "한" "국" "👨‍👩‍👧" "ൿ" "ক্ষ" "ا" 2
+word "ß।« x@y.zꠀاYアᄀ\nMr. " → *"ß" "।" "«" " " *"x" "@" *"y.zꠀاY" *"ア" *"ᄀ" "\n" *"Mr" "." " " 3
+sentence "👨‍👩‍👧ক্ষ0" → "👨‍👩‍👧ক্ষ0" 0
+sentence "https://a.b/c" → "https://a.b/c" 0
+word "don’tिЖZ" → *"don’tिЖZ" 0
+grapheme "Yது ᄀ\n." → "Y" "து" " " "ᄀ" "\n" "." 3
+grapheme ".e.g." → "." "e" "." "g" "." 3
+sentence "7\r🇮🇳" → "7\r" "🇮🇳" 2
+sentence "_9 ;नमस्तेhttps://a.b/cᅡ\"»don’t한국\"" → "_9 ;नमस्तेhttps://a.b/cᅡ\"»don’t한국\"" 0
+sentence " \"👍don’tᆨൿ" → " " "\"👍don’tᆨൿ" 1
+grapheme "é🏽don’tꠀ3한국ᄀ%Z0" → "é🏽" "d" "o" "n" "’" "t" "ꠀ" "3" "한" "국" "ᄀ" "%" "Z" "0" 0
+grapheme "«cé!👍4ל­क्ष👍a(" → "«" "c" "é" "!" "👍" "4" "ל" "­" "क्ष" "👍" "a" "(" 3
+sentence "한국…__" → "한국…__" 0
+word "cᆨß;\r3.14‌" → *"cᆨß" ";" "\r" *"3.14‌" 3
+sentence "a ア«‌்%5;" → "a " "ア«‌்%5;" 2
+sentence "‌‍.3.147क्اe.g.b한국Mr." → "‌‍.3.147क्اe.g.b한국Mr." 0
+grapheme "ᅡ🇮🇳 3।한국🇮🇳40👍\t \n" → "ᅡ" "🇮🇳" " " "3" "।" "한" "국" "🇮🇳" "4" "0" "👍" "\t" " " "\n" 1
+sentence "4«" → "4«" -
+grapheme "\t🇮क्­カー5क्é" → "\t" "🇮" "क्" "­" "カ" "ー" "5" "क्" "é" 3
+grapheme "한국a한국a9िि_ ൿ\n👍0" → "한" "국" "a" "한" "국" "a" "9िि" "_" " " "ൿ" "\n" "👍" "0" 3
+grapheme "€🏽bᆨ" → "€🏽" "b" "ᆨ" 3
+grapheme "»" → "»" -
+grapheme "aது।\"é0\té;" → "a" "து" "।" "\"" "é" "0" "\t" "é" ";" 3
+word "カーक्" → *"カー" *"क्" 2
+grapheme "한국ক্ষßதுbαहिन्दी0" → "한" "국" "ক্ষ" "ß" "து" "b" "α" "हि" "न्दी" "0" 2
+sentence "ßᄀதுcé«don’tᄀé'한국" → "ßᄀதுcé«don’tᄀé'한국" 0
+sentence "X: " → "X: " -
+word "bاαहिन्दीc%\t_%ا»ל🏽a" → *"bاαहिन्दीc" "%" "\t" "_" "%" *"ا" "»" *"ל🏽a" 0
+sentence "क्ZZa:Ж🇮éa7" → "क्ZZa:Ж🇮éa7" 0
+grapheme "can't한국ᆨ\"6;%" → "c" "a" "n" "'" "t" "한" "국ᆨ" "\"" "6" ";" "%" 3
+grapheme "5்0«%,0don’tY1(c🇮🇳" → "5்" "0" "«" "%" "," "0" "d" "o" "n" "’" "t" "Y" "1" "(" "c" "🇮🇳" 3
+word "क्Mr.%%🏽%" → *"क्Mr" "." "%" "%🏽" "%" 0
+grapheme "‍Mr.ל0👨‍👩‍👧アZ।' \"ক্ষ." → "‍" "M" "r" "." "ל" "0" "👨‍👩‍👧" "ア" "Z" "।" "'" " " "\"" "ক্ষ" "." 3
+grapheme "63.14α€7'89b%" → "6" "3" "." "1" "4" "α" "€" "7" "'" "8" "9" "b" "%" 3
+grapheme "ᆨ‌Mr.カーb; .0«Y_" → "ᆨ‌" "M" "r" "." "カ" "ー" "b" ";" " " "." "0" "«" "Y" "_" 3
+sentence "https://a.b/c3.143.14क्e.g." → "https://a.b/c3.143.14क्e.g." 0
+word "3.14״துaMr.-" → *"3.14" "״" *"துaMr" "." "-" 0
+sentence "-Z-7bक्षᆨ״" → "-Z-7bक्षᆨ״" 0
+sentence "c👨‍👩‍👧" → "c👨‍👩‍👧" 0
+sentence "éX‍״1can'tᅡꠀZ।5" → "éX‍״1can'tᅡꠀZ।" "5" 0
+grapheme "🇮" → "🇮" -
+sentence "ᄀ‌…ßαक्षXꠀ»ا" → "ᄀ‌…ßαक्षXꠀ»ا" 0
+word "アZ👍👨‍👩‍👧1ꠀY" → *"ア" *"Z" "👍" "👨‍👩‍👧" *"1ꠀY" 2
+sentence "ि71ל" → "ि71ל" 0
+sentence "ൿ\n5🇮🇳\"👨‍👩‍👧ア🏽்한국bé3.14" → "ൿ\n" "5🇮🇳\"👨‍👩‍👧ア🏽்한국bé3.14" 2
+word ".céלéa\r3.14்.aαdon’t" → "." *"céלéa" "\r" *"3.14்" "." *"aαdon’t" 1
+sentence "https://a.b/c_€\"한국ا( 1ൿMr.  " → "https://a.b/c_€\"한국ا( " "1ൿMr. " " " 0
+grapheme "6aि" → "6" "aि" -
+word "ꠀ)3.14 " → *"ꠀ" ")" *"3.14" " " 2
+sentence "اdon’t‍aée.g." → "اdon’t‍aée.g." 0
+sentence "Жꠀ.57\r)7)cZ,👨‍👩‍👧🇮🇳" → "Жꠀ.57\r" ")7)cZ,👨‍👩‍👧🇮🇳" 0
+word "296é" → *"296é" 0
+sentence "ᅡアY\t…,8α 57«" → "ᅡアY\t…,8α " "57«" 0
+grapheme "👍α…4X%«é ক্ষ«🇮" → "👍" "α" "…" "4" "X" "%" "«" "é" " " "ক্ষ" "«" "🇮" 3
+word "Mr." → *"Mr" "." -
+sentence "‍िé9क्1" → "‍िé9क्1" 0
+grapheme "ᅡ7🇮🇳" → "ᅡ" "7" "🇮🇳" 2
+sentence "b é-‌ßক্ষا_" → "b é-‌ßক্ষا_" 0
+grapheme "-‌Жது" → "-‌" "Ж" "து" 3
+grapheme "क्αdon’t2:ᅡ" → "क्" "α" "d" "o" "n" "’" "t" "2" ":" "ᅡ" 3
+word ":é‍ൿלि‌a" → ":" *"é‍ൿלि‌a" 1
+word "e.g." → *"e.g" "." 3
+sentence "்ЖЖक्don’t6カーア\n6" → "்ЖЖक्don’t6カーア\n" "6" 0
+grapheme "?\"'(" → "?" "\"" "'" "(" 3
+sentence "!カー‍🏽«ア״9து" → "!" "カー‍🏽«ア״9து" 1
+sentence "9 ꠀdon’tלᄀ9 " → "9 " "ꠀdon’tלᄀ9 " 2
+word "\r6ᆨ।" → "\r" *"6ᆨ" "।" 3
+sentence "«ᆨ«\t«\" " → "«ᆨ«\t«\" " 0
+sentence "-ক্ষ6한국!5한국ア%x@y.z4" → "-ক্ষ6한국!" "5한국ア%x@y.z4" 0
+sentence "カー»" → "カー»" -
+word "é­é\ndon’t,»éMr.1" → *"é­é" "\n" *"don’t" "," "»" *"éMr" "." *"1" 3
+grapheme "한국Mr.ᆨ€€?👨‍👩‍👧.ᄀनमस्ते" → "한" "국" "M" "r" "." "ᆨ" "€" "€" "?" "👨‍👩‍👧" "." "ᄀ" "न" "म" "स्ते" 3
+grapheme " துꠀ€…\"('Yᆨcカー3!" → " " "து" "ꠀ" "€" "…" "\"" "(" "'" "Y" "ᆨ" "c" "カ" "ー" "3" "!" 3
+sentence "Y" → "Y" -
+sentence "हिन्दी»b।can'té\n3.146.€" → "हिन्दी»b।" "can'té\n" "3.146." "€" 0
+word ":ᅡ(״ 👍'🇮🇳 .-🇮Mr.Ж" → ":" *"ᅡ" "(" "״" " " "👍" "'" "🇮🇳" " " "." "-" "🇮" *"Mr.Ж" 3
+grapheme "हिन्दी0हिन्दी🇮アbX…35ß3.14" → "हि" "न्दी" "0" "हि" "न्दी" "🇮" "ア" "b" "X" "…" "3" "5" "ß" "3" "." "1" "4" 2
+word "\n,िx@y.zᅡ" → "\n" ",ि" *"x" "@" *"y.zᅡ" 3
+sentence "é,\"3.14🇮🇳" → "é,\"3.14🇮🇳" 0
+grapheme "e.g.👨‍👩‍👧0b3e.g._" → "e" "." "g" "." "👨‍👩‍👧" "0" "b" "3" "e" "." "g" "." "_" 3
+sentence "Xc।bMr.2https://a.b/c" → "Xc।" "bMr.2https://a.b/c" 3
+word ";88क्x@y.z👍7e.g.ا்்ア" → ";" *"88क्x" "@" *"y.z" "👍" *"7e.g.ا்்" *"ア" 1
+sentence "👨‍👩‍👧‌»αcan'tXൿア" → "👨‍👩‍👧‌»αcan'tXൿア" 0
+word "0👨‍👩‍👧\n।नमस्ते " → *"0" "👨‍👩‍👧" "\n" "।" *"नमस्ते" " " 1
+grapheme "!ア,்क्!" → "!" "ア" ",்" "क्" "!" 2
+sentence "«\n7)" → "«\n" "7)" 2
+grapheme "்हिन्दीx@y.zhttps://a.b/cMr.\n«»' ‍‍்(" → "்" "हि" "न्दी" "x" "@" "y" "." "z" "h" "t" "t" "p" "s" ":" "/" "/" "a" "." "b" "/" "c" "M" "r" "." "\n" "«" "»" "'" " ‍‍்" "(" 3
+word "🇮🇳🏽(ا" → "🇮🇳🏽" "(" *"ا" 0
+grapheme "bMr.ꠀahttps://a.b/c;" → "b" "M" "r" "." "ꠀ" "a" "h" "t" "t" "p" "s" ":" "/" "/" "a" "." "b" "/" "c" ";" 3
+sentence "नमस्तेx@y.ze.g.ア\"\"क्ष%\n்49…" → "नमस्तेx@y.ze.g." "ア\"\"क्ष%\n" "்49…" 0
+sentence "X\r9क्14e.g." → "X\r" "9क्14e.g." 2
+grapheme "­ל" → "­" "ל" -
+grapheme " 👨‍👩‍👧‌ α" → " " "👨‍👩‍👧‌" " " "α" 1
+word "https://a.b/c 🏽" → *"https" ":" "/" "/" *"a.b" "/" *"c" " " "🏽" 0
+grapheme "Ж«­🇮🇳;€b\"ꠀY" → "Ж" "«" "­" "🇮🇳" ";" "€" "b" "\"" "ꠀ" "Y" 3
+word "👍3bcक्3ক্ষ7" → "👍" *"3bcक्3ক্ষ7" 2
+word "can't5https://a.b/c" → *"can't5https" ":" "/" "/" *"a.b" "/" *"c" 0
+sentence ",X한국»_‍ᅡa" → ",X한국»_‍ᅡa" 0
+grapheme "\"%🇮€து,9c🇮🇳" → "\"" "%" "🇮" "€" "து" "," "9" "c" "🇮🇳" 2
+sentence "क्ष?Mr.8क्4 €a«カー\tbhttps://a.b/c" → "क्ष?" "Mr.8क्4 " "€a«カー\tbhttps://a.b/c" 0
+grapheme "ক্ষ €,)क्षカー«\n\t‍اMr." → "ক্ষ" " " "€" "," ")" "क्ष" "カ" "ー" "«" "\n" "\t" "‍" "ا" "M" "r" "." 3
+word "…ि)ا,,்துक्8€한국" → "…ि" ")" *"ا" "," ",்" *"துक्8" "€" *"한국" 3
+word "aिx@y.z" → *"aिx" "@" *"y.z" 3
+word "Ж3.14‌e.g.»ᅡ" → *"Ж3.14‌e.g" "." "»" *"ᅡ" 0
+grapheme "்ß«" → "்" "ß" "«" -
+word "ᄀ" → *"ᄀ" -
+grapheme "…क्can't28Жhttps://a.b/c\rது क्षdon’t1" → "…" "क्" "c" "a" "n" "'" "t" "2" "8" "Ж" "h" "t" "t" "p" "s" ":" "/" "/" "a" "." "b" "/" "c" "\r" "து" " " "क्ष" "d" "o" "n" "’" "t" "1" 3
+grapheme "7アᅡ»👍து%" → "7" "ア" "ᅡ" "»" "👍" "து" "%" 3
+sentence "b" → "b" -
+grapheme "can't6" → "c" "a" "n" "'" "t" "6" 3
+word "'7👨‍👩‍👧 '🇮🇳;3\nb‌" → "'" *"7" "👨‍👩‍👧" " " "'" "🇮🇳" ";" *"3" "\n" *"b‌" 2
+word "ac" → *"ac" -
+sentence "नमस्ते" → "नमस्ते" 0
+word "0a !‍Zক্ষᅡ«ל%" → *"0a" " " "!‍" *"Zক্ষᅡ" "«" *"ל" "%" 3
+sentence "क्षacan'tZ" → "क्षacan'tZ" 0
+grapheme "।9 !ൿ3.1456_Mr.ᆨ\n" → "।" "9" " " "!" "ൿ" "3" "." "1" "4" "5" "6" "_" "M" "r" "." "ᆨ" "\n" 3
+grapheme "bX-क् ि?ൿ" → "b" "X" "-" "क्" " ि" "?" "ൿ" 3
+sentence "ൿЖカー" → "ൿЖカー" 0
+word "cᅡ" → *"cᅡ" -
+word "YßY3%।4»Xカー" → *"YßY3" "%" "।" *"4" "»" *"X" *"カー" 0
+word "can't2 カーൿ" → *"can't2" " " *"カー" *"ൿ" 0
+word "カーaα" → *"カー" *"aα" 2
+word "اα" → *"اα" -
+word "don’t‌?é73é்हिन्दी;हिन्दी;ア" → *"don’t‌" "?" *"é73é்हिन्दी" ";" *"हिन्दी" ";" *"ア" 0
+word "Zक्षहिन्दी2https://a.b/c3.149アक्ष" → *"Zक्षहिन्दी2https" ":" "/" "/" *"a.b" "/" *"c3.149" *"ア" *"क्ष" 0
+sentence "7ア👨‍👩‍👧b\n🇮हिन्दी.a" → "7ア👨‍👩‍👧b\n" "🇮हिन्दी.a" 0
+grapheme "­X 6 %»क्துൿ்" → "­" "X" " " "6" " " "%" "»" "क्" "து" "ൿ்" 3
+sentence "\"Z" → "\"Z" -
+sentence "- " → "- " -
+sentence "8é9ᄀ״9👍6 ।ア\r" → "8é9ᄀ״9👍6 ।" "ア\r" 0
+grapheme "x@y.z👍👨‍👩‍👧…Mr.3X«9" → "x" "@" "y" "." "z" "👍" "👨‍👩‍👧" "…" "M" "r" "." "3" "X" "«" "9" 3
+sentence "8한국ᅡ" → "8한국ᅡ" 0
+sentence "क्7ক্ষ7Mr.ൿ து0a\t" → "क्7ক্ষ7Mr." "ൿ து0a\t" 0

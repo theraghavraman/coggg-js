@@ -130,7 +130,7 @@ impl Asm {
         self.rm(0, false, &[0xC7], 0, b, off, false);
         self.u32(v as u32);
     }
-    /// `d = b + i * 2^shift`; `d` may be `b` or `i`.
+    /// `d = b + i * 2^shift`; `d` may be `i`, and `b` if `shift` is 3 or less.
     pub fn index(&mut self, d: G, b: G, i: G, shift: u8) {
         if shift <= 3 {
             let rex = 0x48 | (d >> 3) << 2 | (i >> 3) << 1 | (b >> 3);

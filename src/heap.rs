@@ -43,8 +43,9 @@ pub mod flag {
     pub const SEALED: u16 = 1024; // its elements can't be removed
     pub const LENGTH_FIXED: u16 = 2048;
     pub const CLASS: u16 = 4096; // a class: can't be called without `new`
-    pub const MARK: u16 = 8192;
+    pub const MARK: u16 = 8192; // it was alive when memory was collected last
     pub const FREE: u16 = 16384;
+    pub const NOTED: u16 = 32768; // changed since then
 }
 
 /// Shapes of objects that share theirs with no one.
@@ -144,6 +145,9 @@ pub enum Kind {
     AsyncFromSync(Box<(Value, Value)>),
     /// Things to dispose of; the flag says `await`.
     Stack(Box<Disposables>),
+    /// Something of `Intl` or `Temporal`: its class, and what the library
+    /// keeps about it.
+    Held(Box<(u32, Value)>),
     /// Something of the host's.
     Host(u32),
     Wasm(Box<crate::wasm::WasmObj>),
@@ -586,14 +590,55 @@ impl Table {
     }
 }
 
+/// A scope that was alive when memory was collected last, and one of those
+/// that was changed since.
+pub const OLD: u8 = 1;
+const NOTED: u8 = 2;
+
 /// Variables that inner functions use.
 #[derive(Debug, Default)]
 pub struct Env {
     pub parent: u32,
     pub vals: Vec<Value>,
-    mark: bool,
+    /// 0 for a new one, `OLD`, or `NOTED`.
+    pub(crate) mark: u8,
     pub(crate) free: bool,
 }
+
+/// Where a property was found that was asked for by name: machine code and
+/// the interpreter look here when an instruction has met too many shapes to
+/// remember them itself.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct Memo {
+    pub shape: u32,
+    pub key: u32,
+    /// Any change to a prototype makes it old, unless `holder` is `OWN`.
+    pub epoch: u32,
+    /// The object that has it, `OWN`, or `NOWHERE`.
+    pub holder: u32,
+    pub slot: u32,
+    _room: [u32; 3],
+}
+/// How many of them there are, as a power of two.
+pub const MEMO_BITS: u32 = 11;
+const NO_MEMO: Memo = Memo {
+    shape: u32::MAX,
+    key: 0,
+    epoch: 0,
+    holder: 0,
+    slot: 0,
+    _room: [0; 3],
+};
+/// No object in the chain of prototypes has it.
+pub const NOWHERE: u32 = u32::MAX - 8;
+
+/// Where in the list a shape and a name belong.
+pub fn memo_place(shape: u32, key: u32) -> usize {
+    ((shape ^ key.wrapping_mul(MEMO_KEY)).wrapping_mul(MEMO_SHAPE) >> (32 - MEMO_BITS)) as usize
+}
+pub const MEMO_KEY: u32 = 0x9E37_79B1;
+pub const MEMO_SHAPE: u32 = 0x85EB_CA77;
 
 /// The objects built-in prototypes are, by number.
 #[derive(Debug, Clone, Copy)]
@@ -646,14 +691,20 @@ pub struct Heap {
     pub objs: Vec<Obj>,
     /// Objects nobody uses: without anything but room, of no shape and with
     /// the flag `FREE` alone. Machine code takes them from here itself.
-    pub free: Vec<u32>,
+    pub free: Free,
     /// The same for those that have room for elements, for arrays.
-    pub free_arrays: Vec<u32>,
+    pub free_arrays: Free,
     pub envs: Vec<Env>,
     /// Scopes nobody uses, empty but for some room; machine code takes them
     /// from here.
-    pub(crate) env_free: Vec<u32>,
+    pub(crate) env_free: Free,
     shapes: Vec<Shape>,
+    /// The prototype of each shape, for machine code.
+    pub(crate) shape_protos: Vec<u32>,
+    pub(crate) memos: Vec<Memo>,
+    /// The same for writing one: `OWN` with its slot, or `ADD` with the shape
+    /// the object gets.
+    pub(crate) set_memos: Vec<Memo>,
     roots: QuickMap<(u32, bool), u32>,
     own_shapes: u32,
     pub atoms: Atoms,
@@ -665,6 +716,18 @@ pub struct Heap {
     /// Roughly how much memory objects use, and when to collect next.
     pub bytes: usize,
     pub collect_at: usize,
+    /// How much there was after the last collection, and with how much
+    /// everything is looked through again rather than only what is new.
+    old_bytes: usize,
+    whole_at: usize,
+    /// Old objects and scopes that were changed: they may know new ones.
+    noted: Vec<ObjId>,
+    noted_envs: Vec<EnvId>,
+    /// Objects of WebAssembly, which can change without anybody noting it.
+    loose: Vec<ObjId>,
+    /// Only new objects are looked for.
+    young_only: bool,
+    turns: u32,
     every: Option<usize>,
     pub(crate) plain_shape: u32,
     pub(crate) array_shape: u32,
@@ -674,6 +737,47 @@ pub struct Heap {
     pub realms: Vec<bool>,
     /// The prototypes of each realm.
     pub all_protos: Vec<Protos>,
+}
+
+/// Numbers of places nobody uses. They are taken from the end; those taken
+/// since memory was collected last stay behind it, so that it is known which
+/// objects are new.
+#[derive(Default)]
+pub struct Free {
+    pub(crate) all: Vec<u32>,
+    pub(crate) left: usize,
+    /// New ones that came some other way.
+    more: Vec<u32>,
+}
+
+impl Free {
+    #[inline(always)]
+    fn take(&mut self) -> Option<u32> {
+        self.left = self.left.checked_sub(1)?;
+        Some(self.all[self.left])
+    }
+    /// All were taken: here are some more, the first of which is taken too.
+    fn add(&mut self, from: u32, to: u32) {
+        self.more.append(&mut self.all);
+        self.more.push(from);
+        self.all.extend((from + 1..to).rev());
+        self.left = self.all.len();
+    }
+    /// Those taken so far. After this there are none.
+    fn taken(&mut self) -> Vec<u32> {
+        let mut v = std::mem::take(&mut self.more);
+        v.extend(self.all.drain(self.left..));
+        v
+    }
+    fn put(&mut self, i: u32) {
+        self.all.push(i);
+        self.left += 1;
+    }
+    fn clear(&mut self) {
+        self.all.clear();
+        self.more.clear();
+        self.left = 0;
+    }
 }
 
 impl Default for Heap {
@@ -690,9 +794,11 @@ const MANY_FREE: usize = 1 << 16;
 const BATCH: usize = 32;
 /// What an object weighs without its properties.
 pub const OBJ_WEIGHT: usize = std::mem::size_of::<Obj>() + 32;
-/// How much is allocated before the first collection. Little enough to stay in
-/// the memory that is near the processor.
-const FIRST_COLLECTION: usize = 8 << 20;
+/// How much is allocated between two collections. Little enough to stay in the
+/// memory that is near the processor.
+const YOUNG: usize = 2 << 20;
+/// With less than this, not everything is looked through.
+const FIRST_WHOLE: usize = 32 << 20;
 
 impl Heap {
     pub fn swap_world(&mut self, w: &mut HeapWorld) {
@@ -714,11 +820,14 @@ impl Heap {
             .collect();
         Heap {
             objs: Vec::with_capacity(4096),
-            free: Vec::new(),
-            free_arrays: Vec::new(),
+            free: Free::default(),
+            free_arrays: Free::default(),
             envs: Vec::with_capacity(256),
-            env_free: Vec::new(),
+            env_free: Free::default(),
             shapes: Vec::with_capacity(1024),
+            shape_protos: Vec::with_capacity(1024),
+            memos: vec![NO_MEMO; 1 << MEMO_BITS],
+            set_memos: vec![NO_MEMO; 1 << MEMO_BITS],
             roots: Default::default(),
             own_shapes: OWN_SHAPE,
             atoms,
@@ -726,8 +835,19 @@ impl Heap {
             epoch: 1,
             protos: Protos([ObjId(0); PROTOS]),
             bytes: 0,
-            collect_at: FIRST_COLLECTION,
-            every: None,
+            collect_at: if cfg!(feature = "eager") { 0 } else { YOUNG },
+            old_bytes: 0,
+            whole_at: FIRST_WHOLE,
+            noted: Vec::new(),
+            noted_envs: Vec::new(),
+            loose: Vec::new(),
+            young_only: false,
+            turns: 0,
+            every: if cfg!(feature = "eager") {
+                Some(20_000)
+            } else {
+                None
+            },
             plain_shape: u32::MAX,
             array_shape: u32::MAX,
             function_shape: u32::MAX,
@@ -743,8 +863,28 @@ impl Heap {
     }
     #[inline(always)]
     pub fn obj_mut(&mut self, id: ObjId) -> &mut Obj {
-        debug_assert!(self.objs[id.0 as usize].flags & flag::FREE == 0);
-        &mut self.objs[id.0 as usize]
+        let o = &mut self.objs[id.0 as usize];
+        debug_assert!(o.flags & flag::FREE == 0);
+        if o.flags & (flag::MARK | flag::NOTED) == flag::MARK {
+            o.flags |= flag::NOTED;
+            self.noted.push(id);
+        }
+        o
+    }
+    /// A scope that will be changed.
+    #[inline(always)]
+    pub fn env_mut(&mut self, id: EnvId) -> &mut Env {
+        let e = &mut self.envs[id.0 as usize];
+        if e.mark == OLD {
+            e.mark = NOTED;
+            self.noted_envs.push(id);
+        }
+        e
+    }
+    /// Machine code is about to change this one, which is old.
+    #[cfg(feature = "jit")]
+    pub(crate) fn note(&mut self, id: ObjId) {
+        self.obj_mut(id);
     }
     /// Collect after every `bytes` new ones: slow, but it soon finds what was
     /// freed too early.
@@ -779,6 +919,7 @@ impl Heap {
             return *s;
         }
         let s = self.shapes.len() as u32;
+        self.shape_protos.push(proto);
         self.shapes.push(Shape {
             proto,
             parent: NOBODY,
@@ -799,11 +940,9 @@ impl Heap {
         match proto {
             None => NOBODY,
             Some(p) => {
-                let o = self.obj_mut(p);
-                if o.flags & flag::PROTO == 0 {
-                    o.flags |= flag::PROTO;
-                    self.epoch += 1;
-                }
+                // Nothing can have been remembered by way of it so far, and
+                // whoever adds a property looks at this flag.
+                self.obj_mut(p).flags |= flag::PROTO;
                 p.0
             }
         }
@@ -852,6 +991,7 @@ impl Heap {
             s.next_map = Some(Box::new(m));
         }
         let (proto, count) = (s.proto, s.count + 1);
+        self.shape_protos.push(proto);
         self.shapes.push(Shape {
             proto,
             parent: from,
@@ -921,7 +1061,7 @@ impl Heap {
         if !simple {
             return false;
         }
-        let mut slots = std::mem::take(&mut self.objs[to.0 as usize].slots);
+        let mut slots = std::mem::take(&mut self.obj_mut(to).slots);
         let from = &self.objs[o.0 as usize].slots;
         let before = slots.capacity();
         // Usually some more follow.
@@ -1041,7 +1181,7 @@ impl Heap {
     #[inline]
     pub fn alloc_room(&mut self, shape: u32, flags: u16, kind: Kind, room: usize) -> ObjId {
         self.bytes += OBJ_WEIGHT + room * 16;
-        let i = match self.free.pop() {
+        let i = match self.free.take() {
             Some(i) => i,
             None => self.more_objects(room, 0),
         };
@@ -1049,6 +1189,9 @@ impl Heap {
         o.shape = shape;
         o.flags = flags;
         if !matches!(kind, Kind::Ordinary) {
+            if matches!(&kind, Kind::Wasm(w) if w.is_loose()) {
+                self.loose.push(ObjId(i));
+            }
             o.kind = kind;
         }
         if o.slots.capacity() < room {
@@ -1061,10 +1204,10 @@ impl Heap {
     #[cold]
     #[inline(never)]
     fn more_objects(&mut self, room: usize, elems: usize) -> u32 {
-        if let Some(i) = self.free.pop() {
+        if let Some(i) = self.free.take() {
             return i;
         }
-        if let Some(i) = self.free_arrays.pop() {
+        if let Some(i) = self.free_arrays.take() {
             self.objs[i as usize].elems = Vec::new();
             return i;
         }
@@ -1073,7 +1216,7 @@ impl Heap {
             0 => &mut self.free,
             _ => &mut self.free_arrays,
         };
-        list.extend((n + 1..n + BATCH as u32).rev());
+        list.add(n, n + BATCH as u32);
         let (room, elems) = (room.min(KEPT_ROOM), elems.min(KEPT_ROOM));
         self.objs.extend((0..BATCH).map(|_| Obj {
             shape: 0,
@@ -1088,7 +1231,7 @@ impl Heap {
 
     /// How many objects there are.
     pub fn live(&self) -> usize {
-        self.objs.len() - self.free.len() - self.free_arrays.len()
+        self.objs.len() - self.free.left - self.free_arrays.left
     }
 
     /// The shape of `[]`.
@@ -1112,7 +1255,7 @@ impl Heap {
     pub fn alloc_empty_array(&mut self, room: usize) -> ObjId {
         let shape = self.array_shape();
         self.bytes += OBJ_WEIGHT + room * 16;
-        let i = match self.free_arrays.pop() {
+        let i = match self.free_arrays.take() {
             Some(i) => i,
             None => self.more_objects(0, room),
         };
@@ -1157,15 +1300,15 @@ impl Heap {
     }
 
     fn free_scope(&mut self, room: usize) -> u32 {
-        if let Some(i) = self.env_free.pop() {
+        if let Some(i) = self.env_free.take() {
             return i;
         }
         let n = self.envs.len() as u32;
-        self.env_free.extend((n + 1..n + BATCH as u32).rev());
+        self.env_free.add(n, n + BATCH as u32);
         self.envs.extend((0..BATCH).map(|_| Env {
             parent: NO_ENV.0,
             vals: Vec::with_capacity(room.min(KEPT_ROOM)),
-            mark: false,
+            mark: 0,
             free: true,
         }));
         n
@@ -1188,22 +1331,14 @@ impl Heap {
 
     pub fn alloc_env(&mut self, parent: EnvId, vals: Vec<Value>) -> EnvId {
         self.bytes += std::mem::size_of::<Env>() + vals.capacity() * 16;
-        let e = Env {
+        let i = self.free_scope(0);
+        self.envs[i as usize] = Env {
             parent: parent.0,
             vals,
-            mark: false,
+            mark: 0,
             free: false,
         };
-        match self.env_free.pop() {
-            Some(i) => {
-                self.envs[i as usize] = e;
-                EnvId(i)
-            }
-            None => {
-                self.envs.push(e);
-                EnvId(self.envs.len() as u32 - 1)
-            }
-        }
+        EnvId(i)
     }
 
     pub fn new_symbol(&mut self, description: Option<JsStr>, private: bool) -> SymId {
@@ -1279,6 +1414,157 @@ impl Heap {
         let d = o.ext.as_ref()?.dict.as_ref()?;
         let i = *d.map.get(&key)?;
         Some((i, d.keys[i as usize]?.1))
+    }
+
+    /// Where a property is that is asked for by name, among an object's own
+    /// or inherited: its holder (or `OWN`, `NOWHERE`) and its slot. `None` if
+    /// some object on the way isn't as simple as that.
+    pub fn place_of(&mut self, start: ObjId, name: Atom) -> Option<(u32, u32)> {
+        const ODD: u16 = flag::EXOTIC | flag::LAZY;
+        let x = self.obj(start);
+        let shape = x.shape;
+        if x.flags & flag::EXOTIC != 0 && !matches!(x.kind, Kind::Str(_)) || name == n::LENGTH {
+            return None;
+        }
+        let i = memo_place(shape, name.0);
+        let m = self.memos[i];
+        if m.shape == shape
+            && m.key == name.0
+            && (m.holder == crate::code::OWN || m.epoch == self.epoch)
+        {
+            return Some((m.holder, m.slot));
+        }
+        let k = Key::Str(name);
+        // A function's own properties are made when somebody asks for them.
+        if x.flags & flag::LAZY != 0 && Self::is_lazy_key(k) {
+            return None;
+        }
+        let dict = x.flags & flag::DICT != 0;
+        let mut at = start;
+        let (holder, slot) = loop {
+            if let Some((slot, _)) = self.find(at, k) {
+                let own = at == start;
+                break (if own { crate::code::OWN } else { at.0 }, slot);
+            }
+            let Some(p) = self.proto_of(at) else {
+                break (NOWHERE, 0);
+            };
+            let x = self.obj(p);
+            if x.flags & ODD != 0 && !matches!(x.kind, Kind::Str(_)) {
+                return None;
+            }
+            at = p;
+        };
+        // What an object with a shape of its own hasn't got, it may get
+        // without another shape.
+        if !dict || holder == crate::code::OWN {
+            self.memos[i] = Memo {
+                shape,
+                key: name.0,
+                epoch: self.epoch,
+                holder,
+                slot,
+                ..NO_MEMO
+            };
+        }
+        Some((holder, slot))
+    }
+    /// Remember what writing a property did to an object of this shape.
+    pub fn remember_set(&mut self, name: Atom, c: crate::code::Cache) {
+        if c.shape < OWN_SHAPE {
+            self.set_memos[memo_place(c.shape, name.0)] = Memo {
+                shape: c.shape,
+                key: name.0,
+                epoch: c.epoch,
+                holder: c.holder,
+                slot: c.slot,
+                ..NO_MEMO
+            };
+        }
+    }
+    /// Write a property as it was done before with an object of this shape.
+    /// Gives the value back if it wasn't.
+    #[inline]
+    pub fn set_again(
+        &mut self,
+        id: ObjId,
+        name: Atom,
+        v: Value,
+    ) -> Result<crate::code::Cache, Value> {
+        let shape = self.objs[id.0 as usize].shape;
+        let m = self.set_memos[memo_place(shape, name.0)];
+        if m.shape != shape || m.key != name.0 {
+            return Err(v);
+        }
+        let epoch = self.epoch;
+        let x = self.obj_mut(id);
+        if m.holder == crate::code::OWN {
+            x.slots[m.slot as usize] = v;
+        } else if m.epoch == epoch && x.flags & (flag::FIXED | flag::PROTO) == 0 {
+            x.slots.push(v);
+            x.shape = m.slot;
+            self.bytes += 16;
+        } else {
+            return Err(v);
+        }
+        Ok(crate::code::Cache {
+            shape,
+            epoch: m.epoch,
+            holder: m.holder,
+            slot: m.slot,
+        })
+    }
+    /// The same for any object of a shape, as far as that is known without
+    /// making anything.
+    pub fn place_in(&self, shape: u32, name: Atom) -> Option<(u32, u32)> {
+        let k = Key::Str(name);
+        if name == n::LENGTH || shape >= OWN_SHAPE {
+            return None;
+        }
+        let own = |shape: u32| {
+            let mut s = &self.shapes[shape as usize];
+            if let Some(t) = &s.table {
+                return t.get(&k).copied();
+            }
+            while s.count > 0 {
+                if s.key == k {
+                    return Some((s.count - 1, s.attrs));
+                }
+                s = &self.shapes[s.parent as usize];
+            }
+            None
+        };
+        if let Some((slot, a)) = own(shape) {
+            return (a & ACC == 0).then_some((crate::code::OWN, slot));
+        }
+        let mut at = self.shapes[shape as usize].proto;
+        for _ in 0..16 {
+            let x = self.objs.get(at as usize)?;
+            if x.flags & (flag::EXOTIC | flag::LAZY | flag::FREE) != 0 {
+                return None;
+            }
+            let (found, up) = match x.ext.as_ref().and_then(|e| e.dict.as_ref()) {
+                Some(d) => {
+                    let i = d.map.get(&k).copied();
+                    let a = i.and_then(|i| d.keys[i as usize]);
+                    (i.zip(a).map(|(i, a)| (i, a.1)), d.proto)
+                }
+                None => (own(x.shape), self.shapes[x.shape as usize].proto),
+            };
+            if let Some((slot, a)) = found {
+                return (a & ACC == 0).then_some((at, slot));
+            }
+            at = up;
+        }
+        None
+    }
+    /// The value that is there.
+    pub fn at_place(&self, start: ObjId, place: (u32, u32)) -> &Value {
+        match place.0 {
+            crate::code::OWN => &self.obj(start).slots[place.1 as usize],
+            NOWHERE => &Value::Undefined,
+            o => &self.objs[o as usize].slots[place.1 as usize],
+        }
     }
 
     /// Add a property that isn't there.
@@ -1607,14 +1893,22 @@ impl Heap {
 
     // ---- collecting ----
 
-    /// Take back everything that can't be reached from `roots`. Returns
-    /// callbacks of `FinalizationRegistry` that are due.
+    /// Take back what can't be reached from `roots`. Returns callbacks of
+    /// `FinalizationRegistry` that are due.
+    ///
+    /// Most objects are of no use any more soon after they were made. So
+    /// usually only the new ones are looked through (`whole` is `false`):
+    /// those alive are found from the roots and from the old ones that were
+    /// changed, and are old themselves then.
+    ///
     /// `roots` is asked for what is needed in any case, and then for what
     /// functions of another realm need that turn out to be alive.
     pub fn collect(
         &mut self,
+        whole: bool,
         roots: &mut dyn FnMut(Option<u32>, &mut Marker),
     ) -> Vec<(ObjId, Value)> {
+        self.young_only = !whole;
         let mut m = Marker {
             realms: Vec::new(),
             known: Vec::new(),
@@ -1622,9 +1916,40 @@ impl Heap {
             envs: Vec::new(),
             maybe: Vec::new(),
         };
+        let noted = std::mem::take(&mut self.noted);
+        let noted_envs = std::mem::take(&mut self.noted_envs);
         roots(None, &mut m);
         m.objs.extend(self.protos.0);
         let mut weak = Vec::new();
+        if whole {
+            for o in &mut self.objs {
+                o.flags &= !(flag::MARK | flag::NOTED);
+            }
+            for e in &mut self.envs {
+                e.mark = 0;
+            }
+        } else {
+            // What old realms have may be new.
+            for (r, used) in self.realms.iter().enumerate() {
+                if *used {
+                    m.realm(r as u32);
+                }
+            }
+            for id in self.loose.iter().chain(&noted) {
+                if self.objs[id.0 as usize].flags & flag::MARK != 0 {
+                    self.look_at(*id, &mut m, &mut weak);
+                }
+            }
+            for id in noted {
+                self.objs[id.0 as usize].flags &= !flag::NOTED;
+            }
+            for e in noted_envs {
+                let env = &mut self.envs[e.0 as usize];
+                env.mark = OLD;
+                m.envs.push(EnvId(env.parent));
+                m.values(&env.vals);
+            }
+        }
         loop {
             self.trace(&mut m, &mut weak);
             // Values in weak maps live as long as their keys do.
@@ -1644,7 +1969,8 @@ impl Heap {
             }
             let new = |o: &ObjId| !self.has_flag(*o, flag::MARK);
             m.objs.retain(new);
-            m.envs.retain(|e| !self.envs[e.0 as usize].mark);
+            m.envs
+                .retain(|e| *e != NO_ENV && self.envs[e.0 as usize].mark == 0);
             for r in std::mem::take(&mut m.realms) {
                 roots(Some(r), &mut m);
             }
@@ -1652,10 +1978,31 @@ impl Heap {
                 break;
             }
         }
-        let due = self.clear_weak(&mut m, roots);
-        self.sweep();
+        let mut due = Vec::new();
+        if whole {
+            due = self.clear_weak(&mut m, roots);
+            self.sweep();
+        } else {
+            self.sweep_young(&mut m);
+        }
         self.realms = m.known;
+        self.plan();
         due
+    }
+
+    /// When to collect next.
+    fn plan(&mut self) {
+        self.old_bytes = self.bytes;
+        self.collect_at = match self.every {
+            Some(n) => self.bytes + n,
+            None => self.bytes + YOUNG.max(self.bytes / 16),
+        };
+    }
+
+    /// Whether everything should be looked through this time.
+    pub fn wants_whole(&mut self) -> bool {
+        self.turns += 1;
+        self.bytes > self.whole_at || (self.every.is_some() && self.turns % 3 == 0)
     }
 
     fn trace(&mut self, m: &mut Marker, weak: &mut Vec<ObjId>) {
@@ -1665,7 +2012,8 @@ impl Heap {
                     continue;
                 }
                 let env = &mut self.envs[e.0 as usize];
-                if !std::mem::replace(&mut env.mark, true) {
+                if env.mark == 0 {
+                    env.mark = OLD;
                     m.envs.push(EnvId(env.parent));
                     env.vals.iter().for_each(|v| m.value(v));
                 }
@@ -1680,30 +2028,39 @@ impl Heap {
             }
             let Some(id) = m.objs.pop() else { return };
             let o = &mut self.objs[id.0 as usize];
-            if o.flags & flag::MARK != 0 {
-                continue;
+            if o.flags & flag::MARK == 0 {
+                o.flags |= flag::MARK;
+                self.look_at(id, m, weak);
             }
-            o.flags |= flag::MARK;
-            o.slots.iter().for_each(|v| m.value(v));
-            o.elems.iter().for_each(|v| m.value(v));
-            let mut proto = NOBODY;
-            if let Some(e) = &o.ext {
-                e.sparse.values().for_each(|v| m.value(&v.0));
-                if let Some(d) = &e.dict {
-                    proto = d.proto;
-                }
-            }
-            if o.flags & flag::DICT == 0 {
-                proto = self.shapes[o.shape as usize].proto;
-            }
-            if proto != NOBODY {
-                m.objs.push(ObjId(proto));
-            }
-            if matches!(o.kind, Kind::WeakMap(_)) {
-                weak.push(id);
-            }
-            o.kind.trace(m);
         }
+    }
+
+    /// Everything an object knows is alive if it is.
+    fn look_at(&self, id: ObjId, m: &mut Marker, weak: &mut Vec<ObjId>) {
+        let o = &self.objs[id.0 as usize];
+        o.slots.iter().for_each(|v| m.value(v));
+        o.elems.iter().for_each(|v| m.value(v));
+        let mut proto = NOBODY;
+        if let Some(e) = &o.ext {
+            e.sparse.values().for_each(|v| m.value(&v.0));
+            if let Some(d) = &e.dict {
+                proto = d.proto;
+            }
+        }
+        if o.flags & flag::DICT == 0 {
+            proto = self.shapes[o.shape as usize].proto;
+        }
+        if proto != NOBODY {
+            m.objs.push(ObjId(proto));
+        }
+        match &o.kind {
+            // Which keys of old ones are gone is only found out when
+            // everything is looked through; until then all stay.
+            k if self.young_only => k.keep_keys(m),
+            Kind::WeakMap(_) => weak.push(id),
+            _ => {}
+        }
+        o.kind.trace(m);
     }
 
     fn clear_weak(
@@ -1764,54 +2121,104 @@ impl Heap {
         }
     }
 
+    /// Free every new object and scope that wasn't marked.
+    fn sweep_young(&mut self, m: &mut Marker) {
+        let mut young = self.free.taken();
+        young.extend(self.free_arrays.taken());
+        // To let go of prototypes takes more: see `forget_shapes`.
+        for i in &young {
+            let f = self.objs[*i as usize].flags;
+            if f & (flag::MARK | flag::PROTO) == flag::PROTO {
+                m.objs.push(ObjId(*i));
+            }
+        }
+        self.trace(m, &mut Vec::new());
+        // What was made since, and what of it is still there.
+        let (mut made, mut stays) = (0, 0);
+        for i in young {
+            let o = &mut self.objs[i as usize];
+            let weight = weight(o);
+            made += weight;
+            if o.flags & flag::MARK != 0 {
+                stays += weight;
+                continue;
+            }
+            empty(o);
+            match o.elems.capacity() {
+                0 => self.free.put(i),
+                _ => self.free_arrays.put(i),
+            }
+        }
+        for i in self.env_free.taken() {
+            let e = &mut self.envs[i as usize];
+            let weight = std::mem::size_of::<Env>() + e.vals.capacity() * 16;
+            made += weight;
+            if e.mark != 0 {
+                stays += weight;
+                continue;
+            }
+            e.empty();
+            self.env_free.put(i);
+        }
+        let objs = &self.objs;
+        let gone = |o: &ObjId| objs[o.0 as usize].flags & flag::FREE != 0;
+        self.loose.retain(|o| !gone(o));
+        // The rest is what old ones have grown by.
+        let grown = (self.bytes - self.old_bytes.min(self.bytes)).saturating_sub(made);
+        self.bytes = self.old_bytes + stays + grown;
+    }
+
+    /// Prototypes are gone, and others may get their numbers. What was
+    /// remembered about objects that had them must not be taken for true of
+    /// objects that have the new ones, so those get other shapes.
+    fn forget_shapes(&mut self) {
+        let gone = |p: u32| {
+            let o = self.objs.get(p as usize);
+            p != NOBODY && o.is_none_or(|o| o.flags & flag::FREE != 0)
+        };
+        self.roots.retain(|(p, _), _| !gone(*p));
+        let mut old = Vec::new();
+        for (i, o) in self.objs.iter().enumerate() {
+            if let Kind::Function(c) = &o.kind {
+                if c.made.of != u32::MAX && gone(c.made.proto) {
+                    old.push(i);
+                }
+            }
+        }
+        for i in old {
+            if let Kind::Function(c) = &mut self.objs[i].kind {
+                c.made = Made::UNKNOWN;
+            }
+        }
+    }
+
     /// Free every object and scope that wasn't marked.
     fn sweep(&mut self) {
         let mut bytes = 0;
         let mut proto_gone = false;
-        let (free, free_arrays) = (&mut self.free, &mut self.free_arrays);
-        free.clear();
-        free_arrays.clear();
+        self.free.clear();
+        self.free_arrays.clear();
+        self.loose.clear();
         // How far those go that are in use.
         let mut last = 0;
         // From the end, so that the first ones are taken first: they stay
         // together, and what is behind them can be given back.
         for (i, o) in self.objs.iter_mut().enumerate().rev() {
             if o.flags & flag::MARK != 0 {
-                o.flags &= !flag::MARK;
                 last = last.max(i);
-                bytes +=
-                    OBJ_WEIGHT + (o.slots.capacity() + o.elems.capacity()) * 16 + o.kind.weight();
-                if let Some(e) = &o.ext {
-                    bytes += e.sparse.len() * 48;
-                    bytes += e.dict.as_ref().map_or(0, |d| d.keys.len() * 48);
+                bytes += weight(o);
+                if matches!(&o.kind, Kind::Wasm(w) if w.is_loose()) {
+                    self.loose.push(ObjId(i as u32));
                 }
                 continue;
             }
             if o.flags & flag::FREE == 0 {
                 proto_gone |= o.flags & flag::PROTO != 0;
-                o.flags = flag::FREE;
-                o.shape = 0;
-                // A little room is kept for the next object.
-                if o.slots.capacity() <= KEPT_ROOM {
-                    o.slots.clear();
-                } else {
-                    o.slots = Vec::new();
-                }
-                match o.elems.capacity() {
-                    0 => {}
-                    1..=KEPT_ROOM if o.slots.capacity() == 0 => o.elems.clear(),
-                    _ => o.elems = Vec::new(),
-                }
-                if o.ext.is_some() {
-                    o.ext = None;
-                }
-                if !matches!(o.kind, Kind::Ordinary) {
-                    o.kind = Kind::Ordinary;
-                }
+                empty(o);
             }
             match o.elems.capacity() {
-                0 => free.push(i as u32),
-                _ => free_arrays.push(i as u32),
+                0 => self.free.put(i as u32),
+                _ => self.free_arrays.put(i as u32),
             }
         }
         let n = last + 1;
@@ -1819,39 +2226,76 @@ impl Heap {
             // It was much more once.
             self.objs.truncate(n + MANY_FREE);
             self.objs.shrink_to_fit();
-            for list in [&mut *free, free_arrays] {
-                list.retain(|i| (*i as usize) < n + MANY_FREE);
-                list.shrink_to_fit();
+            for list in [&mut self.free, &mut self.free_arrays] {
+                list.all.retain(|i| (*i as usize) < n + MANY_FREE);
+                list.all.shrink_to_fit();
+                list.left = list.all.len();
             }
         }
         self.env_free.clear();
         for (i, e) in self.envs.iter_mut().enumerate().rev() {
-            if e.mark {
-                e.mark = false;
+            if e.mark != 0 {
                 bytes += std::mem::size_of::<Env>() + e.vals.capacity() * 16;
                 continue;
             }
             if !e.free {
-                e.free = true;
-                if e.vals.capacity() <= KEPT_ROOM {
-                    e.vals.clear();
-                } else {
-                    e.vals = Vec::new();
-                }
+                e.empty();
             }
-            self.env_free.push(i as u32);
+            self.env_free.put(i as u32);
         }
         if proto_gone {
-            self.epoch += 1;
+            self.forget_shapes();
         }
         self.bytes = bytes;
-        self.collect_at = match self.every {
-            Some(n) => bytes + n,
-            // Looking through all places takes time too, used or not.
-            None => (bytes * 2)
-                .max(bytes + self.objs.len() * OBJ_WEIGHT / 2)
-                .max(FIRST_COLLECTION),
-        };
+        // Looking through all places takes time too, used or not.
+        self.whole_at = (bytes * 2)
+            .max(bytes + self.objs.len() * OBJ_WEIGHT / 2)
+            .max(FIRST_WHOLE);
+    }
+}
+
+/// How much memory an object needs, roughly.
+fn weight(o: &Obj) -> usize {
+    let mut n = OBJ_WEIGHT + (o.slots.capacity() + o.elems.capacity()) * 16 + o.kind.weight();
+    if let Some(e) = &o.ext {
+        n += e.sparse.len() * 48;
+        n += e.dict.as_ref().map_or(0, |d| d.keys.len() * 48);
+    }
+    n
+}
+
+/// Make an object one that nobody uses.
+fn empty(o: &mut Obj) {
+    o.flags = flag::FREE;
+    o.shape = 0;
+    // A little room is kept for the next object.
+    if o.slots.capacity() <= KEPT_ROOM {
+        o.slots.clear();
+    } else {
+        o.slots = Vec::new();
+    }
+    match o.elems.capacity() {
+        0 => {}
+        1..=KEPT_ROOM if o.slots.capacity() == 0 => o.elems.clear(),
+        _ => o.elems = Vec::new(),
+    }
+    if o.ext.is_some() {
+        o.ext = None;
+    }
+    if !matches!(o.kind, Kind::Ordinary) {
+        o.kind = Kind::Ordinary;
+    }
+}
+
+impl Env {
+    fn empty(&mut self) {
+        self.free = true;
+        self.mark = 0;
+        if self.vals.capacity() <= KEPT_ROOM {
+            self.vals.clear();
+        } else {
+            self.vals = Vec::new();
+        }
     }
 }
 
@@ -1917,6 +2361,31 @@ impl Marker {
 }
 
 impl Kind {
+    /// What it knows without keeping it alive, except when only new objects
+    /// are looked through.
+    fn keep_keys(&self, m: &mut Marker) {
+        let mut key = |k: &WeakKey| {
+            if let WeakKey::Obj(o) = k {
+                m.objs.push(*o);
+            }
+        };
+        match self {
+            Kind::WeakMap(t) => {
+                t.keys().for_each(&mut key);
+                t.values().for_each(|v| m.value(v));
+            }
+            Kind::WeakSet(t) => t.iter().for_each(key),
+            Kind::WeakRef(k) => k.iter().for_each(key),
+            Kind::Registry(r) => {
+                for (k, _, token) in &r.cells {
+                    key(k);
+                    token.iter().for_each(&mut key);
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn trace(&self, m: &mut Marker) {
         match self {
             Kind::Mapped(x) => m.envs.push(x.env),
@@ -1975,6 +2444,7 @@ impl Kind {
                     m.value(b);
                 }
             }
+            Kind::Held(h) => m.value(&h.1),
             Kind::Wrapped(x) | Kind::AsyncFromSync(x) => {
                 m.value(&x.0);
                 m.value(&x.1);

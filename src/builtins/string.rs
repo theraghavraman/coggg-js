@@ -44,8 +44,8 @@ pub fn setup(vm: &mut Vm) {
             ("startsWith", 1, starts_with),
             ("substr", 2, substr),
             ("substring", 2, substring),
-            ("toLocaleLowerCase", 0, to_lower),
-            ("toLocaleUpperCase", 0, to_upper),
+            ("toLocaleLowerCase", 0, |vm, a| local_case(vm, a, false)),
+            ("toLocaleUpperCase", 0, |vm, a| local_case(vm, a, true)),
             ("toLowerCase", 0, to_lower),
             ("toString", 0, value_of),
             ("toUpperCase", 0, to_upper),
@@ -304,46 +304,17 @@ fn to_well_formed(vm: &mut Vm, a: Args) -> Res<Value> {
     Ok(Value::Str(JsStr::from_units(&out)))
 }
 
-/// Letters sorted as people expect: first without looking at accents and
-/// case, then by accents, then small letters before large ones.
 fn locale_compare(vm: &mut Vm, a: Args) -> Res<Value> {
     let s = text(vm, a, "localeCompare")?;
     let x = vm.arg(a, 0);
     let x = vm.to_str(&x)?;
-    Ok((compare(&s, &x) as i32).into())
-}
-
-pub fn compare(a: &JsStr, b: &JsStr) -> std::cmp::Ordering {
-    use std::cmp::Ordering;
-    if a == b {
-        return Ordering::Equal;
-    }
-    let keys = |s: &JsStr| {
-        let d = unicode::normalize(&s.units(), Form::Nfd);
-        let (mut base, mut marks, mut large) = (Vec::new(), Vec::new(), Vec::new());
-        for c in char::decode_utf16(d) {
-            let c = c.unwrap_or('\u{FFFD}');
-            if ('\u{300}'..='\u{36F}').contains(&c) {
-                marks.push((base.len(), c));
-                continue;
-            }
-            // Spaces, then signs, then digits, then letters.
-            let kind = match c {
-                c if c.is_whitespace() => 0,
-                c if c.is_numeric() => 2,
-                c if c.is_alphabetic() => 3,
-                _ => 1,
-            };
-            let small: String = c.to_lowercase().collect();
-            large.push(!small.chars().eq([c]));
-            base.push((kind, small));
+    let (l, o) = (vm.arg(a, 1), vm.arg(a, 2));
+    if o.is_undefined() {
+        if let Some(r) = super::intl::compare_plain(&s, &x, &l) {
+            return Ok(r.into());
         }
-        (base, marks, large)
-    };
-    let (a, b) = (keys(a), keys(b));
-    a.0.cmp(&b.0)
-        .then_with(|| a.1.cmp(&b.1))
-        .then_with(|| a.2.cmp(&b.2))
+    }
+    super::intl::library(vm, "compare", &[Value::Str(s), Value::Str(x), l, o])
 }
 
 fn normalize(vm: &mut Vm, a: Args) -> Res<Value> {
@@ -480,8 +451,73 @@ fn final_sigma(all: &[char], i: usize) -> bool {
 }
 
 fn case(vm: &mut Vm, a: Args, upper: bool) -> Res<Value> {
-    use crate::string::Flat;
     let s = text(vm, a, if upper { "toUpperCase" } else { "toLowerCase" })?;
+    cased(vm, s, upper)
+}
+
+/// The same in the way of a language: Turkish and Azerbaijani have an `i`
+/// with and one without a dot, and in Lithuanian it keeps the dot under
+/// other accents.
+fn local_case(vm: &mut Vm, a: Args, upper: bool) -> Res<Value> {
+    let s = text(
+        vm,
+        a,
+        if upper {
+            "toLocaleUpperCase"
+        } else {
+            "toLocaleLowerCase"
+        },
+    )?;
+    let v = vm.arg(a, 0);
+    let Some(l) = super::intl::own_case(vm, &v)? else {
+        return cased(vm, s, upper);
+    };
+    const DOT: u16 = 0x307;
+    // Accents that stand above a letter.
+    let above = |u: u16| matches!(u, 0x300..=0x314 | 0x33D..=0x344 | 0x346 | 0x34A..=0x34C | 0x350..=0x352 | 0x357 | 0x35B | 0x363..=0x36F);
+    let u = s.units();
+    let mut out = Vec::with_capacity(u.len());
+    let mut i = 0;
+    while i < u.len() {
+        let c = u[i];
+        // The first accent above that comes with this letter.
+        let next = u[i + 1..]
+            .iter()
+            .take_while(|m| (0x300..0x370).contains(*m))
+            .find(|m| above(**m))
+            .copied();
+        i += 1;
+        match (l, upper, c) {
+            ("lt", true, DOT)
+                if out.last().is_some_and(|b| {
+                    b"ijIJ".iter().any(|x| *x as u16 == *b) || *b == 0x12E || *b == 0x12F
+                }) => {}
+            ("lt", false, 0x49 | 0x4A | 0x12E) if next.is_some() => {
+                out.push(if c == 0x12E { 0x12F } else { c + 32 });
+                out.push(DOT);
+            }
+            ("lt", false, 0xCC | 0xCD | 0x128) => {
+                let accent = match c {
+                    0xCC => 0x300,
+                    0xCD => 0x301,
+                    _ => 0x303,
+                };
+                out.extend([0x69, DOT, accent]);
+            }
+            ("lt", ..) => out.push(c),
+            (_, true, 0x69) => out.push(0x130),
+            (_, false, 0x130) => out.push(0x69),
+            (_, false, 0x49) if next == Some(DOT) => out.push(0x69),
+            (_, false, 0x49) => out.push(0x131),
+            (_, false, DOT) if i > 1 && u[i - 2] == 0x49 => {}
+            _ => out.push(c),
+        }
+    }
+    cased(vm, JsStr::from_units(&out), upper)
+}
+
+fn cased(vm: &mut Vm, s: JsStr, upper: bool) -> Res<Value> {
+    use crate::string::Flat;
     vm.tick(s.len() as u32 / 32)?;
     if let Flat::L(b) = s.flat() {
         if b.is_ascii() {

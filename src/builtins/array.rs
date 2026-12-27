@@ -839,7 +839,7 @@ impl Builder {
 }
 
 /// Arrays being joined now: one inside itself gives nothing.
-fn joined(vm: &mut Vm, o: ObjId, len: f64, sep: &JsStr, locale: bool) -> Res<Value> {
+fn joined(vm: &mut Vm, o: ObjId, len: f64, sep: &JsStr, locale: Option<[Value; 2]>) -> Res<Value> {
     if vm.joining.contains(&o) {
         return Ok("".into());
     }
@@ -852,7 +852,7 @@ fn joined(vm: &mut Vm, o: ObjId, len: f64, sep: &JsStr, locale: bool) -> Res<Val
     r
 }
 
-fn join_go(vm: &mut Vm, o: ObjId, len: f64, sep: &JsStr, locale: bool) -> Res<Value> {
+fn join_go(vm: &mut Vm, o: ObjId, len: f64, sep: &JsStr, locale: Option<[Value; 2]>) -> Res<Value> {
     let mut out = Builder::default();
     let mut i = 0.0;
     while i < len {
@@ -869,9 +869,9 @@ fn join_go(vm: &mut Vm, o: ObjId, len: f64, sep: &JsStr, locale: bool) -> Res<Va
             continue;
         }
         vm.keep(&v);
-        let s = if locale {
+        let s = if let Some(ways) = &locale {
             let f = vm.get_v(&v, n::TO_LOCALE_STRING)?;
-            let r = vm.call(&f, &v, &[])?;
+            let r = vm.call(&f, &v, ways)?;
             vm.to_str(&r)?
         } else {
             vm.to_str(&v)?
@@ -896,7 +896,7 @@ fn join(vm: &mut Vm, a: Args) -> Res<Value> {
     } else {
         vm.to_str(&s)?
     };
-    joined(vm, o, len, &sep, false)
+    joined(vm, o, len, &sep, None)
 }
 
 fn to_string(vm: &mut Vm, a: Args) -> Res<Value> {
@@ -911,7 +911,8 @@ fn to_string(vm: &mut Vm, a: Args) -> Res<Value> {
 
 fn to_locale_string(vm: &mut Vm, a: Args) -> Res<Value> {
     let (o, len) = target(vm, a)?;
-    joined(vm, o, len, &",".into(), true)
+    let ways = [vm.arg(a, 0), vm.arg(a, 1)];
+    joined(vm, o, len, &",".into(), Some(ways))
 }
 
 fn pop(vm: &mut Vm, a: Args) -> Res<Value> {
@@ -940,7 +941,7 @@ fn push(vm: &mut Vm, a: Args) -> Res<Value> {
     if let Value::Obj(o) = vm.this(a) {
         if vm.simple(o) && vm.heap.obj(o).elems.len() < u32::MAX as usize - a.n {
             let args = a.at + 1..a.at + 1 + a.n;
-            let e = &mut vm.heap.objs[o.0 as usize].elems;
+            let e = &mut vm.heap.obj_mut(o).elems;
             let before = e.capacity();
             e.extend_from_slice(&vm.stack[args]);
             let len = e.len();
