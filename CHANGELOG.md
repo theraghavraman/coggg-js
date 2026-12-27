@@ -1,5 +1,12 @@
 # Changelog
 
+## Not released yet
+
+- **Fixed: built with Rust 1.85, programs could end with an illegal instruction**
+  once machine code put small functions inside others. The engine made a pointer
+  from a number in a way that Rust doesn't allow, and that compiler left out what
+  followed. All tests now run with Rust 1.85 as well.
+
 ## 0.5.0
 
 - **`Intl`, for 449 languages and regions**, with the data of Unicode's CLDR
