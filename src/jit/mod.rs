@@ -383,7 +383,8 @@ impl Jit {
         self.out = piece.at(a.place(out));
         self.land = piece.at(a.place(land));
         // SAFETY: `gate` wrote a function that takes these arguments.
-        self.gate = Some(unsafe { std::mem::transmute::<usize, Gate>(piece.at(0)) });
+        self.gate =
+            Some(unsafe { std::mem::transmute::<*const (), Gate>(piece.at(0) as *const ()) });
         self._gate = Some(piece);
         self.on = true;
         Some(())
@@ -2033,9 +2034,12 @@ native! {
 
     /// This is the code of the function a frame is for.
     fn settle(f: *mut Frame, code: usize) {
-        // The one that is there belongs to someone else.
-        let code = std::mem::ManuallyDrop::new(std::mem::transmute::<usize, Rc<Code>>(code));
-        (*f).code = Rc::clone(&code);
+        // The one that is there belongs to someone else: this is one more. A
+        // number may become a pointer with `as`, but not with `transmute`:
+        // Rust 1.85 leaves out what follows then.
+        let code = (code + layout::COUNTED) as *const Code;
+        Rc::increment_strong_count(code);
+        (*f).code = Rc::from_raw(code);
     }
 
     /// More room for an object's properties.

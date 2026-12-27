@@ -381,15 +381,23 @@ fn one(s: &Suite, path: &str, quiet: bool, counts: &Mutex<BTreeMap<String, [usiz
             .entry(folder.clone())
             .or_default()[i] += 1;
     };
-    let out = m.features.iter().any(|f| WITHOUT.contains(&f.as_str()))
-        || text.contains("$262.agent")
-        || text.contains("$262.AbstractModuleSource")
+    let has = |f: &str| m.flags.iter().any(|x| x == f);
+    let threads = text.contains("$262.agent")
         || m.includes.iter().any(|i| i == "atomicsHelper.js")
-        || m.flags.iter().any(|f| f == "CanBlockIsTrue");
-    if out {
+        || has("CanBlockIsTrue");
+    let without = m.features.iter().find(|f| WITHOUT.contains(&f.as_str()));
+    let why = match without {
+        Some(f) => Some(f.as_str()),
+        None if threads => Some("several threads"),
+        None if text.contains("$262.AbstractModuleSource") => Some("source-phase-imports"),
+        None => None,
+    };
+    if let Some(why) = why {
+        if !quiet {
+            println!("LEFT OUT {short}: {why}");
+        }
         return count(2);
     }
-    let has = |f: &str| m.flags.iter().any(|x| x == f);
     let modes: &[bool] = if has("onlyStrict") {
         &[true]
     } else if has("noStrict") || has("raw") || has("module") {

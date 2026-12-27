@@ -6,11 +6,13 @@ processors, Apple's among them. It is the engine inside the
 [CoGgg browser](https://github.com/theraghavraman/coggg), and it works on its
 own.
 
-- **Today's JavaScript.** Of the official suite (test262) version 0.4 passed 82,499
-  of the 82,500 runs it tried; what is left out is said below.
-- **`Intl` for 449 languages and regions, and `Temporal`**, new in 0.5.
+- **Today's JavaScript.** Of the official suite (test262) version 0.5.0 passes 97,483
+  of the 98,606 runs it tries, 98.86 %: all but one of those about the language itself.
+  [CONFORMANCE.md](CONFORMANCE.md) has the parts, the suite's commit and what is left out.
+- **`Intl` for 449 languages and regions, and `Temporal`**, new in 0.5. Nearly all of
+  what fails is here; more than half of it wants the Chinese and the Korean calendar.
 - **WebAssembly**, including garbage-collected types, exceptions, SIMD, tail
-  calls and 64-bit memories. All 66,062 official checks that it runs pass.
+  calls and 64-bit memories. All 64,136 official checks that it runs pass.
 - **TypeScript files run as they are**, without a build step.
 - **What runs often becomes machine code** while it runs, on Linux, macOS and
   Windows: JavaScript, regular expressions and WebAssembly.
@@ -158,33 +160,53 @@ What a single step took in version 0.3, in billionths of a second:
 
 ## Tests
 
-They run on Linux, macOS and Windows after every change.
+They run on Linux, macOS and Windows after every change, and on Linux with
+Rust 1.85, the oldest version the engine is made for.
 
     cargo test --release
-    # the official suites; clone them first
-    cargo run --release --bin test262 -- PATH/TO/test262
-    cargo run --release --bin wasmspec -- FILES.json      # made by wasm-tools json-from-wast
+    # the official suites, at the commits in tests/suites/versions.txt
+    cargo install wasm-tools --locked --version 1.264.0
+    scripts/conformance.py
+    # one of them, or a part of it, from a copy of your own
+    cargo run --release --bin test262 -- PATH/TO/test262 built-ins/Map
+    cargo run --release --bin wasmspec -- FOLDER      # made by wasm-tools json-from-wast
+
+The suites run after every change too, and nothing may fail that isn't in
+`tests/suites/known-failures.txt`. The numbers of a release are in
+[CONFORMANCE.md](CONFORMANCE.md).
 
 `--collect-every BYTES` makes `test262` run the garbage collector all the
 time, which finds values that something forgot to keep; with
 `--profile checked` all of Rust's own checks are on as well.
 
 Machine code is tested by making it at once instead of after a while
-(`--features eager`): the whole suite passes that way too, on x86-64 and, in
-an emulator, on ARM. `tests/programs/random.js` writes random programs that
+(`--features eager`): with 0.4 the whole suite passed that way too, on x86-64
+and, in an emulator, on ARM. `tests/programs/random.js` writes random programs that
 are mean to a compiler that guesses, and `random-regexps.js` tries random
 regular expressions; what they print is compared with and without machine
 code, and with Node.
 
-The one that fails, `assign-to-global-undefined.js` in strict mode, wants an
-error for a variable that disappears between two halves of one assignment.
-Those numbers are from version 0.4. The suite couldn't be fetched where 0.5 was
-made, so 0.5 was tried with the engine's own tests, Octane and thousands of random
-programs only. Up to 0.4 the 4,638 tests about `Temporal` and the folder about `Intl`
-(3,436 tests) were left out; `test262` runs them now. Still left out are about
-1,250 tests: some that need several threads, tail calls (which Chrome and Firefox
-don't have either) and proposals that aren't in the language yet; the list is at the
-top of `src/bin/test262.rs`.
+The one about the language that fails, `assign-to-global-undefined.js` in strict
+mode, wants an error for a variable that disappears between two halves of one
+assignment. Version 0.4 passed 82,499 of 82,500 runs, but the tests about `Temporal`
+(4,638) and the folder about `Intl` (3,436) were left out then, so the two numbers
+can't be compared. Still left out are 1,269 files: some that need several threads,
+tail calls (which Chrome and Firefox don't have either) and proposals that aren't in
+the language yet; the list is at the top of `src/bin/test262.rs`.
+
+## Releases
+
+1. Put the new version in `Cargo.toml` and write `CHANGELOG.md`. Run
+   `scripts/conformance.py --update`, which writes `CONFORMANCE.md`.
+2. Push to `main` and wait for the Test workflow: its last job, **release check**,
+   passes only when every system did, macOS among them.
+3. Push the tag, `v` and the version. The workflow runs once more for the tag and
+   checks that it matches. CoGgg may only be released with an engine whose commit
+   has passed on every system.
+
+GitHub sometimes finds no Mac for a job and cancels it after a quarter of an hour.
+The workflow "Retry macOS" then asks again, up to four times; after that, "Re-run
+failed jobs" on the run's page does the same by hand.
 
 How it works inside is in [DESIGN.md](DESIGN.md).
 

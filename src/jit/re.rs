@@ -174,7 +174,7 @@ impl Ready {
         };
         ctx.limit = ctx.base.wrapping_add(stack.len() - self.slack);
         // SAFETY: that is where a function of this kind begins.
-        let entry: Entry = unsafe { std::mem::transmute(self.piece.at(0)) };
+        let entry: Entry = unsafe { std::mem::transmute(self.piece.at(0) as *const ()) };
         let body = self.piece.at(self.body);
         let how = loop {
             // SAFETY: `ctx` has the text, which stays while this runs, a list

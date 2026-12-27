@@ -149,7 +149,8 @@ struct Run {
     spectest: HashMap<&'static str, ObjId>,
 }
 
-type Outcome = Result<(), String>;
+/// Whether a command was tried, or what went wrong.
+type Outcome = Result<bool, String>;
 
 impl Run {
     fn new(dir: String, every: Option<usize>) -> Run {
@@ -422,7 +423,7 @@ impl Run {
     fn command(&mut self, c: &Json) -> Outcome {
         let fails = |r: Result<(), String>, with: &str| match r {
             Ok(()) => Err(format!("should fail: {with}")),
-            Err(_) => Ok(()),
+            Err(_) => Ok(true),
         };
         let text = c.get("text").str().to_string();
         match c.get("type").str() {
@@ -434,12 +435,12 @@ impl Run {
                     self.named.insert(name, i.clone());
                 }
                 self.last = Some(i);
-                Ok(())
+                Ok(true)
             }
             "module_definition" => {
                 let m = self.read(c)?;
                 self.modules.insert(c.get("name").str().to_string(), m);
-                Ok(())
+                Ok(true)
             }
             "module_instance" => {
                 let m = self.modules.get(c.get("module").str()).cloned();
@@ -447,7 +448,7 @@ impl Run {
                 let name = c.get("instance").str().to_string();
                 self.named.insert(name, i.clone());
                 self.last = Some(i);
-                Ok(())
+                Ok(true)
             }
             "register" => {
                 let i = match c.get("name").str() {
@@ -456,9 +457,9 @@ impl Run {
                 };
                 let i = i.ok_or("no such module")?;
                 self.known.insert(c.get("as").str().to_string(), i);
-                Ok(())
+                Ok(true)
             }
-            "action" => self.act(c.get("action")).map(|_| ()),
+            "action" => self.act(c.get("action")).map(|_| true),
             "assert_return" => {
                 let got = self.act(c.get("action"))?;
                 let mut at = 0;
@@ -467,7 +468,7 @@ impl Run {
                         return Err(format!("got {got:x?}, expected {v:?}"));
                     }
                 }
-                Ok(())
+                Ok(true)
             }
             "assert_trap" | "assert_exhaustion" | "assert_exception" => {
                 let r = self.act(c.get("action")).map(|_| ());
@@ -476,8 +477,9 @@ impl Run {
                 r
             }
             "assert_invalid" | "assert_malformed" => {
+                // The engine reads WebAssembly's binary form only.
                 if c.get("module_type").str() == "text" {
-                    return Ok(());
+                    return Ok(false);
                 }
                 fails(self.read(c).map(|_| ()), &text)
             }
@@ -512,7 +514,7 @@ fn main() {
         .map(Iterator::collect)
         .unwrap_or_default();
     names.sort();
-    let (mut right, mut wrong) = (0, 0);
+    let (mut right, mut wrong, mut left_out) = (0, 0, 0);
     for name in names {
         if !only.is_empty() && !only.iter().any(|o| name.contains(o.as_str())) {
             continue;
@@ -531,11 +533,12 @@ fn main() {
                 coggg_js::stack::set_room(48 << 20);
                 let json = parse(&text, &mut 0);
                 let mut run = Run::new(dir, every);
-                let mut counts = (0, 0);
+                let mut counts = (0, 0, 0);
                 for c in json.get("commands").list() {
                     let line = c.get("line").str().to_string();
                     match run.command(c) {
-                        Ok(()) => counts.0 += 1,
+                        Ok(true) => counts.0 += 1,
+                        Ok(false) => counts.2 += 1,
                         Err(e) => {
                             counts.1 += 1;
                             println!("WRONG {name}:{line} {}: {e}", c.get("type").str());
@@ -545,9 +548,10 @@ fn main() {
                 counts
             });
         match run.map(|t| t.join()) {
-            Ok(Ok((a, b))) => {
+            Ok(Ok((a, b, c))) => {
                 right += a;
                 wrong += b;
+                left_out += c;
             }
             _ => {
                 wrong += 1;
@@ -555,5 +559,5 @@ fn main() {
             }
         }
     }
-    println!("{right} right, {wrong} wrong");
+    println!("{right} right, {wrong} wrong, {left_out} left out");
 }

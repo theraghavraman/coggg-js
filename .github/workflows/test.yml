@@ -1,9 +1,12 @@
 name: Test
 
-# Every push and pull request: checks and tests on Linux, macOS and Windows.
+# Every push and pull request: checks and tests on Linux, macOS and Windows,
+# and the official suites. The last job passes only when all of it did, every
+# system included: that is what a release needs (see README.md).
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -62,3 +65,72 @@ jobs:
         run: cargo test --release --locked --features eager
       - name: Tests without machine code
         run: cargo test --release --locked --no-default-features
+
+  # The oldest Rust that Cargo.toml says is enough.
+  oldest-rust:
+    name: oldest Rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Which one
+        id: oldest
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ steps.oldest.outputs.version }}
+      - run: rustc --version
+      - run: cargo test --release --locked
+      - run: cargo test --release --locked --no-default-features
+
+  # test262 and WebAssembly's own tests, at the commits in
+  # tests/suites/versions.txt. Fails when something goes wrong that
+  # tests/suites/known-failures.txt doesn't have.
+  suites:
+    name: official suites
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.97.0"
+      - name: The suites and what they are made with
+        id: made
+        uses: actions/cache@v4
+        with:
+          path: |
+            target/suites
+            ~/.cargo/bin/wasm-tools
+          key: suites-${{ hashFiles('tests/suites/versions.txt') }}
+      - name: wasm-tools
+        if: steps.made.outputs.cache-hit != 'true'
+        run: |
+          version=$(sed -n 's/^wasm-tools //p' tests/suites/versions.txt)
+          cargo install wasm-tools --locked --quiet --version "$version"
+      - run: python3 scripts/conformance.py
+
+  # A cancelled job is no result: macOS that never got a computer isn't
+  # "passed" (0.5.0 was tagged that way).
+  release-check:
+    name: release check
+    needs: [lint, test, oldest-rust, suites]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Everything has passed, on every system
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "lint, test, oldest-rust, suites: $RESULTS"
+          for r in $RESULTS; do test "$r" = success; done
+      - uses: actions/checkout@v5
+        if: github.ref_type == 'tag'
+      - name: The tag is the version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test "$GITHUB_REF_NAME" = "v$version"
