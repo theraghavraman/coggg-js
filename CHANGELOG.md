@@ -21,6 +21,8 @@
 - A program's own `exec` and getters of regular expressions are seen after the usual ones
   were used.
 - `cjs --shell` has what tests for engines' shells use.
+- **Fixed: built with Rust 1.85, programs could end with an illegal instruction** once
+  machine code put small functions inside others.
 
 ## 0.5.0
 

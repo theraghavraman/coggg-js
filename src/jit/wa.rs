@@ -323,7 +323,7 @@ impl Vm {
         // for `most` frames, the memory and the table with their sizes, and
         // all globals the module has.
         let how = unsafe {
-            let entry: Entry = std::mem::transmute(native.gate(s.body));
+            let entry: Entry = std::mem::transmute(native.gate(s.body) as *const ());
             let how = entry(&mut ctx, regs, memory, at);
             self.wasm.frames.set_len(ctx.depth);
             s.base = ctx.regs.offset_from(ctx.stack) as usize;
