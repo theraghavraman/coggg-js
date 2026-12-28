@@ -100,6 +100,10 @@ fn constructor(vm: &mut Vm, a: Args) -> Res<Value> {
 /// `this` as a string.
 fn text(vm: &mut Vm, a: Args, name: &str) -> Res<JsStr> {
     let v = vm.this(a);
+    if let Value::Str(s) = &v {
+        // Most go through all of it, which takes time if it is very long.
+        vm.tick((s.len() >> 16) as u32)?;
+    }
     match &v {
         Value::Str(s) => Ok(s.clone()),
         v if v.is_nullish() => vm.type_error(&format!(
@@ -247,7 +251,7 @@ fn includes(vm: &mut Vm, a: Args) -> Res<Value> {
     let x = needle(vm, a, "includes")?;
     let v = vm.arg(a, 1);
     let from = clamped(vm, &v, s.len(), 0)?;
-    Ok(s.index_of(&x, from).is_some().into())
+    Ok(vm.find_text(&s, &x, from, false)?.is_some().into())
 }
 
 fn starts_with(vm: &mut Vm, a: Args) -> Res<Value> {
@@ -272,7 +276,9 @@ fn index_of(vm: &mut Vm, a: Args) -> Res<Value> {
     let x = vm.to_str(&x)?;
     let v = vm.arg(a, 1);
     let from = clamped(vm, &v, s.len(), 0)?;
-    Ok(s.index_of(&x, from).map_or((-1).into(), Value::from))
+    Ok(vm
+        .find_text(&s, &x, from, false)?
+        .map_or((-1).into(), Value::from))
 }
 
 fn last_index_of(vm: &mut Vm, a: Args) -> Res<Value> {
@@ -286,7 +292,9 @@ fn last_index_of(vm: &mut Vm, a: Args) -> Res<Value> {
     } else {
         crate::conv::to_integer(from).clamp(0.0, s.len() as f64) as usize
     };
-    Ok(s.last_index_of(&x, from).map_or((-1).into(), Value::from))
+    Ok(vm
+        .find_text(&s, &x, from, true)?
+        .map_or((-1).into(), Value::from))
 }
 
 fn is_well_formed(vm: &mut Vm, a: Args) -> Res<Value> {
@@ -786,7 +794,7 @@ fn replaced(vm: &mut Vm, a: Args, all: bool) -> Res<Value> {
     let mut done = 0;
     let mut from = 0;
     let mut any = false;
-    while let Some(i) = s.index_of(&x, from) {
+    while let Some(i) = vm.find_text(&s, &x, from, false)? {
         vm.tick(1)?;
         any = true;
         out.push(&s.slice(done, i));
@@ -850,7 +858,7 @@ fn split(vm: &mut Vm, a: Args) -> Res<Value> {
         return Ok(Value::Obj(vm.new_array(out)));
     }
     let mut from = 0;
-    while let Some(i) = s.index_of(&x, from) {
+    while let Some(i) = vm.find_text(&s, &x, from, false)? {
         vm.tick(1)?;
         out.push(Value::Str(s.slice(from, i)));
         if out.len() >= limit {

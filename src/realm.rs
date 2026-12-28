@@ -7,6 +7,7 @@
 //! in: calls look at that and change over for as long as the call takes.
 
 use crate::heap::{HeapWorld, Kind, Marker};
+use crate::modules::Module;
 use crate::string::{Atom, QuickMap};
 use crate::value::{ObjId, Value};
 use crate::vm::{Host, Intrinsics, Vm};
@@ -88,11 +89,18 @@ impl Worlds {
         }
     }
 
+    /// Whether somebody holds a realm that doesn't run.
+    pub fn is_held(&self, realm: u32) -> bool {
+        matches!(self.0.get(realm as usize), Some(Some(w)) if !w.let_go)
+    }
+
     /// Forget those that nothing uses any more, `used` being the others.
-    pub fn forget(&mut self, used: &dyn Fn(u32) -> bool) {
+    pub fn forget(&mut self, used: &dyn Fn(u32) -> bool, modules: &mut [Module]) {
         for (i, w) in self.0.iter_mut().enumerate() {
             if w.as_ref().is_some_and(|w| w.let_go) && !used(i as u32) {
                 *w = None;
+                let its = modules.iter_mut().filter(|m| m.realm == i as u32);
+                its.for_each(Module::empty);
             }
         }
     }

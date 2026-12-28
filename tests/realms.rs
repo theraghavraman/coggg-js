@@ -1,7 +1,9 @@
 //! Realms: programs with built-in objects of their own that use each other's.
 
+use coggg_js::heap::Kind;
 use coggg_js::value::Value;
 use coggg_js::vm::Vm;
+use std::rc::Rc;
 
 fn text(vm: &mut Vm, v: Value) -> String {
     vm.to_str(&v).map(|s| s.to_rust()).unwrap_or_default()
@@ -81,6 +83,12 @@ fn calls_across_get_no_shortcut() {
 fn one_that_is_let_go_stays_while_it_is_used() {
     let (mut vm, r) = two();
     vm.in_realm(r, |vm| run(vm, "var secret = [1, 2]; let more = 3; function tell() { return secret.concat(more).join() + ([] instanceof Array); }"));
+    // A module of it doesn't keep it.
+    vm.in_realm(r, |vm| {
+        let m = vm.parse_module("export const own = () => tell();", "m.js");
+        let done = m.and_then(|m| vm.run_module(m));
+        assert!(done.is_ok(), "the module failed");
+    });
     run(&mut vm, "var tell = other.tell; delete globalThis.other; 1");
     vm.let_go(r);
     for _ in 0..3 {
@@ -101,4 +109,68 @@ fn one_that_is_let_go_stays_while_it_is_used() {
         vm.in_realm(r, |vm| run(vm, "typeof secret + [1].map(String)")),
         "undefined1"
     );
+}
+
+/// The modules of a page go with it, and stay as long as something of theirs
+/// is in use.
+#[test]
+fn modules_go_with_their_realm() {
+    let mut vm = Vm::new();
+    let text = "export const big = new Array(1000).fill(7); export let n = 1;";
+    let mut before = 0;
+    for turn in 0..4 {
+        let r = vm.new_realm();
+        let names = vm.in_realm(r, |vm| {
+            let m = vm.parse_module(text, "big.js").unwrap_or_else(|_| panic!());
+            assert!(vm.link_module(m).is_ok() && vm.evaluate_module(m).is_ok());
+            vm.namespace_of(m)
+        });
+        let (g, k) = (vm.global, vm.atom("names"));
+        vm.def(g, k, names, 7);
+        vm.let_go(r);
+        for whole in [false, true, true] {
+            vm.temps.clear();
+            if whole {
+                vm.collect();
+            }
+            assert!(vm.has_realm(r));
+            let code = "names.big.length + Object.keys(names).join() + names.n";
+            assert_eq!(run(&mut vm, code), "1000big,n1");
+        }
+        run(&mut vm, "names = null; 1");
+        vm.temps.clear();
+        vm.collect();
+        assert!(!vm.has_realm(r));
+        if turn > 0 {
+            assert!(vm.heap.bytes < before + 1000, "{} {before}", vm.heap.bytes);
+        }
+        before = vm.heap.bytes;
+    }
+}
+
+/// Functions that were made machine code of go like others.
+#[test]
+fn code_goes_with_its_functions() {
+    let mut vm = Vm::new();
+    let mut sources = Vec::new();
+    for _ in 0..3 {
+        let r = vm.new_realm();
+        vm.in_realm(r, |vm| {
+            let text =
+                "var down = (k) => (k ? down(k - 1) + 1 : 0), add = (x) => x + down(0); down";
+            let f = vm.run_script(text, "").unwrap_or(Value::Null);
+            let code = "let n = 0; for (let i = 0; i < 40000; i++) n += add(i) + down(9); n";
+            assert_eq!(run(vm, code), "800340000");
+            let Some(Kind::Function(c)) = f.obj().map(|o| &vm.heap.obj(o).kind) else {
+                panic!();
+            };
+            sources.push(Rc::downgrade(&c.proto.source));
+        });
+        vm.let_go(r);
+    }
+    vm.temps.clear();
+    vm.collect();
+    // What ran last is still remembered.
+    run(&mut vm, "(function g(a) { return a ? g(a - 1) : 1 })(30)");
+    assert!(sources.iter().all(|s| s.strong_count() == 0));
 }

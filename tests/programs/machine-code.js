@@ -151,3 +151,16 @@ function many(i) { return all(i, 2, 3) + all() + some(i, 1, 2, 3) + some(i) + re
 for (let i = 0; i < N; i++) many(i);
 say('many', many(7));
 }
+
+// A function that begins with its loop: what the loop expects of the
+// parameters isn't so yet on the way in.
+{
+  const up = (a) => { do { a = a.r; } while (a !== null && a.t !== 5); return a; };
+  const count = function (a, b) { do { a = a.r; b += arguments.length; } while (a !== null && a.t !== 5); return b; };
+  const root = { t: 5, r: null };
+  let n = root, wrong = 0;
+  for (let i = 0; i < 9; i++) n = { t: 1, r: n };
+  for (let i = 0; i < 20000; i++) if (up(n) !== root || count(n, 0, 1) !== 27) wrong++;
+  for (const odd of [7, undefined]) try { up(odd); } catch (e) { wrong += e.name; }
+  console.log("loop at the start", wrong);
+}

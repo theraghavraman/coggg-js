@@ -58,7 +58,10 @@ impl Drop for Local {
             l.count[k] = 0;
             if !first.is_null() {
                 // SAFETY: a list of free blocks, which nobody else has.
-                unsafe { all.give(k, first) };
+                unsafe {
+                    (*first).more = all.long[k];
+                    all.long[k] = first;
+                }
             }
         }
     }
@@ -77,6 +80,12 @@ thread_local! {
 /// never used.
 struct Shared {
     lists: [*mut Free; KINDS],
+    /// All that threads had left at their end. Others take a part at a time:
+    /// whoever took such a list whole would leave none for the rest.
+    long: [*mut Free; KINDS],
+    /// Blocks that came back one by one, until there are enough for a list.
+    single: [*mut Free; KINDS],
+    singles: [i32; KINDS],
     at: *mut u8,
     left: usize,
 }
@@ -86,6 +95,9 @@ unsafe impl Send for Shared {}
 
 static SHARED: Lock = Lock::new(Shared {
     lists: [null_mut(); KINDS],
+    long: [null_mut(); KINDS],
+    single: [null_mut(); KINDS],
+    singles: [0; KINDS],
     at: null_mut(),
     left: 0,
 });
@@ -165,12 +177,39 @@ impl Shared {
         self.lists[kind] = list;
     }
 
+    unsafe fn give_one(&mut self, kind: usize, b: *mut Free) {
+        (*b).next = self.single[kind];
+        self.single[kind] = b;
+        self.singles[kind] += 1;
+        if self.singles[kind] == batch(kind) {
+            let list = std::mem::replace(&mut self.single[kind], null_mut());
+            self.singles[kind] = 0;
+            self.give(kind, list);
+        }
+    }
+
     /// A list of free blocks and about how many there are.
     unsafe fn take(&mut self, kind: usize) -> (*mut Free, i32) {
         let list = self.lists[kind];
         if !list.is_null() {
             self.lists[kind] = (*list).more;
             return (list, batch(kind));
+        }
+        let list = self.long[kind];
+        if !list.is_null() {
+            let next = (*list).more;
+            let (list, rest) = cut(list, batch(kind));
+            self.long[kind] = if rest.is_null() {
+                next
+            } else {
+                (*rest).more = next;
+                rest
+            };
+            return (list, batch(kind));
+        }
+        if !self.single[kind].is_null() {
+            let list = std::mem::replace(&mut self.single[kind], null_mut());
+            return (list, std::mem::take(&mut self.singles[kind]));
         }
         let size = kind * STEP;
         let want = size * (batch(kind) as usize / 4).max(1);
@@ -214,7 +253,15 @@ unsafe fn refill(l: *mut Lists, kind: usize) -> *mut u8 {
 #[inline(never)]
 unsafe fn pass_on(l: *mut Lists, kind: usize) {
     let n = batch(kind);
-    let first = (*l).first[kind];
+    let (list, rest) = cut((*l).first[kind], n);
+    (*l).first[kind] = rest;
+    (*l).count[kind] -= n;
+    let mut all = SHARED.lock();
+    all.give(kind, list);
+}
+
+/// The first `n` blocks of a list that isn't empty, and the others.
+unsafe fn cut(first: *mut Free, n: i32) -> (*mut Free, *mut Free) {
     let mut last = first;
     for _ in 1..n {
         if (*last).next.is_null() {
@@ -222,11 +269,7 @@ unsafe fn pass_on(l: *mut Lists, kind: usize) {
         }
         last = (*last).next;
     }
-    (*l).first[kind] = (*last).next;
-    (*l).count[kind] -= n;
-    (*last).next = null_mut();
-    let mut all = SHARED.lock();
-    all.give(kind, first);
+    (first, std::mem::replace(&mut (*last).next, null_mut()))
 }
 
 /// For a thread that is about to end, whose lists are gone already.
@@ -241,9 +284,7 @@ unsafe fn without_lists(kind: usize, back: *mut u8) -> *mut u8 {
         }
         return list.cast();
     }
-    let b = back.cast::<Free>();
-    (*b).next = null_mut();
-    all.give(kind, b);
+    all.give_one(kind, back.cast());
     null_mut()
 }
 

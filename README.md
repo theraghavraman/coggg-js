@@ -35,7 +35,7 @@ In a program of your own (see `examples/embed.rs`), with this in its
 `Cargo.toml`:
 
 ```toml
-coggg-js = { git = "https://github.com/theraghavraman/coggg-js", tag = "v0.5.0" }
+coggg-js = { git = "https://github.com/theraghavraman/coggg-js", tag = "v0.6.0" }
 ```
 
 ```rust

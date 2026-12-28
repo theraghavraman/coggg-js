@@ -604,6 +604,7 @@ impl Parser<'_> {
         }
         self.bump()?;
         self.no_in = old;
+        out.shrink_to_fit();
         Ok((out, trailing))
     }
 
@@ -1073,6 +1074,7 @@ impl Parser<'_> {
         }
         self.no_in = old;
         self.bump()?;
+        props.shrink_to_fit();
         let e = E::Object(props);
         Ok(Expr { pos, e })
     }

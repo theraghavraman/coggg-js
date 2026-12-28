@@ -680,6 +680,9 @@ impl<'a> Parser<'a> {
         while self.tok.t != end {
             out.push(self.statement(true)?);
         }
+        // Here and elsewhere: a script is kept for as long as it may run, and
+        // most lists in it have one or two things.
+        out.shrink_to_fit();
         Ok(out)
     }
 
@@ -1187,6 +1190,7 @@ impl<'a> Parser<'a> {
         }
         let scope = self.pop_block();
         self.bump()?;
+        out.shrink_to_fit();
         Ok((scope, out))
     }
 
@@ -1267,6 +1271,7 @@ impl<'a> Parser<'a> {
             }
             out.push((p, init));
             if !self.eat(P::Comma)? {
+                out.shrink_to_fit();
                 return Ok(out);
             }
         }

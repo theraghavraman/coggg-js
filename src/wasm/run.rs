@@ -140,7 +140,11 @@ impl Vm {
                 (base, body, pc, turns) = (state.base, state.body, state.pc, state.turns);
                 match how {
                     How::Done => early = Some(Why::Done),
-                    How::Once => only = true,
+                    How::Once => {
+                        #[cfg(feature = "stats")]
+                        crate::stats::asked_wasm("wasm", module.code[pc]);
+                        only = true
+                    }
                     How::Turn => early = Some(Why::Turn),
                     How::Trap(t) => early = Some(Why::Trap(t)),
                     How::Go => continue,
@@ -1024,7 +1028,7 @@ impl Vm {
                         };
                         put!(d, a.len() as u64)
                     }
-                    Op::ArrayGet { d, s, i } => {
+                    Op::ArrayGet { d, s, i, .. } => {
                         let WasmObj::Array(_, a) = object!(s) else {
                             break Why::Trap(Trap::Null);
                         };
@@ -1033,7 +1037,7 @@ impl Vm {
                             None => break Why::Trap(Trap::ArrayBounds),
                         }
                     }
-                    Op::ArraySet { s, i, v } => {
+                    Op::ArraySet { s, i, v, .. } => {
                         let WasmObj::Array(_, a) = object!(s) else {
                             break Why::Trap(Trap::Null);
                         };
@@ -1279,18 +1283,22 @@ impl Vm {
             }};
         }
         macro_rules! object {
-            ($s:expr) => {{
-                let o = refs::as_object(r!($s))?;
-                match &mut self.heap.obj_mut(o).kind {
-                    Kind::Wasm(w) => &mut **w,
-                    _ => return None,
-                }
-            }};
+            ($s:expr) => {
+                self.wasm(refs::as_object(r!($s))?)?
+            };
+        }
+        // To write to it.
+        macro_rules! object_mut {
+            ($s:expr) => {
+                self.wasm_mut(refs::as_object(r!($s))?)?
+            };
         }
         let more = match module.code.get(pc + 1) {
             Some(Op::More { x, v }) => (*x, *v),
             _ => (0, 0),
         };
+        #[cfg(feature = "stats")]
+        crate::stats::asked_wasm("aid", module.code[pc]);
         match module.code[pc] {
             Op::I31 { d, s } => r!(d) = refs::i31(r!(s) as u32),
             Op::I31Get { d, s, signed } => {
@@ -1308,7 +1316,7 @@ impl Vm {
                 r!(d) = f[i as usize];
             }
             Op::StructSet { s, v, i } => {
-                let WasmObj::Struct(_, f) = object!(s) else {
+                let WasmObj::Struct(_, f) = object_mut!(s) else {
                     return None;
                 };
                 f[i as usize] = r!(v);
@@ -1319,14 +1327,14 @@ impl Vm {
                 };
                 r!(d) = a.len() as u64;
             }
-            Op::ArrayGet { d, s, i } => {
+            Op::ArrayGet { d, s, i, .. } => {
                 let WasmObj::Array(_, a) = object!(s) else {
                     return None;
                 };
                 r!(d) = a.get(r!(i) as u32 as usize)? as u64;
             }
-            Op::ArraySet { s, i, v } => {
-                let WasmObj::Array(_, a) = object!(s) else {
+            Op::ArraySet { s, i, v, .. } => {
+                let WasmObj::Array(_, a) = object_mut!(s) else {
                     return None;
                 };
                 a.set(r!(i) as u32 as usize, r!(v) as u128)?;
@@ -1375,6 +1383,16 @@ impl Vm {
                 let lanes = module.pool[i] as u128 | (module.pool[i + 1] as u128) << 64;
                 put_wide!(d, simd::shuffle(wide!(a), wide!(more.0), lanes));
             }
+            Op::StructNew { a, .. } | Op::StructNewDefault { d: a, .. } => {
+                self.wasm_make(module.code[pc], [(0, 0); 2], &mut regs[a as usize..])?;
+            }
+            Op::Array { a, .. } => {
+                let more = [1, 2].map(|k| match module.code.get(pc + k) {
+                    Some(Op::More { x, v }) => (*x, *v),
+                    _ => (0, 0),
+                });
+                self.wasm_make(module.code[pc], more, &mut regs[a as usize..])?;
+            }
             _ => return None,
         }
         Some(false)
@@ -1406,7 +1424,7 @@ impl Vm {
     /// Look at the clock, and collect what isn't used any more.
     fn wasm_turn(&mut self) -> Res<()> {
         if self.heap.bytes > self.heap.collect_at {
-            self.collect();
+            self.collect_due();
         }
         if let (Some(until), false) = (self.limits.until, self.limits.wasm.is_zero()) {
             // A little more time each time it is up, while there is some.
@@ -1564,24 +1582,13 @@ impl Vm {
             }
             Op::Bulk { op, a } => return self.wasm_bulk(inst, op, a, x as u32, v, base),
             Op::StructNew { a, ty } => {
-                let known = &self.wasm.types.all[ty as usize];
-                let n = known.size as usize;
                 let at = base + a as usize;
-                let mut f: Box<[u64]> = self.wasm.stack[at..at + n].into();
-                if let types::Comp::Struct(all) = &known.def.comp {
-                    for (t, p) in all.iter().zip(&known.places) {
-                        match t.ty {
-                            types::Storage::I8 => f[*p as usize] &= 0xff,
-                            types::Storage::I16 => f[*p as usize] &= 0xffff,
-                            _ => {}
-                        }
-                    }
-                }
-                r!(a) = self.new_wasm(WasmObj::Struct(ty, f))?;
+                let w = new_struct(&self.wasm.types, ty, &self.wasm.stack[at..]);
+                r!(a) = self.new_wasm(w)?;
             }
             Op::StructNewDefault { d, ty } => {
-                let n = self.wasm.types.all[ty as usize].size as usize;
-                r!(d) = self.new_wasm(WasmObj::Struct(ty, vec![0; n].into()))?;
+                let w = empty_struct(&self.wasm.types, ty);
+                r!(d) = self.new_wasm(w)?;
             }
             Op::StructGetV { d, s, i } => {
                 let v = match refs::as_object(r!(s)).and_then(|o| self.wasm(o)) {
@@ -1651,7 +1658,7 @@ impl Vm {
         let mark = self.temps.len();
         let o = self.wasm_object(w);
         if self.heap.bytes > self.heap.collect_at {
-            self.collect();
+            self.collect_due();
             if self.heap.bytes > self.limits.heap {
                 return self.stop("too much memory");
             }
@@ -1749,46 +1756,16 @@ impl Vm {
         let field = self.wasm.types.as_array(ty).expect("an array type").ty;
         let size = field.bytes();
         let slots = field.unpacked().slots() as usize;
-        let value = |vm: &Vm, i: usize| {
-            s(vm, i) as u128
-                | if slots == 2 {
-                    (s(vm, i + 1) as u128) << 64
-                } else {
-                    0
-                }
-        };
-        let count = |vm: &mut Vm, n: u64| -> Res<usize> {
-            let n = n as u32 as usize;
-            if n.saturating_mul(size) > 1 << 30 {
-                return vm.wasm_trap(Trap::ArraySize);
-            }
-            vm.tick((n >> 12) as u32)?;
-            vm.room_for(n * size)?;
-            Ok(n)
-        };
         match op {
-            6 => {
-                let v = value(self, 0);
-                let n = count(self, s(self, slots))?;
-                let items = Items::new(size, n, v);
-                self.wasm.stack[at] = self.new_wasm(WasmObj::Array(ty, items))?;
-            }
-            7 => {
-                let n = count(self, s(self, 0))?;
-                let items = Items::new(size, n, 0);
-                self.wasm.stack[at] = self.new_wasm(WasmObj::Array(ty, items))?;
-            }
-            8 => {
-                let n = k as usize;
-                let mut items = Items::new(size, n, 0);
-                for i in 0..n {
-                    items.set(i, value(self, i * slots));
-                }
+            6..=8 => {
+                let n = array_length(op, k, slots, &self.wasm.stack[at..]);
+                let n = self.array_room(n, size)?;
+                let items = new_items(op, n, slots, size, &self.wasm.stack[at..]);
                 self.wasm.stack[at] = self.new_wasm(WasmObj::Array(ty, items))?;
             }
             9 | 10 => {
                 let from = s(self, 0) as u32 as usize;
-                let n = count(self, s(self, 1))?;
+                let n = self.array_room(s(self, 1), size)?;
                 let mut items = Items::new(size, n, 0);
                 self.load_items(inst, op == 9, k, from, n, size, |bytes| {
                     items.load(0, bytes)
@@ -1802,41 +1779,9 @@ impl Vm {
                 }
                 self.wasm.stack[at] = self.new_wasm(WasmObj::Array(ty, items))?;
             }
-            16 => {
-                let (i, v) = (s(self, 1) as u32 as usize, value(self, 2));
-                let n = s(self, 2 + slots) as u32 as usize;
-                self.tick((n >> 12) as u32)?;
-                let done = match self.array_at(s(self, 0)) {
-                    Some(a) => a.fill(i, n, v),
-                    None => return self.wasm_trap(Trap::Null),
-                };
-                if done.is_none() {
-                    return self.wasm_trap(Trap::ArrayBounds);
-                }
-            }
-            17 => {
-                let (to, from) = (s(self, 0), s(self, 2));
-                let (i, j) = (s(self, 1) as u32 as usize, s(self, 3) as u32 as usize);
-                let n = s(self, 4) as u32 as usize;
-                self.tick((n >> 12) as u32)?;
-                if to == refs::NULL || from == refs::NULL {
-                    return self.wasm_trap(Trap::Null);
-                }
-                let done = if to == from {
-                    self.array_at(to).and_then(|a| a.copy_within(i, j, n))
-                } else {
-                    let empty = Items::B1(Vec::new());
-                    let taken = self
-                        .array_at(from)
-                        .map(|a| std::mem::replace(a, empty))
-                        .expect("an array");
-                    let done = self.array_at(to).and_then(|a| a.copy(i, &taken, j, n));
-                    *self.array_at(from).expect("an array") = taken;
-                    done
-                };
-                if done.is_none() {
-                    return self.wasm_trap(Trap::ArrayBounds);
-                }
+            16 | 17 => {
+                let args = std::array::from_fn(|i| s(self, i));
+                self.array_range(op, slots, args)?;
             }
             _ => {
                 let to = s(self, 0);
@@ -1869,6 +1814,88 @@ impl Vm {
             }
         }
         Ok(())
+    }
+
+    /// How many elements a new array is to have, once there is room.
+    fn array_room(&mut self, n: u64, size: usize) -> Res<usize> {
+        let n = n as u32 as usize;
+        if n.saturating_mul(size) > 1 << 30 {
+            return self.wasm_trap(Trap::ArraySize);
+        }
+        self.tick((n >> 12) as u32)?;
+        self.room_for(n * size)?;
+        Ok(n)
+    }
+
+    /// `array.fill` and `array.copy`
+    fn array_range(&mut self, op: u8, slots: usize, args: [u64; 6]) -> Res<()> {
+        let done = if op == 16 {
+            let mut v = args[2] as u128;
+            if slots == 2 {
+                v |= (args[3] as u128) << 64;
+            }
+            let (i, n) = (args[1] as u32 as usize, args[2 + slots] as u32 as usize);
+            self.tick((n >> 12) as u32)?;
+            match self.array_at(args[0]) {
+                Some(a) => a.fill(i, n, v),
+                None => return self.wasm_trap(Trap::Null),
+            }
+        } else {
+            let (to, from) = (args[0], args[2]);
+            let [i, j, n] = [args[1], args[3], args[4]].map(|v| v as u32 as usize);
+            self.tick((n >> 12) as u32)?;
+            if to == refs::NULL || from == refs::NULL {
+                return self.wasm_trap(Trap::Null);
+            }
+            if to == from {
+                self.array_at(to).and_then(|a| a.copy_within(i, j, n))
+            } else {
+                let empty = Items::B1(Vec::new());
+                let taken = self
+                    .array_at(from)
+                    .map(|a| std::mem::replace(a, empty))
+                    .expect("an array");
+                let done = self.array_at(to).and_then(|a| a.copy(i, &taken, j, n));
+                *self.array_at(from).expect("an array") = taken;
+                done
+            }
+        };
+        match done {
+            Some(()) => Ok(()),
+            None => self.wasm_trap(Trap::ArrayBounds),
+        }
+    }
+
+    /// For machine code: make an object, or work on a whole array, unless
+    /// memory has to be collected first or it fails. `regs` begins with the
+    /// operands; the result, if there is one, goes there.
+    #[cfg(feature = "jit")]
+    fn wasm_make(&mut self, op: Op, more: [(S, u32); 2], regs: &mut [u64]) -> Option<()> {
+        if self.heap.bytes > self.heap.collect_at {
+            return None;
+        }
+        let w = match op {
+            Op::StructNew { ty, .. } => new_struct(&self.wasm.types, ty, regs),
+            Op::StructNewDefault { ty, .. } => empty_struct(&self.wasm.types, ty),
+            Op::Array { op, .. } => {
+                let [(_, ty), (_, k)] = more;
+                let field = self.wasm.types.as_array(ty)?.ty;
+                let (size, slots) = (field.bytes(), field.unpacked().slots() as usize);
+                if op >= 16 {
+                    let args = std::array::from_fn(|i| regs[i]);
+                    return self.array_range(op, slots, args).ok();
+                }
+                let n = array_length(op, k, slots, regs);
+                let n = self.array_room(n, size).ok()?;
+                WasmObj::Array(ty, new_items(op, n, slots, size, regs))
+            }
+            _ => return None,
+        };
+        let mark = self.temps.len();
+        let o = self.wasm_object(w);
+        self.temps.truncate(mark);
+        regs[0] = refs::object(o);
+        Some(())
     }
 
     fn is_shared(&self, inst: &Instance, x: S) -> bool {
@@ -1999,4 +2026,53 @@ fn find_handler(m: &Module, inst: &Instance, b: &Body, pc: u32, tag: ObjId) -> O
         }
     }
     None
+}
+
+/// A struct with its fields from registers.
+fn new_struct(types: &types::Types, ty: u32, regs: &[u64]) -> WasmObj {
+    let known = &types.all[ty as usize];
+    let mut f: Box<[u64]> = regs[..known.size as usize].into();
+    if let types::Comp::Struct(all) = &known.def.comp {
+        for (t, p) in all.iter().zip(&known.places) {
+            match t.ty {
+                types::Storage::I8 => f[*p as usize] &= 0xff,
+                types::Storage::I16 => f[*p as usize] &= 0xffff,
+                _ => {}
+            }
+        }
+    }
+    WasmObj::Struct(ty, f)
+}
+
+fn empty_struct(types: &types::Types, ty: u32) -> WasmObj {
+    let n = types.all[ty as usize].size as usize;
+    WasmObj::Struct(ty, vec![0; n].into())
+}
+
+/// How long the array is that `array.new` (6), `array.new_default` or
+/// `array.new_fixed` makes.
+fn array_length(op: u8, fixed: u32, slots: usize, regs: &[u64]) -> u64 {
+    match op {
+        6 => regs[slots],
+        7 => regs[0],
+        _ => fixed as u64,
+    }
+}
+
+fn new_items(op: u8, n: usize, slots: usize, size: usize, regs: &[u64]) -> Items {
+    let value = |i: usize| match slots {
+        2 => regs[i] as u128 | (regs[i + 1] as u128) << 64,
+        _ => regs[i] as u128,
+    };
+    match op {
+        6 => Items::new(size, n, value(0)),
+        7 => Items::new(size, n, 0),
+        _ => {
+            let mut items = Items::new(size, n, 0);
+            for i in 0..n {
+                items.set(i, value(i * slots));
+            }
+            items
+        }
+    }
 }

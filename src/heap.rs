@@ -28,6 +28,7 @@ pub const KIND_ARRAY: u8 = 1;
 pub const KIND_FUNCTION: u8 = 8;
 pub const KIND_BUFFER: u8 = 64;
 pub const KIND_TYPED: u8 = 65;
+pub const KIND_WASM: u8 = 100;
 
 pub mod flag {
     pub const FIXED: u16 = 1; // nothing may be added
@@ -67,6 +68,70 @@ struct Shape {
     /// Whether all are properties like those that are written down, once
     /// somebody has asked.
     simple: Option<bool>,
+}
+
+/// All shapes by number. A number is never used again, since code remembers
+/// it; what is left of a shape nobody has any more is this one place.
+struct Shapes {
+    all: Vec<Option<Box<Shape>>>,
+    /// What the others look like.
+    gone: Shape,
+}
+
+impl Shapes {
+    fn new() -> Shapes {
+        Shapes {
+            all: Vec::with_capacity(1024),
+            gone: Shape {
+                proto: NOBODY,
+                parent: u32::MAX,
+                key: Key::Idx(0),
+                attrs: 0,
+                count: 0,
+                next: Vec::new(),
+                next_map: None,
+                table: None,
+                keys: None,
+                simple: None,
+            },
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.all.len()
+    }
+
+    fn push(&mut self, s: Shape) {
+        self.all.push(Some(Box::new(s)));
+    }
+
+    fn get(&self, i: usize) -> Option<&Shape> {
+        self.all.get(i)?.as_deref()
+    }
+
+    /// Forget those whose prototype is `gone`.
+    fn forget(&mut self, gone: impl Fn(u32) -> bool) {
+        for s in &mut self.all {
+            if s.as_ref().is_some_and(|s| gone(s.proto)) {
+                *s = None;
+            }
+        }
+    }
+}
+
+impl std::ops::Index<usize> for Shapes {
+    type Output = Shape;
+    #[inline]
+    fn index(&self, i: usize) -> &Shape {
+        self.all[i].as_deref().unwrap_or(&self.gone)
+    }
+}
+
+impl std::ops::IndexMut<usize> for Shapes {
+    #[inline]
+    fn index_mut(&mut self, i: usize) -> &mut Shape {
+        self.all[i].as_deref_mut().unwrap_or(&mut self.gone)
+    }
 }
 
 /// Properties of an object with a shape of its own.
@@ -137,8 +202,8 @@ pub enum Kind {
     Buffer(Box<Buffer>) = KIND_BUFFER,
     Typed(Box<Typed>) = KIND_TYPED,
     View(Box<Typed>),
-    /// A module seen as an object.
-    Namespace(u32),
+    /// A module seen as an object: its number, and its realm.
+    Namespace(u32, u32),
     Helper(Box<Helper>),
     /// An iterator wrapped to have the usual methods.
     Wrapped(Box<(Value, Value)>),
@@ -150,7 +215,7 @@ pub enum Kind {
     Held(Box<(u32, Value)>),
     /// Something of the host's.
     Host(u32),
-    Wasm(Box<crate::wasm::WasmObj>),
+    Wasm(Box<crate::wasm::WasmObj>) = KIND_WASM,
 }
 
 #[derive(Debug)]
@@ -634,6 +699,8 @@ const NO_MEMO: Memo = Memo {
 pub const NOWHERE: u32 = u32::MAX - 8;
 
 /// Where in the list a shape and a name belong.
+/// In a memo's key: it is a private name's number, not that of a name.
+pub const PRIVATE: u32 = 1 << 31;
 pub fn memo_place(shape: u32, key: u32) -> usize {
     ((shape ^ key.wrapping_mul(MEMO_KEY)).wrapping_mul(MEMO_SHAPE) >> (32 - MEMO_BITS)) as usize
 }
@@ -698,7 +765,7 @@ pub struct Heap {
     /// Scopes nobody uses, empty but for some room; machine code takes them
     /// from here.
     pub(crate) env_free: Free,
-    shapes: Vec<Shape>,
+    shapes: Shapes,
     /// The prototype of each shape, for machine code.
     pub(crate) shape_protos: Vec<u32>,
     pub(crate) memos: Vec<Memo>,
@@ -824,7 +891,7 @@ impl Heap {
             free_arrays: Free::default(),
             envs: Vec::with_capacity(256),
             env_free: Free::default(),
-            shapes: Vec::with_capacity(1024),
+            shapes: Shapes::new(),
             shape_protos: Vec::with_capacity(1024),
             memos: vec![NO_MEMO; 1 << MEMO_BITS],
             set_memos: vec![NO_MEMO; 1 << MEMO_BITS],
@@ -1159,7 +1226,7 @@ impl Heap {
 
     /// What was remembered about objects behind this one is out of date.
     #[inline]
-    fn changed(&mut self, id: ObjId) {
+    pub(crate) fn changed(&mut self, id: ObjId) {
         if self.obj(id).flags & flag::PROTO != 0 {
             self.epoch += 1;
         }
@@ -1469,6 +1536,66 @@ impl Heap {
         }
         Some((holder, slot))
     }
+    /// Where an object's own private name is. It is remembered like other
+    /// names.
+    pub fn private_place(&mut self, id: ObjId, s: SymId) -> Option<u32> {
+        let (shape, key) = (self.obj(id).shape, s.0 | PRIVATE);
+        let i = memo_place(shape, key);
+        let m = self.memos[i];
+        if m.shape == shape && m.key == key {
+            return Some(m.slot);
+        }
+        let (slot, _) = self.find(id, Key::Sym(s))?;
+        self.memos[i] = Memo {
+            shape,
+            key,
+            holder: crate::code::OWN,
+            slot,
+            ..NO_MEMO
+        };
+        Some(slot)
+    }
+    /// Remember that a private name of an object of this shape can be
+    /// written, or that adding it leads to the shape `slot`.
+    fn remember_private(&mut self, shape: u32, s: SymId, holder: u32, slot: u32) {
+        let key = s.0 | PRIVATE;
+        self.set_memos[memo_place(shape, key)] = Memo {
+            shape,
+            key,
+            holder,
+            slot,
+            ..NO_MEMO
+        };
+    }
+    /// Write one that is there and is a field. Gives the value back if not.
+    pub fn set_private(&mut self, id: ObjId, s: SymId, v: Value) -> Result<(), Value> {
+        let shape = self.obj(id).shape;
+        let m = self.set_memos[memo_place(shape, s.0 | PRIVATE)];
+        let known = m.shape == shape && m.key == s.0 | PRIVATE && m.holder == crate::code::OWN;
+        let slot = if known {
+            m.slot
+        } else {
+            match self.find(id, Key::Sym(s)) {
+                Some((slot, attrs)) if attrs & (W | ACC) == W => {
+                    self.remember_private(shape, s, crate::code::OWN, slot);
+                    slot
+                }
+                _ => return Err(v),
+            }
+        };
+        self.obj_mut(id).slots[slot as usize] = v;
+        Ok(())
+    }
+    /// Add one that isn't there yet.
+    pub fn add_private(&mut self, id: ObjId, s: SymId, v: Value, attrs: u8) {
+        let old = self.obj(id).shape;
+        self.add(id, Key::Sym(s), v, attrs);
+        let new = self.obj(id).shape;
+        if old < OWN_SHAPE && new < OWN_SHAPE {
+            self.remember_private(old, s, crate::code::ADD, new);
+        }
+    }
+
     /// Remember what writing a property did to an object of this shape.
     pub fn remember_set(&mut self, name: Atom, c: crate::code::Cache) {
         if c.shape < OWN_SHAPE {
@@ -2177,6 +2304,7 @@ impl Heap {
             p != NOBODY && o.is_none_or(|o| o.flags & flag::FREE != 0)
         };
         self.roots.retain(|(p, _), _| !gone(*p));
+        self.shapes.forget(gone);
         let mut old = Vec::new();
         for (i, o) in self.objs.iter().enumerate() {
             if let Kind::Function(c) = &o.kind {
@@ -2230,6 +2358,27 @@ impl Heap {
                 list.all.retain(|i| (*i as usize) < n + MANY_FREE);
                 list.all.shrink_to_fit();
                 list.left = list.all.len();
+            }
+        }
+        // Of the many places after a program that needed them, the last keep
+        // no room for values.
+        let used = self.objs.len() - self.free.all.len() - self.free_arrays.all.len();
+        let near = 2 * used + MANY_FREE;
+        if self.objs.len() > 2 * near {
+            for o in &mut self.objs[near..] {
+                if o.flags & flag::FREE != 0 {
+                    (o.slots, o.elems) = (Vec::new(), Vec::new());
+                }
+            }
+            let all = std::mem::take(&mut self.free_arrays.all);
+            let (far, all) = all.into_iter().partition(|i| *i as usize >= near);
+            self.free_arrays.left = Vec::len(&all);
+            self.free_arrays.all = all;
+            let far: Vec<u32> = far;
+            if !far.is_empty() {
+                self.free.all.extend(far);
+                self.free.all.sort_by(|a, b| b.cmp(a));
+                self.free.left = self.free.all.len();
             }
         }
         self.env_free.clear();
@@ -2389,6 +2538,7 @@ impl Kind {
     fn trace(&self, m: &mut Marker) {
         match self {
             Kind::Mapped(x) => m.envs.push(x.env),
+            Kind::Namespace(_, realm) => m.realm(*realm),
             Kind::Function(c) => {
                 m.realm(c.proto.realm.get());
                 m.envs.push(c.env);

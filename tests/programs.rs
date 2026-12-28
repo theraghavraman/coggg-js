@@ -42,8 +42,13 @@ programs! {
     old_regular_expressions "old-regexps.js";
     regular_expressions "regexps.js";
     webassembly_kernels "kernels.js";
+    webassembly_vectors "vectors.js";
+    webassembly_objects "objects.js";
+    private_names "private-names.js";
+    data_views "views.js";
     values_and_library "values.js";
     machine_code "machine-code.js";
+    long_functions "long-function.js";
     modules "main.mjs";
     typescript "typed.ts";
     intl "intl.js";

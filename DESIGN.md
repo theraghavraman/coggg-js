@@ -175,9 +175,9 @@ or where a system forbids it, everything is interpreted.
 
 ## Limits
 
-`vm.limits` has a time, a size for the heap, a counter of the memory of the
-whole program that a host can lend, a depth for calls, and extra time for
-WebAssembly. The interpreter and machine code look at them after a few
+`vm.limits` has a time (and `more`, which is asked when that is up), a size for
+the heap, a counter of the memory of the whole program that a host can lend, a
+depth for calls, and extra time for WebAssembly. The interpreter and machine code look at them after a few
 thousand jumps and calls, and built-in functions with loops call `vm.tick`. A stop is
 `Halt::Stop`. It isn't an exception: no `catch` and no `finally` runs.
 

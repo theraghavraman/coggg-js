@@ -151,7 +151,8 @@ fn find_out() -> Option<List> {
         .all(|x| words::<_, 1>(x) == Some([7 << 32 | 1]));
     let kinds = kind(&Kind::Function(Box::new(closure()))) == KIND_FUNCTION
         && kind(&Kind::Typed(Box::new(typed()))) == KIND_TYPED
-        && kind(&Kind::Buffer(Box::default())) == KIND_BUFFER;
+        && kind(&Kind::Buffer(Box::default())) == KIND_BUFFER
+        && wasm()?;
     let elems = Elem::ALL
         .iter()
         .all(|e| words_u8(e) == *e as u8 && size_of::<Elem>() == 1);
@@ -170,6 +171,36 @@ fn find_out() -> Option<List> {
         && ids
         && more)
         .then_some(l)
+}
+
+/// The same for objects of WebAssembly.
+fn wasm() -> Option<bool> {
+    use crate::wasm::{Items, WasmObj, ARRAY, STRUCT};
+    let fields: Box<[u64]> = [3, 4, 5].into();
+    let at = fields.as_ptr() as usize;
+    let boxed = words::<_, 2>(&fields)? == [at, 3];
+    let object = WasmObj::Struct(77, fields);
+    // SAFETY: both types are declared to begin with a byte that says which
+    // it is, and what they have begins 8 bytes on.
+    let (first, ty, ptr) = unsafe {
+        let p = (&object as *const WasmObj).cast::<u8>();
+        (*p, *p.add(8).cast::<u32>(), *p.add(16).cast::<usize>())
+    };
+    let items = Items::B4(vec![1, 2, 3]);
+    let array = WasmObj::Array(78, items);
+    // SAFETY: as above; behind the byte of `Items` is a list, all of it set.
+    let (kind, size, len) = unsafe {
+        let p = (&array as *const WasmObj).cast::<u8>();
+        let l = look(|| 1u32)?.len as usize;
+        (*p, *p.add(16), *p.add(24 + l).cast::<usize>())
+    };
+    Some(
+        boxed
+            && (first, ty, ptr) == (STRUCT, 77, at)
+            && (kind, size, len) == (ARRAY, 2, 3)
+            && look(|| 1u64)? == look(|| 1u8)?
+            && look(|| 1u16)? == look(|| 1u8)?,
+    )
 }
 
 fn tag_of(v: &Value) -> i32 {
@@ -233,6 +264,17 @@ places! {
     env_vals_len = offset_of!(Env, vals) as i32 + list().len;
     env_vals_cap = offset_of!(Env, vals) as i32 + list().cap;
     typed_elem = offset_of!(Typed, elem);
+    // In an object of WebAssembly: its type, the fields of a struct, and the
+    // size and list of an array's elements.
+    wasm_type = 8;
+    struct_fields = 16;
+    struct_len = 24;
+    array_size = 16;
+    array_items = 24 + list().ptr;
+    array_len = 24 + list().len;
+    func_type = 8 + offset_of!(crate::wasm::Func, sig);
+    func_inst = 8 + offset_of!(crate::wasm::Func, inst);
+    func_body = 8 + offset_of!(crate::wasm::Func, body);
     typed_length = offset_of!(Typed, length);
     typed_buffer = offset_of!(Typed, buffer);
     typed_offset = offset_of!(Typed, offset);

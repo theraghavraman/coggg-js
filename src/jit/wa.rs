@@ -15,19 +15,20 @@
 //! Calls don't use the processor's stack. The caller's frame goes on the list
 //! that the interpreter uses, with the address to come back to.
 
-#[cfg(target_arch = "aarch64")]
-use super::a64::*;
 use super::asm::*;
+use super::layout::*;
 use super::mem;
+#[cfg(target_arch = "aarch64")]
+use super::{a64::*, a64v::*};
 #[cfg(target_arch = "x86_64")]
-use super::x64::*;
-use crate::heap::Kind;
+use super::{x64::*, x64v::*};
+use crate::heap::{flag, Kind, KIND_WASM};
 use crate::vm::Vm;
-use crate::wasm::code::{Op, S};
+use crate::wasm::code::{Op, PLAIN, S};
 use crate::wasm::module::{Module, PAGE, SHARED};
 use crate::wasm::run::{Frame, MOST_FRAMES, STACK, WINDOW};
-use crate::wasm::types::Ty;
-use crate::wasm::{Element, Instance, Trap, WasmObj};
+use crate::wasm::types::{self, Ty, Types};
+use crate::wasm::{refs, Element, Instance, Trap, WasmObj, ARRAY, FUNC, STRUCT};
 use std::cell::{Cell, RefCell};
 use std::mem::{offset_of, size_of};
 
@@ -43,6 +44,9 @@ const VOLATILE: &[G] = &[8, 9, 10, 11, S3, S4];
 const HOMES: &[G] = G_HOMES;
 #[cfg(target_arch = "aarch64")]
 const VOLATILE: &[G] = G_VOLATILE;
+
+/// Those for fractions and vectors; the last two are XT and XU.
+const X_HOMES: &[F] = F_HOMES.split_at(F_HOMES.len() - 2).0;
 
 /// How the code comes back.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -94,6 +98,9 @@ struct Ctx {
     /// Where each function begins; 0 if it has no code.
     entries: *const Cell<usize>,
     module: *const Module,
+    /// All objects, and all types.
+    objects: *const crate::heap::Obj,
+    types: *const types::Known,
     vm: *mut Vm,
     turns: u32,
     pc: u32,
@@ -188,6 +195,7 @@ impl Native {
         if !Asm::supported() || !Asm::counts_bits() {
             return None;
         }
+        super::layout::known()?;
         let start = m.bodies[f as usize].entry;
         let next = self.known.starts.partition_point(|s| *s <= start);
         let end = self.known.starts.get(next).copied();
@@ -196,7 +204,7 @@ impl Native {
         if ops > MOST_OPS {
             return None;
         }
-        let mut c = Comp::new(m, f, end, &self.known);
+        let mut c = Comp::new(m, f, end, &self.known, &vm.wasm.types);
         c.all()?;
         if !c.a.finish() {
             return None;
@@ -300,6 +308,8 @@ impl Vm {
             elements,
             entries: native.entries.as_ptr(),
             module: m,
+            objects: self.heap.objs.as_ptr(),
+            types: self.wasm.types.all.as_ptr(),
             vm: self,
             turns: s.turns,
             pc: s.pc as u32,
@@ -346,15 +356,45 @@ native! {
         let m = &*(*ctx).module;
         let vm = &mut *(*ctx).vm;
         let regs = &mut *regs.cast::<[u64; WINDOW]>();
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            vm.wasm_aid(m, pc, regs)
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match m.code[pc] {
+            Op::Bulk { op, a } => {
+                // SAFETY: that is the first memory, which only this code has.
+                let memory = std::slice::from_raw_parts_mut((*ctx).memory, (*ctx).size);
+                let args = regs[a as usize..].first_chunk()?;
+                part_of_memory(memory, op, *args).map(|_| false)
+            }
+            Op::RefFunc { d, f } => {
+                regs[d as usize] = vm.known_function((*ctx).me, f)?;
+                Some(false)
+            }
+            _ => vm.wasm_aid(m, pc, regs),
         }));
+        (*ctx).objects = vm.heap.objs.as_ptr();
         match r {
             Ok(Some(jump)) => jump as u32 * 2,
             // If that was an error of the engine, it will come again there.
             _ => 1,
         }
     }
+}
+
+/// `memory.copy` (10) and `memory.fill` within the first memory; `None` if
+/// they fail or go on for long, which the interpreter knows how to do.
+fn part_of_memory(memory: &mut [u8], op: u8, args: [u64; 3]) -> Option<()> {
+    let [to, from, n] = args.map(|v| v as usize);
+    let end = to.checked_add(n)?;
+    if n > 1 << 16 || end > memory.len() {
+        return None;
+    }
+    if op == 10 {
+        if from.checked_add(n)? > memory.len() {
+            return None;
+        }
+        memory.copy_within(from..from + n, to);
+    } else {
+        memory[to..end].fill(from as u8);
+    }
+    Some(())
 }
 
 /// What an instruction does with a register.
@@ -366,7 +406,7 @@ enum Use {
     /// or a fraction.
     GetF,
     PutF,
-    /// Two registers that have to be in memory.
+    /// A vector, which has two registers.
     GetV,
     PutV,
 }
@@ -379,18 +419,20 @@ enum Way {
     Here,
     /// By a function of the engine that works on the registers in memory.
     Aid,
+    /// The same, but it may use all registers from the result on.
+    Make,
     /// By the interpreter.
     Leave,
 }
 
 /// Which registers an instruction uses, and how it is done. For what the
 /// interpreter does, nothing is said about registers.
-fn uses(op: Op, more: Option<Op>, mut u: impl FnMut(S, Use)) -> Way {
+fn uses(op: Op, more: [Option<Op>; 2], mut u: impl FnMut(S, Use)) -> Way {
     use Op::*;
-    let (x, _) = match more {
+    let [(x, v), (x2, _)] = more.map(|m| match m {
         Some(More { x, v }) => (x, v),
         _ => (0, 0),
-    };
+    });
     macro_rules! u {
         ($($r:expr => $k:expr),*) => {{ $(u($r, $k);)* }};
     }
@@ -566,64 +608,95 @@ fn uses(op: Op, more: Option<Op>, mut u: impl FnMut(S, Use)) -> Way {
         Mem { op, d, a } if x == 0 => {
             u!(a => Get, d => if op >= 0x36 { Get } else { Put });
         }
-        // Values that the collector may look for are in memory then, as with
-        // all that leave: these don't make anything.
-        I31 { d, s } | I31Get { d, s, .. } => {
+        I31 { d, s } | I31Get { d, s, .. } => u!(s => Get, d => Put),
+        StructGet { d, s, .. } | ArrayLen { d, s } => u!(s => Get, d => Put),
+        StructSet { s, v, .. } => u!(s => Get, v => Get),
+        StructGetV { d, s, .. } => u!(s => Get, d => PutV),
+        StructSetV { s, v, .. } => u!(s => Get, v => GetV),
+        ArrayGet { d, s, i, .. } => u!(s => Get, i => Get, d => Put),
+        ArraySet { s, i, v, .. } => u!(s => Get, i => Get, v => Get),
+        Test { d, s } => {
             u!(s => Get, d => Put);
-            return Way::Aid;
-        }
-        StructGet { d, s, .. } | ArrayLen { d, s } | Test { d, s } => {
-            u!(s => Get, d => Put);
-            return Way::Aid;
-        }
-        StructSet { s, v, .. } => {
-            u!(s => Get, v => Get);
-            return Way::Aid;
-        }
-        ArrayGet { d, s, i } => {
-            u!(s => Get, i => Get, d => Put);
-            return Way::Aid;
-        }
-        ArraySet { s, i, v } => {
-            u!(s => Get, i => Get, v => Get);
-            return Way::Aid;
+            if v & PLAIN != 0 {
+                return Way::Aid;
+            }
         }
         Cast { s } | BrCast { s, .. } | BrCastFail { s, .. } => {
             u!(s => Get);
+            if v & PLAIN != 0 {
+                return Way::Aid;
+            }
+        }
+        // These don't collect memory: what they make is safe until the next
+        // that may, and that finds everything in memory.
+        StructNew { a, .. } | StructNewDefault { d: a, .. } => {
+            u!(a => Put);
+            return Way::Make;
+        }
+        // On the first memory.
+        Bulk { op: 10 | 11, a } if x == 0 && v == 0 => {
+            u!(a => Get, a + 1 => Get, a + 2 => Get);
             return Way::Aid;
         }
-        V1 { op, d, a } => {
-            u!(a => if op < 21 { Get } else { GetV });
-            let one = matches!(op, 83 | 99 | 100 | 131 | 132 | 163 | 164 | 195 | 196);
-            u!(d => if one { Put } else { PutV });
+        RefFunc { d, .. } => {
+            u!(d => Put);
             return Way::Aid;
+        }
+        Array { op, a } if matches!(op, 6..=8 | 16 | 17) => {
+            if op <= 8 {
+                u!(a => Put);
+            }
+            return Way::Make;
+        }
+        SelectV { d, a, b } => u!(a => GetV, b => GetV, x => Get, d => PutV),
+        V1 { op, d, a } => {
+            u!(a => match op {
+                0..=18 => Get,
+                19 | 20 => GetF,
+                _ => GetV,
+            });
+            let one = is_number(op);
+            u!(d => if one { Put } else { PutV });
+            if op >= 21 && !one && !Asm::has_v1(op) {
+                return Way::Aid;
+            }
         }
         V2 { op, d, a, b } => {
-            let shift = matches!(op, 107..=109 | 139..=141 | 171..=173 | 203..=205);
-            u!(a => GetV, b => if shift { Get } else { GetV }, d => PutV);
-            return Way::Aid;
+            u!(a => GetV, b => if is_shift(op) { Get } else { GetV }, d => PutV);
+            if !Asm::has_v2(op) {
+                return Way::Aid;
+            }
         }
-        Relaxed2 { d, a, b, .. } => {
-            u!(a => GetV, b => GetV, d => PutV);
-            return Way::Aid;
-        }
+        Relaxed2 { d, a, b, .. } => u!(a => GetV, b => GetV, d => PutV),
         V3 { d, a, b, .. } | Relaxed3 { d, a, b, .. } => {
-            u!(a => GetV, b => GetV, x => GetV, d => PutV);
-            return Way::Aid;
+            u!(a => GetV, b => GetV, x => GetV, d => PutV)
         }
         VLane { op, d, a, .. } => {
-            u!(a => GetV, x => Get);
-            let whole = matches!(op, 23 | 26 | 28 | 30 | 32 | 34);
-            u!(d => if whole { PutV } else { Put });
-            return Way::Aid;
+            u!(a => GetV);
+            if matches!(op, 23 | 26 | 28 | 30 | 32 | 34) {
+                u!(x => Get, d => PutV);
+            } else {
+                u!(d => Put);
+            }
         }
-        Shuffle { d, a } => {
-            u!(a => GetV, x => GetV, d => PutV);
-            return Way::Aid;
-        }
+        Shuffle { d, a } => u!(a => GetV, x => GetV, d => PutV),
+        MemV { op, d, a } if x == 0 => match op {
+            11 | 88..=91 => u!(a => Get, d => GetV),
+            84..=87 => u!(a => Get, x2 => GetV, d => PutV),
+            _ => u!(a => Get, d => PutV),
+        },
         _ => return Way::Leave,
     }
     Way::Here
+}
+
+/// Whether an operation on a vector gives a number, and whether its second
+/// operand is one.
+fn is_number(op: u8) -> bool {
+    matches!(op, 83 | 99 | 100 | 131 | 132 | 163 | 164 | 195 | 196)
+}
+fn is_shift(op: u8) -> bool {
+    matches!(op, 107..=109 | 139..=141 | 171..=173 | 203..=205)
 }
 
 /// Where an instruction may go besides the next one.
@@ -680,6 +753,7 @@ enum Home {
     None,
     G(G),
     F(F),
+    V(F),
 }
 
 enum Stub {
@@ -714,6 +788,7 @@ struct Comp<'a> {
     aids: Label,
     aided: bool,
     known: &'a Known,
+    types: &'a Types,
 }
 
 /// What is the same for all functions of a module.
@@ -727,7 +802,7 @@ struct Known {
 }
 
 impl<'a> Comp<'a> {
-    fn new(m: &'a Module, f: u32, end: u32, known: &'a Known) -> Self {
+    fn new(m: &'a Module, f: u32, end: u32, known: &'a Known, types: &'a Types) -> Self {
         let from = m.bodies[f as usize].entry as usize;
         let to = end as usize;
         let mut a = Asm::default();
@@ -754,6 +829,7 @@ impl<'a> Comp<'a> {
             aids,
             aided: false,
             known,
+            types,
         }
     }
 
@@ -763,6 +839,10 @@ impl<'a> Comp<'a> {
     fn more(&self, i: usize) -> Option<Op> {
         let op = self.m.code.get(self.from + i + 1).copied();
         op.filter(|o| matches!(o, Op::More { .. }))
+    }
+    fn both(&self, i: usize) -> [Option<Op>; 2] {
+        let first = self.more(i);
+        [first, first.and_then(|_| self.more(i + 1))]
     }
     /// The instruction after this one and its second halves.
     fn next(&self, i: usize) -> usize {
@@ -813,7 +893,7 @@ impl<'a> Comp<'a> {
                 (0..=n as usize).for_each(|k| self.leader[i + 1 + k] = true);
             }
             let next = self.next(i);
-            let way = uses(op, self.more(i), |_, _| {});
+            let way = uses(op, self.both(i), |_, _| {});
             if way == Way::Leave {
                 (self.leader[next], self.joints[next]) = (true, true);
             }
@@ -822,7 +902,7 @@ impl<'a> Comp<'a> {
                 let t = (i as i32 + 1 + target(op)?) as usize;
                 self.joints[t] = true;
             }
-            if way == Way::Aid {
+            if matches!(way, Way::Aid | Way::Make) {
                 // The interpreter may do it after all.
                 self.joints[next] = true;
             }
@@ -836,41 +916,70 @@ impl<'a> Comp<'a> {
         }
         // Which registers are used most, and as what.
         let count = self.m.bodies[self.f as usize].frame as usize + 4;
-        let mut weight = vec![[0u64; 2]; count];
-        let mut barred = vec![false; count];
+        let mut weight = vec![[0u64; 3]; count];
+        // The second halves of vectors.
+        let mut half = vec![false; count];
         let mut i = 0;
         while i < n {
             let w = 8u64.pow(depth[i] as u32);
-            let way = uses(self.op_at(i), self.more(i), |r, u| {
+            uses(self.op_at(i), self.both(i), |r, u| {
                 let r = r as usize;
                 match u {
                     Get | Put => weight[r][0] += w,
                     GetF | PutF => weight[r][1] += w,
-                    GetV | PutV => (barred[r], barred[r + 1]) = (true, true),
+                    GetV | PutV => {
+                        weight[r][2] += w;
+                        half[r + 1] = true;
+                    }
                 }
             });
-            let _ = way;
             i = self.next(i);
         }
         self.homes = vec![Home::None; count];
-        let mut give = |k: usize, all: &[u8], home: fn(u8) -> Home| {
-            let mut best: Vec<usize> = (0..count)
-                .filter(|r| !barred[*r] && weight[*r][k] > weight[*r][1 - k].max(1))
-                .collect();
-            if k == 0 {
-                best.extend((0..count).filter(|r| {
-                    let w = weight[*r];
-                    !barred[*r] && w[0] == w[1] && w[0] > 1
-                }));
+        let mut whole = Vec::new();
+        let mut others = Vec::new();
+        for r in 0..count {
+            let w = weight[r];
+            if half[r] {
+                continue;
             }
-            best.sort_by_key(|r| std::cmp::Reverse(weight[*r][k]));
-            for (r, h) in best.iter().zip(all) {
-                self.homes[*r] = home(*h);
-                self.homed.push(*r as S);
+            if w[2] > 0 {
+                // Only one that is never used as something else.
+                let next = weight.get(r + 1).copied().unwrap_or_default();
+                if w[0] == 0 && w[1] == 0 && next == [0; 3] {
+                    others.push((w[2], r));
+                }
+            } else if w[1] > w[0].max(1) {
+                others.push((w[1], r));
+            } else if w[0] > 1 {
+                whole.push((w[0], r));
             }
-        };
-        give(0, HOMES, Home::G);
-        give(1, F_HOMES, Home::F);
+        }
+        for all in [&mut whole, &mut others] {
+            all.sort_by_key(|(w, _)| std::cmp::Reverse(*w));
+        }
+        for ((_, r), h) in whole.into_iter().zip(HOMES) {
+            self.homes[r] = Home::G(*h);
+            self.homed.push(r as S);
+        }
+        // Fractions first get those that calls leave alone, vectors last.
+        let mut free = X_HOMES;
+        for (_, r) in others {
+            self.homes[r] = if weight[r][2] > 0 {
+                let Some((h, rest)) = free.split_last() else {
+                    break;
+                };
+                free = rest;
+                Home::V(*h)
+            } else {
+                let Some((h, rest)) = free.split_first() else {
+                    break;
+                };
+                free = rest;
+                Home::F(*h)
+            };
+            self.homed.push(r as S);
+        }
         self.liveness();
         Some(())
     }
@@ -907,10 +1016,9 @@ impl<'a> Comp<'a> {
                 let mut live = 0;
                 self.after(i, |t| live |= self.live[t]);
                 let (mut read, mut written) = (0, 0);
-                let way = uses(op, self.more(i), |r, u| match u {
-                    Get | GetF => read |= bits[r as usize],
-                    Put | PutF => written |= bits[r as usize],
-                    _ => {}
+                let way = uses(op, self.both(i), |r, u| match u {
+                    Get | GetF | GetV => read |= bits[r as usize],
+                    Put | PutF | PutV => written |= bits[r as usize],
                 });
                 live = live & !written | read;
                 match op {
@@ -937,6 +1045,12 @@ impl<'a> Comp<'a> {
                         {
                             live |= bits[r as usize];
                         }
+                    }
+                    Op::RetMany { s, n } => {
+                        live = (s..s + n as S).fold(0, |l, r| l | bits[r as usize]);
+                    }
+                    Op::StructNew { a, .. } | Op::Array { a, .. } if way == Way::Make => {
+                        live |= bits[a as usize..].iter().fold(0, |a, b| a | b);
                     }
                     _ if way == Way::Leave => live = all,
                     _ => {}
@@ -974,7 +1088,7 @@ impl<'a> Comp<'a> {
                 self.a.bits(x, f);
                 x
             }
-            Home::None => {
+            _ => {
                 self.a.load(Width::W64, x, REGS, r as i32 * 8);
                 x
             }
@@ -992,7 +1106,7 @@ impl<'a> Comp<'a> {
         match self.homes[r as usize] {
             Home::G(h) => self.a.mov(h, g),
             Home::F(f) => self.a.fbits(f, g),
-            Home::None => self.a.store(Width::W64, g, REGS, r as i32 * 8),
+            _ => self.a.store(Width::W64, g, REGS, r as i32 * 8),
         }
         self.changed(r);
     }
@@ -1008,7 +1122,7 @@ impl<'a> Comp<'a> {
                 self.a.fbits(x, g);
                 x
             }
-            Home::None => {
+            _ => {
                 self.a.fload(x, REGS, r as i32 * 8);
                 x
             }
@@ -1024,7 +1138,30 @@ impl<'a> Comp<'a> {
         match self.homes[r as usize] {
             Home::F(h) => self.a.fmov(h, f),
             Home::G(g) => self.a.bits(g, f),
-            Home::None => self.a.fstore(f, REGS, r as i32 * 8),
+            _ => self.a.fstore(f, REGS, r as i32 * 8),
+        }
+        self.changed(r);
+    }
+    /// And for vectors.
+    fn getv(&mut self, r: S, x: F) -> F {
+        match self.homes[r as usize] {
+            Home::V(f) => f,
+            _ => {
+                self.a.vload(x, REGS, r as i32 * 8);
+                x
+            }
+        }
+    }
+    fn dstv(&self, r: S, x: F) -> F {
+        match self.homes[r as usize] {
+            Home::V(f) => f,
+            _ => x,
+        }
+    }
+    fn putv(&mut self, r: S, f: F) {
+        match self.homes[r as usize] {
+            Home::V(h) => self.a.vmov(h, f),
+            _ => self.a.vstore(f, REGS, r as i32 * 8),
         }
         self.changed(r);
     }
@@ -1039,6 +1176,7 @@ impl<'a> Comp<'a> {
             match self.homes[r as usize] {
                 Home::G(g) => self.a.store(Width::W64, g, REGS, r as i32 * 8),
                 Home::F(f) => self.a.fstore(f, REGS, r as i32 * 8),
+                Home::V(f) => self.a.vstore(f, REGS, r as i32 * 8),
                 Home::None => {}
             }
         }
@@ -1053,6 +1191,7 @@ impl<'a> Comp<'a> {
             match self.homes[r as usize] {
                 Home::G(g) => self.a.load(Width::W64, g, REGS, r as i32 * 8),
                 Home::F(f) => self.a.fload(f, REGS, r as i32 * 8),
+                Home::V(f) => self.a.vload(f, REGS, r as i32 * 8),
                 Home::None => {}
             }
         }
@@ -1134,6 +1273,7 @@ impl<'a> Comp<'a> {
                 Home::None => empty.push(r),
                 Home::G(g) if self.bit(r as S) & live != 0 => self.a.imm(g, 0),
                 Home::F(f) if self.bit(r as S) & live != 0 => self.a.fimm(f, 0.0),
+                Home::V(f) if self.bit(r as S) & live != 0 => self.a.vimm(f, 0),
                 _ => {}
             }
         }
@@ -1605,9 +1745,9 @@ impl<'a> Comp<'a> {
                 self.go_if(i, to, $c);
             }};
         }
-        match uses(op, self.more(i), |_, _| {}) {
+        match uses(op, self.both(i), |_, _| {}) {
             Way::Here => {}
-            Way::Aid => return self.aid(i, op, to),
+            Way::Aid | Way::Make => return self.aid(i, op, to),
             Way::Leave => match op {
                 Unreachable {} => {
                     let l = self.trap(Trap::Unreachable, i);
@@ -1651,6 +1791,49 @@ impl<'a> Comp<'a> {
                     self.enter(i, base, None, l);
                     return Some(());
                 }
+                CallRef { base, r } => {
+                    self.spill(self.live[i] & !self.synced);
+                    self.synced |= self.live[i];
+                    let l = self.leave(ONCE, i);
+                    self.object(r, FUNC, l);
+                    self.a.load(Width::W32, S0, CTX, place!(me));
+                    self.a.load(Width::W32, S1, S2, func_inst());
+                    self.a.cmp32(S0, S1);
+                    self.a.jump_if(Cond::Ne, l);
+                    self.a.load(Width::W32, S1, S2, func_body());
+                    self.enter(i, base, None, l);
+                    return Some(());
+                }
+                TailCall { base, f } if self.callee(f).0 <= 8 => {
+                    self.spill(self.live[i] & !self.synced);
+                    self.synced |= self.live[i];
+                    let l = self.leave(ONCE, i);
+                    let (params, frame) = self.callee(f);
+                    self.a
+                        .add64_imm(S0, REGS, (frame as usize + SPARE) as i32 * 8);
+                    self.a.cmp64_mem(S0, CTX, place!(last));
+                    self.a.jump_if(Cond::Above, l);
+                    self.a.load(Width::W64, S1, CTX, place!(entries));
+                    self.a.load(Width::W64, S1, S1, f as i32 * 8);
+                    self.a.cmp64_zero(S1);
+                    self.a.jump_if(Cond::Eq, l);
+                    for k in 0..params as i32 {
+                        self.a.load(Width::W64, S0, REGS, (base as i32 + k) * 8);
+                        self.a.store(Width::W64, S0, REGS, k * 8);
+                    }
+                    self.a.jump_to(S1);
+                    return Some(());
+                }
+                // The first registers are where results belong.
+                RetMany { s, n } if n <= 8 => {
+                    self.spill(self.live[i] & !self.synced);
+                    for k in 0..n as i32 {
+                        self.a.load(Width::W64, S0, REGS, (s as i32 + k) * 8);
+                        self.a.store(Width::W64, S0, REGS, k * 8);
+                    }
+                    self.ret();
+                    return Some(());
+                }
                 _ => {
                     self.pass(i);
                     return Some(());
@@ -1673,20 +1856,32 @@ impl<'a> Comp<'a> {
                 }
             }
             MoveV { d, s } => {
-                self.a.load(Width::W64, S0, REGS, s as i32 * 8);
-                self.a.load(Width::W64, S1, REGS, s as i32 * 8 + 8);
-                self.a.store(Width::W64, S0, REGS, d as i32 * 8);
-                self.a.store(Width::W64, S1, REGS, d as i32 * 8 + 8);
+                let to = self.dstv(d, X0);
+                let f = self.getv(s, to);
+                self.putv(d, f);
             }
             Const { d, v } => self.constant(d, v as u64),
             ConstS { d, v } => self.constant(d, v as i64 as u64),
             ConstP { d, i } => self.constant(d, self.m.pool[i as usize]),
             ConstV { d, i } => {
-                for k in 0..2 {
-                    self.a.imm(S0, self.m.pool[i as usize + k]);
-                    self.a
-                        .store(Width::W64, S0, REGS, (d as i32 + k as i32) * 8);
-                }
+                let to = self.dstv(d, X0);
+                self.a.vimm(to, self.wide(i as usize));
+                self.putv(d, to);
+            }
+            SelectV { d, a, b } => {
+                let Some(More { x: c, .. }) = self.more(i) else {
+                    return None;
+                };
+                let done = self.a.label();
+                let c = self.get(c, S2);
+                self.a.cmp32_imm(c, 0);
+                let x = self.getv(a, X0);
+                self.a.vmov(X0, x);
+                self.a.jump_if(Cond::Ne, done);
+                let y = self.getv(b, X0);
+                self.a.vmov(X0, y);
+                self.a.bind(done);
+                self.putv(d, X0);
             }
             Select { d, a, b } => {
                 let Some(More { x: c, .. }) = self.more(i) else {
@@ -2021,17 +2216,14 @@ impl<'a> Comp<'a> {
             Store64 { a, s, off } => self.store(i, Width::W64, a, s, off as i32),
             LoadV { d, a, off } => {
                 let x = self.address(i, a, off as i32, 16);
-                self.a.load_x(Width::W64, true, S1, MEM, x, off as i32);
-                self.a.load_x(Width::W64, true, S2, MEM, x, off as i32 + 8);
-                self.a.store(Width::W64, S1, REGS, d as i32 * 8);
-                self.a.store(Width::W64, S2, REGS, d as i32 * 8 + 8);
+                let to = self.dstv(d, X0);
+                self.a.vload_x(to, MEM, x, off as i32);
+                self.putv(d, to);
             }
             StoreV { a, s, off } => {
                 let x = self.address(i, a, off as i32, 16);
-                self.a.load(Width::W64, S1, REGS, s as i32 * 8);
-                self.a.load(Width::W64, S2, REGS, s as i32 * 8 + 8);
-                self.a.store_x(Width::W64, S1, MEM, x, off as i32);
-                self.a.store_x(Width::W64, S2, MEM, x, off as i32 + 8);
+                let f = self.getv(s, X0);
+                self.a.vstore_x(f, MEM, x, off as i32);
             }
             MemorySize { d, .. } => {
                 self.a.load(Width::W64, S0, CTX, place!(size));
@@ -2048,17 +2240,14 @@ impl<'a> Comp<'a> {
             }
             GlobalGetV { d, i } => {
                 self.a.load(Width::W64, S1, CTX, place!(globals));
-                for k in 0..2 {
-                    self.a.load(Width::W64, S0, S1, (i as i32 + k) * 8);
-                    self.a.store(Width::W64, S0, REGS, (d as i32 + k) * 8);
-                }
+                let to = self.dstv(d, X0);
+                self.a.vload(to, S1, i as i32 * 8);
+                self.putv(d, to);
             }
             GlobalSetV { s, i } => {
                 self.a.load(Width::W64, S1, CTX, place!(globals));
-                for k in 0..2 {
-                    self.a.load(Width::W64, S0, REGS, (s as i32 + k) * 8);
-                    self.a.store(Width::W64, S0, S1, (i as i32 + k) * 8);
-                }
+                let f = self.getv(s, X0);
+                self.a.vstore(f, S1, i as i32 * 8);
             }
             SharedGet { i: k, .. } | SharedSet { i: k, .. } if self.known.wide[k as usize] => {
                 self.pass(i);
@@ -2099,6 +2288,117 @@ impl<'a> Comp<'a> {
                     self.load(i, w, wide, d, a, off);
                 }
             }
+            MemV { op, d, a } => {
+                let [Some(More { v, .. }), Some(More { x: from, v: lane })] = self.both(i) else {
+                    return None;
+                };
+                let off = i32::try_from(self.m.pool[v as usize]).unwrap_or(i32::MAX);
+                if self.m.memories[0].wide || off > i32::MAX - 16 {
+                    self.pass(i);
+                    return Some(());
+                }
+                self.vector_memory(i, op, (d, a), (from, lane as u8), off);
+            }
+            V1 { .. }
+            | V2 { .. }
+            | V3 { .. }
+            | Relaxed2 { .. }
+            | Relaxed3 { .. }
+            | VLane { .. }
+            | Shuffle { .. } => self.vector(op, self.more(i)),
+            I31 { d, s } => {
+                let x = self.get(s, S0);
+                self.a.op32_imm(Alu::And, S0, x, 0x7fff_ffff);
+                self.a.imm(S1, refs::i31(0));
+                self.a.op64(Alu::Or, S0, S0, S1);
+                self.put(d, S0);
+            }
+            I31Get { d, s, signed } => {
+                let l = self.leave(ONCE, i);
+                let x = self.get(s, S0);
+                self.a.mov(S1, x);
+                self.a.shr64(S1, 32);
+                self.a.cmp32_imm(S1, (refs::i31(0) >> 32) as i32);
+                self.a.jump_if(Cond::Ne, l);
+                self.a.mov32(S0, x);
+                if signed {
+                    self.a.shift_imm(false, Sh::Left, S0, S0, 1);
+                    self.a.shift_imm(false, Sh::Signed, S0, S0, 1);
+                }
+                self.put(d, S0);
+            }
+            StructGet { d, s, i: k } => {
+                self.fields(i, s, k + 1, false);
+                self.from_memory(d, S2, k as i32 * 8);
+            }
+            StructSet { s, v, i: k } => {
+                self.fields(i, s, k + 1, true);
+                self.to_memory(v, S2, k as i32 * 8);
+            }
+            StructGetV { d, s, i: k } => {
+                self.fields(i, s, k + 2, false);
+                let to = self.dstv(d, X0);
+                self.a.vload(to, S2, k as i32 * 8);
+                self.putv(d, to);
+            }
+            StructSetV { s, v, i: k } => {
+                self.fields(i, s, k + 2, true);
+                let f = self.getv(v, X0);
+                self.a.vstore(f, S2, k as i32 * 8);
+            }
+            ArrayLen { d, s } => {
+                let l = self.leave(ONCE, i);
+                self.object(s, ARRAY, l);
+                self.from_memory(d, S2, array_len());
+            }
+            ArrayGet { size, d, s, i: k } => {
+                let x = self.items(i, s, k, size, false);
+                if let (Home::F(f), 2 | 3) = (self.homes[d as usize], size) {
+                    self.a.fload_x(size == 3, f, S2, x, 0);
+                    self.changed(d);
+                } else {
+                    let to = self.dst(d, S0);
+                    self.a.load_x(part(size), false, to, S2, x, 0);
+                    self.put(d, to);
+                }
+            }
+            ArraySet { size, s, i: k, v } => {
+                let x = self.items(i, s, k, size, true);
+                if let (Home::F(f), 2 | 3) = (self.homes[v as usize], size) {
+                    self.a.fstore_x(size == 3, f, S2, x, 0);
+                } else {
+                    let g = self.get(v, S1);
+                    self.a.store_x(part(size), g, S2, x, 0);
+                }
+            }
+            Test { d, s } => {
+                let (yes, no, done) = (self.a.label(), self.a.label(), self.a.label());
+                self.is_type(s, self.more(i), yes, no);
+                self.a.bind(yes);
+                self.a.imm(S0, 1);
+                self.a.jump(done);
+                self.a.bind(no);
+                self.a.imm(S0, 0);
+                self.a.bind(done);
+                self.put(d, S0);
+            }
+            Cast { s } => {
+                let yes = self.a.label();
+                let l = self.leave(ONCE, i);
+                self.is_type(s, self.more(i), yes, l);
+                self.a.bind(yes);
+            }
+            BrCast { s, .. } | BrCastFail { s, .. } => {
+                let (there, on) = (self.a.label(), self.a.label());
+                if let BrCast { .. } = op {
+                    self.is_type(s, self.more(i), there, on);
+                } else {
+                    self.is_type(s, self.more(i), on, there);
+                }
+                self.a.bind(there);
+                self.go(i, to);
+                self.a.bind(on);
+            }
             NotNull { s } => {
                 let l = self.leave(ONCE, i);
                 let x = self.get(s, S0);
@@ -2109,6 +2409,109 @@ impl<'a> Comp<'a> {
             _ => unreachable!("one that isn't done here"),
         }
         Some(())
+    }
+
+    /// Go to `no` unless a reference is to an object of this kind. Then that
+    /// is at S2, and what the heap has of it at S1.
+    fn object(&mut self, s: S, kind: u8, no: Label) {
+        let x = self.get(s, S0);
+        self.a.mov(S1, x);
+        self.a.shr64(S1, 32);
+        self.a
+            .cmp32_imm(S1, (refs::object(crate::value::ObjId(0)) >> 32) as i32);
+        self.a.jump_if(Cond::Ne, no);
+        self.a.mov32(S1, x);
+        self.a.load(Width::W64, S2, CTX, place!(objects));
+        self.a.object(S1, S2, S1);
+        self.a.load(Width::U8, S2, S1, OBJ_KIND);
+        self.a.cmp32_imm(S2, KIND_WASM as i32);
+        self.a.jump_if(Cond::Ne, no);
+        self.a.load(Width::W64, S2, S1, OBJ_KIND + 8);
+        self.a.load(Width::U8, S0, S2, 0);
+        self.a.cmp32_imm(S0, kind as i32);
+        self.a.jump_if(Cond::Ne, no);
+    }
+    /// It will be written to: the collector has to know if it is old. The
+    /// interpreter tells it.
+    fn note(&mut self, l: Label) {
+        self.a.load(Width::U16, S0, S1, OBJ_FLAGS);
+        let both = (flag::MARK | flag::NOTED) as i32;
+        self.a.op32_imm(Alu::And, S0, S0, both);
+        self.a.cmp32_imm(S0, flag::MARK as i32);
+        self.a.jump_if(Cond::Eq, l);
+    }
+    /// The fields of a struct that has at least `n` are at S2 then.
+    fn fields(&mut self, i: usize, s: S, n: u16, write: bool) {
+        let l = self.leave(ONCE, i);
+        self.object(s, STRUCT, l);
+        self.a.cmp_mem_imm(S2, struct_len(), n as i32);
+        self.a.jump_if(Cond::Below, l);
+        if write {
+            self.note(l);
+        }
+        self.a.load(Width::W64, S2, S2, struct_fields());
+    }
+    /// The elements of an array are at S2 then, and how far from there one
+    /// that it has is comes back.
+    fn items(&mut self, i: usize, s: S, k: S, size: u8, write: bool) -> G {
+        let l = self.leave(ONCE, i);
+        self.object(s, ARRAY, l);
+        self.a.load(Width::U8, S0, S2, array_size());
+        self.a.cmp32_imm(S0, size as i32);
+        self.a.jump_if(Cond::Ne, l);
+        if write && size == 3 {
+            self.note(l);
+        }
+        let x = self.get(k, S0);
+        self.a.cmp64_mem(x, S2, array_len());
+        self.a.jump_if(Cond::AboveEq, l);
+        self.a.load(Width::W64, S2, S2, array_items());
+        if size == 0 {
+            return x;
+        }
+        self.a.shift_imm(true, Sh::Left, S0, x, size);
+        S0
+    }
+    /// Go to `yes` if a reference is to an object of a type that a module
+    /// has defined, else to `no`.
+    fn is_type(&mut self, s: S, more: Option<Op>, yes: Label, no: Label) {
+        let Some(Op::More { x: null, v: ty }) = more else {
+            unreachable!("a type");
+        };
+        let x = self.get(s, S0);
+        self.a.cmp64_zero(x);
+        self.a.jump_if(Cond::Eq, if null != 0 { yes } else { no });
+        let known = &self.types.all[ty as usize];
+        let kind = match known.def.comp {
+            types::Comp::Struct(_) => STRUCT,
+            types::Comp::Array(_) => ARRAY,
+            types::Comp::Func(_) => FUNC,
+        };
+        self.object(s, kind, no);
+        let at = if kind == FUNC {
+            func_type()
+        } else {
+            wasm_type()
+        };
+        self.a.load(Width::W32, S0, S2, at);
+        self.a.cmp32_imm(S0, ty as i32);
+        self.a.jump_if(Cond::Eq, yes);
+        if known.def.fin {
+            return self.a.jump(no);
+        }
+        // It is in the list of types above that of the object.
+        let depth = known.depth() as i32;
+        self.a
+            .op64_imm(Alu::Mul, S0, S0, size_of::<types::Known>() as i32);
+        self.a.load(Width::W64, S1, CTX, place!(types));
+        self.a.add64(S1, S0);
+        let chain = types::Known::CHAIN_AT as i32;
+        self.a.cmp_mem_imm(S1, chain + 8, depth);
+        self.a.jump_if(Cond::BelowEq, no);
+        self.a.load(Width::W64, S1, S1, chain);
+        self.a.cmp_mem_imm(S1, depth * 4, ty as i32);
+        self.a.jump_if(Cond::Eq, yes);
+        self.a.jump(no);
     }
 
     fn from_memory(&mut self, d: S, b: G, off: i32) {
@@ -2153,14 +2556,194 @@ impl<'a> Comp<'a> {
     }
 
     /// Have the engine do it, without leaving.
+    /// 128 bits from the pool.
+    fn wide(&self, i: usize) -> u128 {
+        self.m.pool[i] as u128 | (self.m.pool[i + 1] as u128) << 64
+    }
+
+    fn vector(&mut self, op: Op, more: Option<Op>) {
+        use Op::*;
+        let (x, v) = match more {
+            Some(More { x, v }) => (x, v),
+            _ => (0, 0),
+        };
+        match op {
+            V1 { op, d, a } if is_number(op) => {
+                let f = self.getv(a, X0);
+                let to = self.dst(d, S0);
+                self.a.v_number(op, to, f);
+                self.put(d, to);
+            }
+            V1 { op, d, a } => {
+                let to = self.dstv(d, X0);
+                match op {
+                    0..=18 => {
+                        let g = self.get(a, S0);
+                        self.a.vsplat(op, to, g);
+                    }
+                    19 | 20 => {
+                        let f = self.getf(a, X0);
+                        self.a.vsplat_f(op == 20, to, f);
+                    }
+                    _ => {
+                        let f = self.getv(a, X0);
+                        self.a.v1(op, to, f);
+                    }
+                }
+                self.putv(d, to);
+            }
+            V2 { op, d, a, b } => {
+                let to = self.dstv(d, X0);
+                let f = self.getv(a, X0);
+                if is_shift(op) {
+                    let n = self.get(b, S0);
+                    self.a.vshift(op, to, f, n);
+                } else {
+                    let y = self.getv(b, X1);
+                    self.a.v2(op, to, f, y);
+                }
+                self.putv(d, to);
+            }
+            Relaxed2 { op, d, a, b } => {
+                let to = self.dstv(d, X0);
+                let (f, y) = (self.getv(a, X0), self.getv(b, X1));
+                match op {
+                    0x00 => self.a.v2(14, to, f, y),
+                    0x0d => self.a.v2(232, to, f, y),
+                    0x0e => self.a.v2(233, to, f, y),
+                    0x0f => self.a.v2(244, to, f, y),
+                    0x10 => self.a.v2(245, to, f, y),
+                    0x11 => self.a.v2(130, to, f, y),
+                    _ => self.a.vdot(to, f, y),
+                }
+                self.putv(d, to);
+            }
+            V3 { d, a, b, .. }
+            | Relaxed3 {
+                op: 0x09..=0x0c,
+                d,
+                a,
+                b,
+            } => {
+                let to = self.dstv(d, X0);
+                let (f, y) = (self.getv(a, X0), self.getv(b, X1));
+                let mask = self.getv(x, XU);
+                self.a.vselect(to, f, y, mask);
+                self.putv(d, to);
+            }
+            Relaxed3 { op, d, a, b } => {
+                let to = self.dstv(d, X0);
+                let (f, y) = (self.getv(a, X0), self.getv(b, X1));
+                // The product, and then the sum with the third.
+                let then = match op {
+                    0x05 | 0x06 => {
+                        self.a.v2(230, X1, f, y);
+                        op - 0x05 + 228
+                    }
+                    0x07 | 0x08 => {
+                        self.a.v2(242, X1, f, y);
+                        op - 0x07 + 240
+                    }
+                    _ => {
+                        self.a.vdot(X1, f, y);
+                        self.a.v1(126, X1, X1);
+                        174
+                    }
+                };
+                let z = self.getv(x, X0);
+                self.a.v2(then, to, z, X1);
+                self.putv(d, to);
+            }
+            VLane { op, d, a, b } => {
+                let f = self.getv(a, X0);
+                if matches!(op, 23 | 26 | 28 | 30 | 32 | 34) {
+                    let g = self.get(x, S1);
+                    let to = self.dstv(d, X0);
+                    self.a.vput(op, to, f, b as u8, g);
+                    self.putv(d, to);
+                } else {
+                    let to = self.dst(d, S0);
+                    self.a.vlane(op, to, f, b as u8);
+                    self.put(d, to);
+                }
+            }
+            Shuffle { d, a } => {
+                let to = self.dstv(d, X0);
+                let (f, y) = (self.getv(a, X0), self.getv(x, X1));
+                self.a.vshuffle(to, f, y, self.wide(v as usize));
+                self.putv(d, to);
+            }
+            _ => unreachable!("{op:?}"),
+        }
+    }
+
+    /// Reading and writing vectors in other ways than whole.
+    fn vector_memory(&mut self, i: usize, op: u8, (d, a): (S, S), (from, lane): (S, u8), off: i32) {
+        let x = self.address(i, a, off, crate::wasm::simd::size(op) as i32);
+        let w = match crate::wasm::simd::size(op) {
+            1 => Width::U8,
+            2 => Width::U16,
+            4 => Width::W32,
+            _ => Width::W64,
+        };
+        match op {
+            11 => {
+                let f = self.getv(d, X0);
+                return self.a.vstore_x(f, MEM, x, off);
+            }
+            88..=91 => {
+                let f = self.getv(d, X0);
+                let op = [22, 25, 27, 29][op as usize - 88];
+                self.a.vlane(op, S1, f, lane);
+                return self.a.store_x(w, S1, MEM, x, off);
+            }
+            _ => {}
+        }
+        let to = self.dstv(d, X0);
+        match op {
+            0 => self.a.vload_x(to, MEM, x, off),
+            1..=6 => {
+                self.a.fload_x(true, X0, MEM, x, off);
+                let op = [135, 137, 167, 169, 199, 201][op as usize - 1];
+                self.a.v1(op, to, X0);
+            }
+            7..=10 => {
+                self.a.load_x(w, false, S1, MEM, x, off);
+                self.a.vsplat(op + 8, to, S1);
+            }
+            84..=87 => {
+                self.a.load_x(w, false, S1, MEM, x, off);
+                let f = self.getv(from, X0);
+                self.a
+                    .vput([23, 26, 28, 30][op as usize - 84], to, f, lane, S1);
+            }
+            _ => self.a.fload_x(op == 93, to, MEM, x, off),
+        }
+        self.putv(d, to);
+    }
+
     fn aid(&mut self, i: usize, op: Op, to: usize) -> Option<()> {
         self.aided = true;
+        // Calls leave no vector where it is.
+        let mut held = self.live[self.next(i)];
+        if target(op).is_some() {
+            held |= self.live[to];
+        }
+        for (k, r) in self.homed.iter().enumerate() {
+            if !matches!(self.homes[*r as usize], Home::V(_)) {
+                held &= !(1 << k);
+            }
+        }
         let (mut read, mut written) = (0, 0);
-        uses(op, self.more(i), |r, u| match u {
-            Get | GetF => read |= self.bit(r),
-            Put | PutF => written |= self.bit(r),
-            _ => {}
+        uses(op, self.both(i), |r, u| match u {
+            Get | GetF | GetV => read |= self.bit(r),
+            Put | PutF | PutV => written |= self.bit(r),
         });
+        held &= !written;
+        read |= held;
+        if let Op::StructNew { .. } | Op::Array { .. } = op {
+            read = self.live[i];
+        }
         self.spill(read & !self.synced);
         self.synced |= read;
         let l = self.leave(ONCE, i);
@@ -2168,6 +2751,7 @@ impl<'a> Comp<'a> {
         self.a.call(self.aids);
         self.a.cmp32_imm(S0, 1);
         self.a.jump_if(Cond::Eq, l);
+        self.fetch(held);
         if let Op::BrCast { .. } | Op::BrCastFail { .. } = op {
             // The comparison is still there.
             self.go_if(i, to, Cond::Above);
@@ -2176,6 +2760,11 @@ impl<'a> Comp<'a> {
         self.synced |= written;
         Some(())
     }
+}
+
+/// An element of `1 << size` bytes.
+fn part(size: u8) -> Width {
+    [Width::U8, Width::U16, Width::W32, Width::W64][size as usize]
 }
 
 fn opposite(c: Cond) -> Cond {

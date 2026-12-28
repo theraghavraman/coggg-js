@@ -110,15 +110,16 @@ impl Vm {
             Some(r) => r.program.clone(),
             None => return o,
         };
-        let part = |r: &Option<(usize, usize)>| match r {
-            Some((a, b)) => Value::Str(s.slice(*a, *b)),
+        let part = |vm: &mut Vm, r: &Option<(usize, usize)>| match r {
+            Some((a, b)) => vm.piece_of(s, *a, *b),
             None => Value::Undefined,
         };
-        let out = self.new_array(c.iter().map(part).collect());
+        let all = c.iter().map(|r| part(self, r)).collect();
+        let out = self.new_array(all);
         let at = c[0].map_or(0, |c| c.0);
         self.def(out, n::INDEX, at, WEC);
         self.def(out, n::INPUT, s.clone(), WEC);
-        let groups = self.group_object(&p, c, |_, r| part(r));
+        let groups = self.group_object(&p, c, part);
         self.def(out, n::GROUPS, groups, WEC);
         if p.flags.indices {
             let pair = |vm: &mut Vm, r: &Option<(usize, usize)>| match r {
@@ -167,15 +168,19 @@ impl Vm {
         if !matches!(last, Value::Num(_)) {
             return false;
         }
-        // Checked again only when something behind it changed.
-        if self.regexp_epoch == self.heap.epoch {
-            return true;
-        }
+        // Another function in its place changes nothing else.
         let exec = match self.heap.find(p, Key::Str(n::EXEC)) {
             Some((slot, _)) => self.heap.obj(p).slots[slot as usize].obj(),
             None => None,
         };
-        let mut usual = exec == Some(self.intr.regexp_exec);
+        if exec != Some(self.intr.regexp_exec) {
+            return false;
+        }
+        // Checked again only when something behind it changed.
+        if self.regexp_epoch == self.heap.epoch {
+            return true;
+        }
+        let mut usual = true;
         for k in [
             n::FLAGS,
             n::GLOBAL,
@@ -573,6 +578,14 @@ fn has_flag(f: &JsStr, c: u8) -> bool {
 }
 
 fn flags_of(vm: &mut Vm, o: ObjId) -> Res<JsStr> {
+    if vm.plain_regexp(o) {
+        if let Some(r) = vm.regexp(o) {
+            // As the getter gives them: in order, whatever it was written as.
+            let mut all = r.flags.units();
+            all.sort_unstable();
+            return Ok(JsStr::from_units(&all));
+        }
+    }
     let f = vm.get(o, n::FLAGS)?;
     vm.to_str(&f)
 }
@@ -604,6 +617,28 @@ fn all_matches(
     Ok(())
 }
 
+/// All matches of an expression that is only a text, with the `g` flag.
+fn all_of_text(vm: &mut Vm, o: ObjId, s: &JsStr, text: &JsStr, out: &mut Vec<Value>) -> Res<()> {
+    vm.put(o, n::LAST_INDEX, 0.into())?;
+    let mut last = None;
+    let mut at = 0;
+    while let Some(i) = vm.find_text(s, text, at, false)? {
+        vm.tick(1)?;
+        if last.is_none() {
+            let first = vm.piece_of(s, i, i + text.len());
+            out.push(first);
+        } else {
+            out.push(out[0].clone());
+        }
+        at = i + text.len();
+        last = Some((i, at));
+    }
+    if let Some(l) = last {
+        vm.note_match(s, |i| if i == 0 { l } else { (0, 0) }, (0, 0));
+    }
+    Ok(())
+}
+
 fn match_(vm: &mut Vm, a: Args) -> Res<Value> {
     let o = this_object(vm, a, "[Symbol.match]")?;
     let v = vm.arg(a, 0);
@@ -611,15 +646,23 @@ fn match_(vm: &mut Vm, a: Args) -> Res<Value> {
     let plain = vm.plain_regexp(o);
     if plain && vm.regexp(o).is_some_and(|r| r.program.flags.global) {
         let mut out = Vec::new();
-        all_matches(vm, o, &s, |_, c| {
-            let (x, y) = c[0].unwrap_or_default();
-            out.push(Value::Str(s.slice(x, y)));
-            Ok(())
-        })?;
+        let fixed = vm.regexp(o).and_then(|r| r.program.fixed.clone());
+        if let Some(text) = fixed {
+            all_of_text(vm, o, &s, &text, &mut out)?;
+        } else {
+            all_matches(vm, o, &s, |vm, c| {
+                let (x, y) = c[0].unwrap_or_default();
+                out.push(vm.piece_of(&s, x, y));
+                Ok(())
+            })?;
+        }
         if out.is_empty() {
             return Ok(Value::Null);
         }
         return Ok(Value::Obj(vm.new_array(out)));
+    }
+    if plain {
+        return run_exec(vm, o, &s);
     }
     let f = flags_of(vm, o)?;
     if !has_flag(&f, b'g') {
@@ -995,13 +1038,13 @@ fn split_plain(vm: &mut Vm, a: Args, o: ObjId, s: &JsStr) -> Res<Value> {
             at = advance(s, x.max(at) as f64, p.flags.full()) as usize;
             continue;
         }
-        out.push(Value::Str(s.slice(from, x)));
+        out.push(vm.piece_of(s, from, x));
         if out.len() >= limit {
             return Ok(Value::Obj(vm.new_array(out)));
         }
         for r in &c[1..] {
             out.push(match r {
-                Some((a, b)) => Value::Str(s.slice(*a, *b)),
+                Some((a, b)) => vm.piece_of(s, *a, *b),
                 None => Value::Undefined,
             });
             if out.len() >= limit {

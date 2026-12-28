@@ -232,11 +232,7 @@ impl Vm {
 
     /// A function object for a function of JavaScript's.
     pub fn func_for(&mut self, sig: u32, js: Value) -> ObjId {
-        self.wasm_object(WasmObj::Func(super::Func {
-            sig,
-            what: Target::Js(js),
-            js: Default::default(),
-        }))
+        self.wasm_object(WasmObj::Func(super::Func::new(sig, Target::Js(js))))
     }
 
     /// An object for a value that isn't one.
@@ -249,13 +245,22 @@ impl Vm {
         if let Some(f) = inst.funcs.borrow()[i as usize] {
             return f;
         }
-        let f = self.wasm_object(WasmObj::Func(super::Func {
-            sig: inst.module.func_types[i as usize],
-            what: Target::Own(inst.clone(), i),
-            js: Default::default(),
-        }));
+        let f = self.wasm_object(WasmObj::Func(super::Func::new(
+            inst.module.func_types[i as usize],
+            Target::Own(inst.clone(), i),
+        )));
         inst.funcs.borrow_mut()[i as usize] = Some(f);
         f
+    }
+
+    /// The object of a function of the instance `me`, if it has one yet.
+    #[cfg(feature = "jit")]
+    pub(crate) fn known_function(&self, me: u32, f: u32) -> Option<u64> {
+        let Some(WasmObj::Instance(i)) = self.wasm(ObjId(me)) else {
+            return None;
+        };
+        let f = i.funcs.borrow()[f as usize]?;
+        Some(refs::object(f))
     }
 
     /// What a table holds for a reference.
@@ -264,14 +269,11 @@ impl Vm {
         let Some(WasmObj::Func(f)) = refs::as_object(r).and_then(|o| self.wasm(o)) else {
             return null;
         };
-        match &f.what {
-            Target::Own(i, n) => Element {
-                r,
-                sig: f.sig,
-                inst: i.me.0,
-                body: n - i.module.imported_funcs,
-            },
-            _ => Element { sig: f.sig, ..null },
+        Element {
+            r,
+            sig: f.sig,
+            inst: f.inst,
+            body: f.body,
         }
     }
 
@@ -772,11 +774,7 @@ impl Vm {
                 None => Target::Js(v),
             },
         };
-        let o = self.wasm_object(WasmObj::Func(super::Func {
-            sig,
-            what,
-            js: Default::default(),
-        }));
+        let o = self.wasm_object(WasmObj::Func(super::Func::new(sig, what)));
         inst.funcs.borrow_mut()[at as usize] = Some(o);
         Ok(())
     }

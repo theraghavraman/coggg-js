@@ -23,6 +23,24 @@ fn stopped(code: &str) -> &'static str {
 }
 
 #[test]
+fn the_host_may_give_more_time() {
+    let mut vm = Vm::new();
+    let ms = |n| Instant::now() + Duration::from_millis(n);
+    let left = std::rc::Rc::new(std::cell::Cell::new(4));
+    let asked = left.clone();
+    vm.limits.until = Some(ms(50));
+    vm.limits.more = Some(std::rc::Rc::new(move || {
+        left.set(left.get() - 1);
+        (left.get() > 0).then(|| ms(50))
+    }));
+    let begun = Instant::now();
+    let r = vm.run_script("for (;;);", "test.js");
+    assert!(matches!(r, Err(Halt::Stop)));
+    assert_eq!((vm.stopped, asked.get()), (Some("too much time"), 0));
+    assert!(begun.elapsed() >= Duration::from_millis(200));
+}
+
+#[test]
 fn endless_programs_end() {
     for code in [
         "for (;;);",
@@ -47,6 +65,14 @@ fn endless_programs_end() {
         "const a = [1, 2, 3]; for (;;) a.forEach(x => a[0] = x);",
         "const m = { valueOf() { return 1; } }; for (let i = 0; i < 2; ) i = m * 1;",
         "function A() { this.a = arguments.length; } for (;;) new A(1, 2);",
+        "const a = new Uint8Array(1 << 25); for (;;) a.fill(1);",
+        "const s = ' '.repeat(1 << 25); for (;;) s.trim();",
+        // Looking for one text in another.
+        "const s = 'x'.repeat(1 << 25); for (;;) s.match(/yz/g);",
+        "const s = 'xy'.repeat(1 << 24); for (;;) s.indexOf('yz');",
+        "const s = 'y'.repeat(1 << 20) + 'x', t = 'y'.repeat(1 << 19); for (;;) s.indexOf(t + 'z');",
+        "const s = 'y'.repeat(1 << 20) + 'x', t = 'y'.repeat(1 << 19); for (;;) s.lastIndexOf('z' + t);",
+        "const s = 'y'.repeat(1 << 20) + 'x', r = RegExp('y'.repeat(20000) + 'z', 'g'); for (;;) s.match(r);",
     ] {
         stopped(code);
     }

@@ -147,6 +147,17 @@ pub struct Types {
     groups: HashMap<Vec<Def>, u32>,
 }
 
+impl Known {
+    /// Where the types above it are listed, for machine code.
+    #[cfg(feature = "jit")]
+    pub(crate) const CHAIN_AT: usize = std::mem::offset_of!(Known, chain);
+
+    /// How many types are above it.
+    pub fn depth(&self) -> usize {
+        self.chain.len() - 1
+    }
+}
+
 impl Types {
     /// The number of the first of a group of types. Those in it name each
     /// other with `REC`.

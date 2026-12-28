@@ -299,7 +299,7 @@ impl Vm {
                     }
                 }
             }
-            Kind::Namespace(m) => return self.namespace_get_own(*m, o, k),
+            Kind::Namespace(m, _) => return self.namespace_get_own(*m, o, k),
             _ => {}
         }
         Ok(self.plain_own(o, k))
@@ -428,7 +428,7 @@ impl Vm {
             if let Kind::Proxy(_) = self.heap.obj(at).kind {
                 return self.proxy_has(at, k);
             }
-            if let Kind::Namespace(m) = self.heap.obj(at).kind {
+            if let Kind::Namespace(m, _) = self.heap.obj(at).kind {
                 if self.namespace_has(m, k) {
                     return Ok(true);
                 }
@@ -496,7 +496,7 @@ impl Vm {
                             }
                         }
                     }
-                    Kind::Namespace(_) => return Ok(false),
+                    Kind::Namespace(..) => return Ok(false),
                     Kind::Wasm(_) => return self.type_error("WebAssembly objects are opaque"),
                     _ => {}
                 }
@@ -691,7 +691,7 @@ impl Vm {
                     }
                 }
             }
-            Kind::Namespace(_) => {
+            Kind::Namespace(..) => {
                 let Some(p) = self.get_own(o, k)? else {
                     return Ok(false);
                 };
@@ -744,6 +744,10 @@ impl Vm {
                 if let Some((slot, _)) = self.heap.find(o, k) {
                     self.heap.obj_mut(o).slots[slot as usize] = v;
                     self.heap.set_attrs(o, k, attrs);
+                    if attrs & ACC != 0 {
+                        // Who has seen the getter before must look again.
+                        self.heap.changed(o);
+                    }
                 }
             }
             _ => self.add_plain(o, k, v, attrs),
@@ -863,7 +867,7 @@ impl Vm {
         if let TypedKey::Outside = self.typed_key(o, k) {
             return Ok(true);
         }
-        if let Kind::Namespace(m) = self.heap.obj(o).kind {
+        if let Kind::Namespace(m, _) = self.heap.obj(o).kind {
             if self.namespace_has(m, k) {
                 return Ok(false);
             }
@@ -911,7 +915,7 @@ impl Vm {
                 let len = self.typed_len(t).unwrap_or(0);
                 out.extend((0..len as u32).map(Key::Idx));
             }
-            Kind::Namespace(m) => return self.namespace_keys(*m, o),
+            Kind::Namespace(m, _) => return self.namespace_keys(*m, o),
             _ => {}
         }
         out.extend(self.heap.elem_keys(o).iter().map(|k| Key::Idx(k.0)));
@@ -1005,7 +1009,7 @@ impl Vm {
         if self.heap.proto_of(o) == proto {
             return Ok(true);
         }
-        let fixed = matches!(self.heap.obj(o).kind, Kind::Namespace(_));
+        let fixed = matches!(self.heap.obj(o).kind, Kind::Namespace(..));
         if self.heap.has_flag(o, flag::FIXED) || fixed || o == self.heap.proto(P::Object) {
             return Ok(false);
         }

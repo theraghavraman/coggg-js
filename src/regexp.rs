@@ -1178,6 +1178,8 @@ pub struct Program {
     pub(crate) first: Option<Set>,
     /// It can only match at the start.
     pub(crate) anchored: bool,
+    /// The text it means, if it is only that.
+    pub(crate) fixed: Option<JsStr>,
     /// Machine code for text of 8 and of 16 bits.
     #[cfg(feature = "jit")]
     native: [crate::jit::re::Native; 2],
@@ -1427,6 +1429,7 @@ pub fn compile(body: &JsStr, flags: &JsStr) -> Res<Program> {
         _ => None,
     };
     Ok(Program {
+        fixed: fixed_text(&c.ops, flags),
         ops: c.ops,
         flags,
         groups: groups + 1,
@@ -1437,6 +1440,20 @@ pub fn compile(body: &JsStr, flags: &JsStr) -> Res<Program> {
         #[cfg(feature = "jit")]
         native: Default::default(),
     })
+}
+
+/// The text an expression means, if it is only that.
+fn fixed_text(ops: &[Op], flags: Flags) -> Option<JsStr> {
+    let (Op::Match, all) = ops.split_last()? else {
+        return None;
+    };
+    let one = |o: &Op| match o {
+        Op::One(One::Char(c), false) => u16::try_from(*c).ok(),
+        _ => None,
+    };
+    let text: Option<Vec<u16>> = all.iter().map(one).collect();
+    let text = text.filter(|t| !t.is_empty() && !flags.full() && !flags.sticky)?;
+    Some(JsStr::from_units(&text))
 }
 
 // ---- matching ----

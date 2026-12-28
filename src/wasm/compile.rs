@@ -2265,11 +2265,12 @@ impl<'a, 'b> Compiler<'a, 'b> {
                 let e = self.pop(null(t))?;
                 let (s, i) = (self.reg(&e), self.reg(&i));
                 let ty = f.ty.unpacked();
+                let size = f.ty.bytes().trailing_zeros() as u8;
                 self.make(ty, |d| {
                     if ty == Ty::V128 {
                         Op::ArrayGetV { d, s, i }
                     } else {
-                        Op::ArrayGet { d, s, i }
+                        Op::ArrayGet { size, d, s, i }
                     }
                 });
                 self.signed(f.ty, op == 12);
@@ -2286,7 +2287,8 @@ impl<'a, 'b> Compiler<'a, 'b> {
                 self.emit(if ty == Ty::V128 {
                     Op::ArraySetV { s, i, v }
                 } else {
-                    Op::ArraySet { s, i, v }
+                    let size = f.ty.bytes().trailing_zeros() as u8;
+                    Op::ArraySet { size, s, i, v }
                 });
             }
             15 => {

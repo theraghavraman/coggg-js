@@ -29,11 +29,11 @@ pub const JUMP: usize = 4;
 
 /// For this file's own use: two registers that nothing is kept in, and one
 /// for numbers with a point. As an address, 31 is the stack; else it is 0.
-const T0: G = 16;
-const T1: G = 17;
+pub(super) const T0: G = 16;
+pub(super) const T1: G = 17;
 const TF: F = 31;
 const SP: G = 31;
-const ZERO: G = 31;
+pub(super) const ZERO: G = 31;
 const LINK: G = 30;
 
 // What is to be put in later: how far a jump, a jump on a condition, or a
@@ -41,6 +41,7 @@ const LINK: G = 30;
 const FAR: u8 = 0;
 const NEAR: u8 = 1;
 const PLACE: u8 = 2;
+const FAR_PLACE: u8 = 3;
 
 const EQ: u32 = 0;
 const NE: u32 = 1;
@@ -51,10 +52,10 @@ impl Asm {
         self.buf.extend(v.to_le_bytes());
     }
     /// An instruction with three registers.
-    fn rrr(&mut self, op: u32, d: u8, a: u8, b: u8) {
+    pub(super) fn rrr(&mut self, op: u32, d: u8, a: u8, b: u8) {
         self.op(op | (b as u32) << 16 | (a as u32) << 5 | d as u32);
     }
-    fn rr(&mut self, op: u32, d: u8, a: u8) {
+    pub(super) fn rr(&mut self, op: u32, d: u8, a: u8) {
         self.op(op | (a as u32) << 5 | d as u32);
     }
 
@@ -98,7 +99,7 @@ impl Asm {
     }
     /// Read or write memory: `op` is the instruction with a place that is
     /// counted in its own size, `size` the power of two that this is.
-    fn memory(&mut self, op: u32, size: u32, r: u8, b: G, off: i32) {
+    pub(super) fn memory(&mut self, op: u32, size: u32, r: u8, b: G, off: i32) {
         let unit = 1 << size;
         if off >= 0 && off % unit == 0 && off / unit < 4096 {
             self.op(op | ((off / unit) as u32) << 10 | (b as u32) << 5 | r as u32);
@@ -315,6 +316,11 @@ impl Asm {
         self.op(op);
     }
     fn near(&mut self, code: u32, t: Label) {
+        if self.far {
+            // If it isn't so, over a jump that reaches everywhere.
+            self.op(0x5400_0000 | 2 << 5 | code ^ 1);
+            return self.jump(t);
+        }
         self.fix(t, NEAR, 0x5400_0000 | code);
     }
     pub fn jump_if(&mut self, c: Cond, t: Label) {
@@ -337,6 +343,13 @@ impl Asm {
         self.rr(0xD65F_0000, 0, LINK);
     }
     pub fn address(&mut self, d: G, t: Label) {
+        if self.far {
+            // Where this is, and how far it is from there.
+            self.fix(t, FAR_PLACE, 0x1000_0000 | d as u32);
+            self.op(0x5280_0000 | T1 as u32);
+            self.op(0x72A0_0000 | T1 as u32);
+            return self.rrr(0x8B20_C000, d, d, T1);
+        }
         self.fix(t, PLACE, 0x1000_0000 | d as u32);
     }
     pub fn set_if(&mut self, d: G, c: Cond) {
@@ -545,16 +558,28 @@ impl Asm {
 
     pub(super) fn reaches(at: u32, kind: u8, t: u32) -> bool {
         let far = t as i64 - at as i64;
-        let most = if kind == FAR { 1 << 27 } else { 1 << 20 };
+        let most = match kind {
+            FAR => 1 << 27,
+            FAR_PLACE => 1 << 31,
+            _ => 1 << 20,
+        };
         (-most..most).contains(&far)
     }
     pub(super) fn patch(&mut self, at: u32, kind: u8, target: u32) {
         let far = target.wrapping_sub(at);
+        if kind == FAR_PLACE {
+            self.put(at + 4, (far & 0xFFFF) << 5);
+            return self.put(at + 8, (far >> 16) << 5);
+        }
         let bits = match kind {
             FAR => far >> 2 & 0x03FF_FFFF,
             NEAR => (far >> 2 & 0x7_FFFF) << 5,
             _ => (far & 3) << 29 | (far >> 2 & 0x7_FFFF) << 5,
         };
+        self.put(at, bits);
+    }
+    /// Add what was missing in an instruction.
+    fn put(&mut self, at: u32, bits: u32) {
         let at = at as usize;
         let old = [0, 1, 2, 3].map(|i| self.buf[at + i]);
         let new = u32::from_le_bytes(old) | bits;

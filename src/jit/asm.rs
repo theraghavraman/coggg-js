@@ -106,6 +106,9 @@ pub struct Asm {
     labels: Vec<u32>,
     /// Where an address is still missing: place, label, and what kind.
     pub(super) fixups: Vec<(u32, u32, u8)>,
+    /// The code is long: jumps on a condition may have to go further than
+    /// they can on some processors.
+    pub far: bool,
 }
 
 impl Asm {

@@ -247,8 +247,9 @@ impl Vm {
                 ($t:expr) => {{
                     let t = $t as usize;
                     if t < pc {
+                        let long = pc - t;
                         pc = t;
-                        pause!(code.jit.round());
+                        pause!(code.jit.round(long));
                     } else {
                         pc = t;
                         continue;
@@ -3195,7 +3196,7 @@ impl Vm {
         let (Value::Obj(id), Value::Sym(s)) = (o, k) else {
             return self.private_error(k, "read");
         };
-        let Some((slot, _)) = self.heap.find(*id, Key::Sym(*s)) else {
+        let Some(slot) = self.heap.private_place(*id, *s) else {
             return self.private_error(k, "read");
         };
         match self.heap.obj(*id).slots[slot as usize].clone() {
@@ -3214,7 +3215,10 @@ impl Vm {
         let (Value::Obj(id), Value::Sym(s)) = (o, k) else {
             return self.private_error(k, "write");
         };
-        let Some((slot, attrs)) = self.heap.find(*id, Key::Sym(*s)) else {
+        let Err(v) = self.heap.set_private(*id, *s, v) else {
+            return Ok(());
+        };
+        let Some((slot, _)) = self.heap.find(*id, Key::Sym(*s)) else {
             return self.private_error(k, "write");
         };
         let name = |vm: &mut Vm| vm.key_text(Key::Sym(*s));
@@ -3227,12 +3231,8 @@ impl Vm {
                 }
             };
         }
-        if attrs & W == 0 {
-            let name = name(self);
-            return self.type_error(&format!("Private method '{name}' is not writable"));
-        }
-        self.heap.obj_mut(*id).slots[slot as usize] = v;
-        Ok(())
+        let name = name(self);
+        self.type_error(&format!("Private method '{name}' is not writable"))
     }
 
     fn add_private(&mut self, o: ObjId, k: SymId, v: Value, attrs: u8) -> Res<()> {
@@ -3242,7 +3242,7 @@ impl Vm {
         if self.heap.has_flag(o, flag::FIXED) && !self.is_proxy(o) {
             return self.type_error("Cannot define private field, object is not extensible");
         }
-        self.heap.add(o, Key::Sym(k), v, attrs);
+        self.heap.add_private(o, k, v, attrs);
         Ok(())
     }
 
@@ -3838,13 +3838,18 @@ impl Vm {
         let mut f = self.frames.pop().expect("a frame");
         f.back = 0;
         let size = f.code.registers as usize;
-        let mut registers = Vec::with_capacity(size);
-        let base = f.base as usize;
-        for v in &mut self.stack[base..base + size] {
-            registers.push(std::mem::take(v));
+        let known = f.co();
+        // The room it had the last time it waited.
+        let mut registers = known
+            .and_then(|c| self.coroutine(c))
+            .map_or_else(Vec::new, |c| std::mem::take(&mut c.registers));
+        if registers.capacity() < size {
+            registers.reserve_exact(size);
+            self.heap.bytes += size * 16;
         }
-        self.heap.bytes += size * 16;
-        let co = match f.co() {
+        let base = f.base as usize;
+        registers.extend(self.stack[base..base + size].iter_mut().map(std::mem::take));
+        let co = match known {
             Some(c) => c,
             None => {
                 let c = Coroutine {
@@ -3925,13 +3930,17 @@ impl Vm {
         let Some(mut f) = c.frame.take() else {
             return Ok(Value::Undefined);
         };
-        let registers = std::mem::take(&mut c.registers);
+        let mut registers = std::mem::take(&mut c.registers);
         c.running = true;
         let fresh = std::mem::replace(&mut c.fresh, false);
         let at = self.sp + 1;
         self.reserve(at + 2 * WINDOW)?;
-        for (i, r) in registers.into_iter().enumerate() {
-            self.stack[at + i] = r;
+        let to = &mut self.stack[at..at + registers.len()];
+        for (to, r) in to.iter_mut().zip(registers.drain(..)) {
+            *to = r;
+        }
+        if let Some(c) = self.coroutine(co) {
+            c.registers = registers;
         }
         f.base = at as u32;
         f.flags |= ENTRY;
@@ -3960,6 +3969,10 @@ impl Vm {
         self.sp = old;
         if let Some(c) = self.coroutine(co) {
             c.running = false;
+            if c.frame.is_none() {
+                // It is done and needs no room any more.
+                c.registers = Vec::new();
+            }
         }
         r
     }
@@ -4154,6 +4167,18 @@ pub mod stats {
             let line = source.map_or(0, |s| s.place(code.place(pc)).0);
             let op = format!("{:?}", code.ops[pc]);
             ALL.with_borrow_mut(|a| *a.asked.entry((how, op, line)).or_default() += 1);
+        }
+    }
+
+    /// The same for WebAssembly: by kind of instruction, for all modules.
+    pub fn asked_wasm(how: &'static str, op: crate::wasm::code::Op) {
+        if ON.with(|x| *x) {
+            let op = format!("{op:?}");
+            let name = match op.split_once(" { op: ") {
+                Some((a, b)) => format!("{a} {}", b.split(',').next().unwrap_or("")),
+                None => op.split(' ').next().unwrap_or("").to_string(),
+            };
+            ALL.with_borrow_mut(|a| *a.asked.entry((how, name, 0)).or_default() += 1);
         }
     }
 

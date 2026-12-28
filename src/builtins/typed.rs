@@ -523,7 +523,11 @@ fn this_typed(vm: &mut Vm, a: Args, name: &str) -> Res<(ObjId, Typed)> {
 fn valid(vm: &mut Vm, a: Args, name: &str) -> Res<(ObjId, Typed, usize)> {
     let (o, t) = this_typed(vm, a, name)?;
     match vm.typed_len(&t) {
-        Some(len) => Ok((o, t, len)),
+        Some(len) => {
+            // Most go through all of it.
+            vm.tick((len >> 16) as u32)?;
+            Ok((o, t, len))
+        }
         None => detached(vm),
     }
 }
@@ -1082,6 +1086,7 @@ fn set(vm: &mut Vm, a: Args) -> Res<Value> {
         let Some(count) = vm.typed_len(&from) else {
             return detached(vm);
         };
+        vm.tick((count >> 16) as u32)?;
         if from.elem.is_big() != t.elem.is_big() {
             return vm.type_error("Cannot mix BigInt and other types, use explicit conversions");
         }
@@ -1640,6 +1645,58 @@ fn view_place(vm: &mut Vm, t: &Typed, at: usize, size: usize) -> Res<usize> {
         return vm.range_error("Offset is outside the bounds of the DataView");
     }
     Ok(t.offset + at)
+}
+
+#[cfg(feature = "jit")]
+impl Vm {
+    /// What a method `f` of `DataView` reads or writes in the usual case:
+    /// the kind of number, the buffer and the place in it.
+    fn view_quickly(&self, f: ObjId, view: ObjId, at: f64) -> Option<(Elem, ObjId, usize)> {
+        let Kind::Native(x) = &self.heap.obj(f).kind else {
+            return None;
+        };
+        let e = Elem::ALL[x.data.first()?.num()? as usize];
+        let Kind::View(t) = &self.heap.obj(view).kind else {
+            return None;
+        };
+        let i = at as usize;
+        if i as f64 != at || i.checked_add(e.size())? > self.typed_len(t)? {
+            return None;
+        }
+        Some((e, t.buffer, t.offset + i))
+    }
+    /// `None` if it isn't as usual.
+    pub(crate) fn view_read(&self, f: ObjId, o: ObjId, at: f64, little: bool) -> Option<Value> {
+        let (e, buffer, at) = self.view_quickly(f, o, at)?;
+        let mut b = [0; 8];
+        let b = &mut b[..e.size()];
+        b.copy_from_slice(self.buffer(buffer)?.data.get(at..at + e.size())?);
+        if !little {
+            b.reverse();
+        }
+        Some(read_elem(b, e))
+    }
+    pub(crate) fn view_write(
+        &mut self,
+        f: ObjId,
+        o: ObjId,
+        at: f64,
+        v: f64,
+        little: bool,
+    ) -> Option<()> {
+        let (e, buffer, at) = self.view_quickly(f, o, at)?;
+        if matches!(e, Elem::I64 | Elem::U64) {
+            return None;
+        }
+        let mut b = elem_bytes(&Value::Num(v), e);
+        let b = &mut b[..e.size()];
+        if !little {
+            b.reverse();
+        }
+        let all = &mut self.buffer_mut(buffer)?.data;
+        all.get_mut(at..at + b.len())?.copy_from_slice(b);
+        Some(())
+    }
 }
 
 fn view_get(vm: &mut Vm, a: Args) -> Res<Value> {

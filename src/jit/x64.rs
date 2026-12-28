@@ -31,13 +31,16 @@ impl Asm {
     fn u8(&mut self, b: u8) {
         self.buf.push(b);
     }
+    pub(super) fn byte(&mut self, b: u8) {
+        self.u8(b);
+    }
     fn u32(&mut self, v: u32) {
         self.buf.extend(v.to_le_bytes());
     }
 
     /// `op` with a register and a register or memory. `op`: up to three
     /// bytes, the last one first; `pre`: a byte that goes before all.
-    fn rr(&mut self, pre: u8, w: bool, op: &[u8], reg: u8, rm: u8, byte: bool) {
+    pub(super) fn rr(&mut self, pre: u8, w: bool, op: &[u8], reg: u8, rm: u8, byte: bool) {
         if pre != 0 {
             self.u8(pre);
         }
@@ -49,7 +52,7 @@ impl Asm {
         self.u8(0xC0 | (reg & 7) << 3 | (rm & 7));
     }
     #[allow(clippy::too_many_arguments)]
-    fn rm(&mut self, pre: u8, w: bool, op: &[u8], reg: u8, b: G, off: i32, byte: bool) {
+    pub(super) fn rm(&mut self, pre: u8, w: bool, op: &[u8], reg: u8, b: G, off: i32, byte: bool) {
         if pre != 0 {
             self.u8(pre);
         }
@@ -622,7 +625,17 @@ impl Asm {
 impl Asm {
     /// A register and memory at `b + i + off`. `i` isn't the stack.
     #[allow(clippy::too_many_arguments)]
-    fn rx(&mut self, pre: u8, w: bool, op: &[u8], reg: u8, b: G, i: G, off: i32, byte: bool) {
+    pub(super) fn rx(
+        &mut self,
+        pre: u8,
+        w: bool,
+        op: &[u8],
+        reg: u8,
+        b: G,
+        i: G,
+        off: i32,
+        byte: bool,
+    ) {
         if pre != 0 {
             self.u8(pre);
         }

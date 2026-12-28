@@ -11,7 +11,7 @@ pub struct CodeJit;
 
 impl CodeJit {
     #[inline(always)]
-    pub fn round(&self) -> bool {
+    pub fn round(&self, _: usize) -> bool {
         false
     }
     #[inline(always)]
@@ -53,6 +53,7 @@ impl Vm {
         Ok(Flow::Reload)
     }
     pub(crate) fn unpin(&mut self) {}
+    pub(crate) fn drop_circles(&mut self) {}
     #[inline(always)]
     pub(crate) fn call_quick(&mut self, _: ObjId, _: usize, _: usize) -> Option<Res<Value>> {
         None

@@ -29,10 +29,60 @@ const MOST_MORE: usize = 1500;
 /// of getters.
 const LAST: usize = 246;
 
+/// The code of a function that machine code is about. What is made of a
+/// function belongs to its code, so that isn't held by it: neither would ever
+/// go.
+#[derive(Debug)]
+pub struct About {
+    code: std::mem::ManuallyDrop<Rc<Code>>,
+    held: bool,
+}
+
+impl From<Rc<Code>> for About {
+    fn from(code: Rc<Code>) -> About {
+        About {
+            code: std::mem::ManuallyDrop::new(code),
+            held: true,
+        }
+    }
+}
+
+impl std::ops::Deref for About {
+    type Target = Rc<Code>;
+    fn deref(&self) -> &Rc<Code> {
+        &self.code
+    }
+}
+
+impl About {
+    /// The code, unless this is part of it and doesn't count.
+    pub fn held(&self) -> Option<&Rc<Code>> {
+        self.held.then_some(&*self.code)
+    }
+    /// From here on this is part of `owner`.
+    pub fn belongs_to(&mut self, owner: &Rc<Code>) {
+        if self.held && Rc::ptr_eq(&self.code, owner) {
+            self.held = false;
+            // SAFETY: gives back what `drop` would have. `owner` is another
+            // one, and all of this goes before the code itself does.
+            unsafe { Rc::decrement_strong_count(Rc::as_ptr(owner)) }
+        }
+    }
+}
+
+impl Drop for About {
+    fn drop(&mut self) {
+        if self.held {
+            // SAFETY: only here, and nobody asks for it any more.
+            unsafe { std::mem::ManuallyDrop::drop(&mut self.code) }
+        }
+    }
+}
+
 /// A function done in place, or (the first) the one that is compiled.
 #[derive(Debug)]
 pub struct Unit {
-    pub code: Rc<Code>,
+    pub code: About,
     /// The function it is called by, and where in its own instructions.
     pub parent: u16,
     pub call: u32,
@@ -129,7 +179,7 @@ fn moved_op(op: Op) -> bool {
 impl Unit {
     pub fn first(code: &Rc<Code>, env: u32) -> Unit {
         Unit {
-            code: code.clone(),
+            code: code.clone().into(),
             parent: 0,
             call: 0,
             at: 0,
@@ -279,6 +329,12 @@ fn moved(op: Op, by: R) -> Option<Op> {
             o: o + by,
             k: k + by,
             s: s + by,
+        },
+        AddPrivateMethod { o, k, f, kind } => AddPrivateMethod {
+            o: o + by,
+            k: k + by,
+            f: f + by,
+            kind,
         },
         AddPrivate { o, k, s } => AddPrivate {
             o: o + by,
@@ -668,7 +724,7 @@ impl comp::Comp<'_> {
     /// Write down the instructions of a function that is done in place, or of
     /// the first. `false` if that didn't work out.
     fn walk(&mut self, u: usize) -> bool {
-        let (code, by) = (self.units[u].code.clone(), self.units[u].at as R);
+        let (code, by) = (Rc::clone(&self.units[u].code), self.units[u].at as R);
         let hints: Vec<u16> = match u {
             0 => self.learned.hints.clone(),
             _ => (code.jit.learned.borrow().as_ref()).map_or(Vec::new(), |l| l.hints.clone()),
@@ -803,8 +859,8 @@ impl comp::Comp<'_> {
         };
         let parent = &self.units[u];
         // By way of `call` or `apply`, everything is one further on.
-        let known = self.vm.jit.known.iter().find(|k| k.0 == id.0);
-        let (id, to, argc, by) = match known.map(|k| k.1) {
+        let known = self.vm.jit.known.get(&id.0);
+        let (id, to, argc, by) = match known {
             Some(Known::Call) if n > 0 && !new => (self.guess(b + 1)?, b + 2, n - 1, true),
             Some(Known::Apply) if n == 2 && !new => {
                 let p = parent.pass.filter(|p| p.call == pc as u32)?;
@@ -868,7 +924,7 @@ impl comp::Comp<'_> {
             return None;
         }
         Some(Unit {
-            code,
+            code: code.into(),
             parent: u as u16,
             call: pc as u32,
             at: to as u32,

@@ -281,8 +281,9 @@ ops! {
     StructNew { a: S, ty: u32 };
     StructNewDefault { d: S, ty: u32 };
     ArrayLen { d: S, s: S } pure;
-    ArrayGet { d: S, s: S, i: S } pure;
-    ArraySet { s: S, i: S, v: S };
+    /// `size`: the elements have `1 << size` bytes.
+    ArrayGet { size: u8, d: S, s: S, i: S } pure;
+    ArraySet { size: u8, s: S, i: S, v: S };
     ArrayGetV { d: S, s: S, i: S } pure;
     ArraySetV { s: S, i: S, v: S };
     /// The others for arrays, by their number after 0xfb; operands from `a`

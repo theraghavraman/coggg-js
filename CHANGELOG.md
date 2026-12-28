@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.6.0
+
+- **Fixed: crashes in machine code.** A function that begins with a `do … while` loop
+  read a stray address. A web page could cause that, so programs with 0.5 should update.
+- **WebAssembly's vectors, objects and arrays are machine code** too, and so are `memory.copy`,
+  `call_ref` and `return_call`. Its memory is collected in small steps.
+- **Longer functions become machine code**, and those with long loops sooner. On ARM
+  machine code may be longer than 1 MB.
+- Private fields and methods are up to three times as fast. `DataView`, generators,
+  `codePointAt`, calls of built-in functions and regular expressions that are only a text cost less.
+- **Memory goes back**: modules, shapes and machine code go with their realm, large
+  functions that nobody calls are kept as text, and the text of programs counts when it is decided
+  whether to collect.
+- **Threads that end leave their memory to others.** After 1,200 workers a page took 4.4 GB, now 0.4 GB. Making
+  a worker takes up to a third longer for it.
+- `limits.more`: a host may give a program more time when its time is up.
+- Long searches, `trim`, `slice` and the like of huge texts and arrays heed the
+  time limit. Comparing huge texts and writing out huge whole numbers don't yet.
+- A program's own `exec` and getters of regular expressions are seen after the usual ones
+  were used.
+- `cjs --shell` has what tests for engines' shells use.
+
 ## 0.5.0
 
 - **`Intl`, for 449 languages and regions**, with the data of Unicode's CLDR

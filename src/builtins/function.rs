@@ -130,6 +130,7 @@ impl Vm {
         );
         let source = self.source_within(text);
         let units = source.text.units();
+        self.note_text(units.len());
         let atoms = &mut self.heap.atoms;
         let made = parser::parse_function(&units, atoms, is_async).and_then(|(p, hoisted)| {
             let info = resolve::resolve(&p, &hoisted, Mode::Script)?;
@@ -138,6 +139,7 @@ impl Vm {
                 hoisted,
                 source: source.clone(),
                 mode: Mode::Script,
+                again: None,
             });
             compiler::compile_program(&p, unit, None, atoms)
         });

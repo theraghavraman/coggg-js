@@ -131,6 +131,7 @@ pub fn effect(op: Op) -> Effect {
         GetAt { d, o, k } | Delete { d, o, k } | HasPrivate { d, o, k } => rw!([o, k][d]),
         GetPrivate { d, o, k } => rw!([o, k][d]),
         SetAt { o, k, s } | SetPrivate { o, k, s } | AddPrivate { o, k, s } => rw!([o, k, s] []),
+        AddPrivateMethod { o, k, f, .. } => rw!([o, k, f] []),
         DefineAt { o, k, s } => rw!([o, k, s] []),
         Method { o, k, f, .. } => rw!([o, k, f] []),
         Push { a, s } => rw!([a, s] []),

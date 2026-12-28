@@ -8,7 +8,7 @@ mod instance;
 pub(crate) mod module;
 mod num;
 pub(crate) mod run;
-mod simd;
+pub(crate) mod simd;
 mod strings;
 pub(crate) mod types;
 
@@ -86,7 +86,14 @@ fn trace(v: u64, m: &mut Marker) {
     }
 }
 
+/// The numbers of those that machine code knows.
+pub const STRUCT: u8 = 8;
+pub const ARRAY: u8 = 9;
+pub const FUNC: u8 = 7;
+
+/// The first byte says which it is, and what it has begins 8 bytes on.
 #[derive(Debug)]
+#[repr(C, u8)]
 pub enum WasmObj {
     Module(Rc<Module>),
     Instance(Rc<Instance>),
@@ -96,9 +103,9 @@ pub enum WasmObj {
     /// The type of a function with the values as parameters.
     Tag(u32),
     Exn(Exn),
-    Func(Func),
-    Struct(u32, Box<[u64]>),
-    Array(u32, Items),
+    Func(Func) = FUNC,
+    Struct(u32, Box<[u64]>) = STRUCT,
+    Array(u32, Items) = ARRAY,
     /// A value of JavaScript that isn't an object.
     Outside(Value),
     /// `WebAssembly.Instance`: the instance and its exports.
@@ -252,6 +259,9 @@ pub struct Exn {
 #[derive(Debug)]
 pub struct Func {
     pub sig: u32,
+    /// Where it is, if it is one of an instance: as in [`Element`].
+    pub inst: u32,
+    pub body: u32,
     pub what: Target,
     /// The function JavaScript sees.
     pub js: Cell<Option<ObjId>>,
@@ -266,8 +276,26 @@ pub enum Target {
     Builtin(u8),
 }
 
-/// The elements of an array, by their size.
+impl Func {
+    pub fn new(sig: u32, what: Target) -> Func {
+        let (inst, body) = match &what {
+            Target::Own(i, n) => (i.me.0, n - i.module.imported_funcs),
+            _ => (u32::MAX, 0),
+        };
+        Func {
+            sig,
+            inst,
+            body,
+            what,
+            js: Default::default(),
+        }
+    }
+}
+
+/// The elements of an array, by their size, whose power of two is the first
+/// byte.
 #[derive(Debug)]
+#[repr(C, u8)]
 pub enum Items {
     B1(Vec<u8>),
     B2(Vec<u16>),

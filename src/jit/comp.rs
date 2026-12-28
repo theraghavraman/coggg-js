@@ -294,7 +294,9 @@ pub struct Comp<'a> {
 }
 
 /// Too much to be worth it.
-const MOST_OPS: usize = 12_000;
+const MOST_OPS: usize = 20_000;
+/// Longer functions may need jumps that reach further than 1 MB.
+const MOST_NEAR: usize = 4_000;
 
 fn slot(r: R) -> i32 {
     r as i32 * 16
@@ -414,6 +416,7 @@ impl<'a> Comp<'a> {
         if self.flat.ops.len() > MOST_OPS {
             return None;
         }
+        self.a.far = self.flat.ops.len() > MOST_NEAR;
         self.prepare();
         // Once to see which registers need homes, once with them.
         self.settle();
@@ -2362,6 +2365,108 @@ impl<'a> Comp<'a> {
         self.st.regs[d as usize] = ANY;
     }
 
+    /// Whether a private name has to be left to the interpreter.
+    fn odd_private(&self, pc: usize, o: R, k: R) -> bool {
+        let there = |r: R| self.st.regs[r as usize].m;
+        self.hint(pc, LONG) || !self.maybe(o, Ty::Obj) || !there(o) || !there(k)
+    }
+    /// What is remembered about the private name in `k` for objects of the
+    /// shape that the one at `g` has: in S3. If nothing is, to `other`.
+    /// Uses S0, S1 and S4.
+    fn private_memo(&mut self, g: G, k: R, list: i32, other: Label) {
+        self.a.cmp_mem_imm(REGS, slot(k), tag::SYM);
+        self.a.jump_if(Cond::Ne, other);
+        self.a.load(Width::W32, S1, REGS, slot(k) + 8);
+        self.a.op32_imm(Alu::Or, S1, S1, PRIVATE as i32);
+        self.a.load(Width::W32, S0, g, OBJ_SHAPE);
+        self.a.op32_imm(Alu::Mul, S4, S1, MEMO_KEY as i32);
+        self.a.op32(Alu::Xor, S4, S4, S0);
+        self.a.op32_imm(Alu::Mul, S4, S4, MEMO_SHAPE as i32);
+        let by = 32 - MEMO_BITS as u8;
+        self.a.shift32_imm(Sh::Right, S4, S4, by);
+        self.a.shl64(S4, 5);
+        self.a.load(Width::W64, S3, VM, list);
+        self.a.add64(S3, S4);
+        for (x, at) in [(S0, offset_of!(Memo, shape)), (S1, offset_of!(Memo, key))] {
+            self.a.load(Width::W32, S4, S3, at as i32);
+            self.a.cmp32(x, S4);
+            self.a.jump_if(Cond::Ne, other);
+        }
+    }
+
+    fn get_private(&mut self, pc: usize, d: R, o: R, k: R) {
+        if self.odd_private(pc, o, k) {
+            return self.heavy(pc);
+        }
+        let (other, back) = (self.a.label(), self.a.label());
+        let g = self.object_of(o, S2);
+        self.private_memo(g, k, vm_memos(), other);
+        self.a
+            .load(Width::W32, S1, S3, offset_of!(Memo, slot) as i32);
+        self.a.load(Width::W64, S3, g, obj_slots());
+        self.a.index(S2, S3, S1, 4);
+        self.a.cmp_mem_imm(S2, 0, tag::ACCESSOR);
+        self.a.jump_if(Cond::Eq, other);
+        self.aside(other, back, pc, &[]);
+        self.copy_to(d, S2, 0);
+        self.a.bind(back);
+        for s in &mut self.st.regs {
+            // The engine may have been asked.
+            s.addr = false;
+        }
+        self.st.regs[d as usize] = ANY;
+    }
+
+    /// Write a private name, or add it.
+    fn set_private(&mut self, pc: usize, o: R, k: R, s: R, add: bool) {
+        if self.odd_private(pc, o, k) {
+            return self.heavy(pc);
+        }
+        // The value may go to its home on the way, which must be so for all.
+        if self.ty(s).numeric() {
+            self.float(s, X0);
+        }
+        let g = self.object_of(o, S2);
+        self.note(g, Some(o), s);
+        let (other, back) = (self.a.label(), self.a.label());
+        self.private_memo(g, k, vm_set_memos(), other);
+        self.a.cmp_mem_imm(
+            S3,
+            offset_of!(Memo, holder) as i32,
+            if add { ADD } else { OWN } as i32,
+        );
+        self.a.jump_if(Cond::Ne, other);
+        self.a
+            .load(Width::W32, S1, S3, offset_of!(Memo, slot) as i32);
+        if add {
+            self.a.load(Width::U16, S0, g, OBJ_FLAGS);
+            self.a.test_imm(S0, (flag::FIXED | flag::PROTO) as i32);
+            self.a.jump_if(Cond::Ne, other);
+            self.a.load(Width::W64, S3, g, obj_slots_len());
+            self.a.cmp64_mem(S3, g, obj_slots_cap());
+            self.a.jump_if(Cond::AboveEq, other);
+            self.a.store(Width::W32, S1, g, OBJ_SHAPE);
+            self.a.load(Width::W64, S4, g, obj_slots());
+            self.a.add64_imm(S0, S3, 1);
+            self.a.store(Width::W64, S0, g, obj_slots_len());
+            self.a.index(S2, S4, S3, 4);
+            self.store_to(s, S2, 0, false);
+        } else {
+            self.a.load(Width::W64, S3, g, obj_slots());
+            self.a.index(S2, S3, S1, 4);
+            self.store_to(s, S2, 0, true);
+        }
+        self.aside(other, back, pc, &[o, k, s]);
+        self.a.bind(back);
+        for s in &mut self.st.regs {
+            // The engine may have been asked.
+            s.addr = false;
+        }
+        if add {
+            self.forget_shapes();
+        }
+    }
+
     /// The name of the kind of value it is.
     fn type_of(&mut self, d: R, s: R) {
         use crate::names as n;
@@ -2427,7 +2532,7 @@ impl<'a> Comp<'a> {
             return false;
         };
         let id = id.0;
-        let known = self.vm.jit.known.contains(&(id, Known::Array));
+        let known = self.vm.jit.known.get(&id) == Some(&Known::Array);
         let shape = self.vm.heap.array_shape;
         if !known || n != 0 || self.hint(pc, GENERAL | LONG) || shape == u32::MAX {
             return false;
@@ -3109,14 +3214,14 @@ impl Comp<'_> {
     /// Where a function begins: S0 says how many arguments there are.
     /// Parameters without one are undefined.
     fn enter(&mut self) {
-        let done = self.a.label();
+        let (done, go) = (self.a.label(), self.a.label());
         if self.code.extra {
             let few = self.a.label();
             self.a.cmp32_imm(S0, self.code.params as i32 + 1);
             self.a.jump_if(Cond::Below, few);
             self.a.mov(S3, FRAME);
             self.aid(Aid::Extra);
-            self.a.jump(self.labels[0]);
+            self.a.jump(go);
             self.a.bind(few);
         }
         for p in (1..=self.code.params as i32).rev() {
@@ -3127,6 +3232,14 @@ impl Comp<'_> {
             self.a.store_imm(tag::UNDEFINED, REGS, slot(r));
         }
         self.a.bind(done);
+        self.a.bind(go);
+        // A loop may begin right here, and expect to find things in homes.
+        self.st = State {
+            regs: vec![ANY; self.st.regs.len()],
+            epoch: false,
+        };
+        self.now = 0;
+        self.convert(0, Why::Enter);
         self.a.jump(self.labels[0]);
     }
 
@@ -3209,6 +3322,15 @@ impl Comp<'_> {
             Set { o, s, ic } => self.set(pc, o, s, ic),
             Length { d, o, ic } => self.length(pc, d, o, ic),
             GetAt { d, o, k } => self.get_at(pc, d, o, k),
+            GetPrivate { d, o, k } => self.get_private(pc, d, o, k),
+            SetPrivate { o, k, s } => self.set_private(pc, o, k, s, false),
+            AddPrivate { o, k, s }
+            | AddPrivateMethod {
+                o,
+                k,
+                f: s,
+                kind: 0,
+            } => self.set_private(pc, o, k, s, true),
             SetAt { o, k, s } => self.set_at(pc, o, k, s),
 
             NewObject { d, room } => self.new_object(pc, d, room),
@@ -4337,13 +4459,13 @@ impl Comp<'_> {
             _ => None,
         };
         if let (Some(id), false) = (known, self.hint(pc, LONG)) {
-            match self.vm.jit.known.iter().find(|m| m.0 == id.0).map(|m| m.1) {
+            match self.vm.jit.known.get(&id.0).copied() {
                 Some(Known::Math(f)) if n as usize == f.arguments() => {
                     if (0..n).all(|i| self.maybe(base + 2 + i, Ty::Num)) {
                         return self.call_math(f, id.0, d, base);
                     }
                 }
-                Some(k) if k.arguments() == n as usize => {
+                Some(k) if k.takes(n as usize) => {
                     self.is_function(base, id.0);
                     let list = self.vm.heap.array_shape != u32::MAX && self.vm.plain_index();
                     match k {

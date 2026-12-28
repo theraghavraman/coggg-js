@@ -21,6 +21,8 @@
 
 #[cfg(target_arch = "aarch64")]
 mod a64;
+#[cfg(target_arch = "aarch64")]
+mod a64v;
 mod asm;
 mod comp;
 mod flow;
@@ -28,19 +30,24 @@ mod inline;
 mod layout;
 mod mem;
 pub(crate) mod re;
+mod vec;
 pub(crate) mod wa;
 #[cfg(target_arch = "x86_64")]
 mod x64;
+#[cfg(target_arch = "x86_64")]
+mod x64v;
 
-use crate::code::{Cache, Code, Op, LEXICAL, OWN, TYPED};
+use crate::code::{Cache, Code, Constant, Op, LEXICAL, OWN, TYPED};
 use crate::heap::*;
 use crate::ops::{num_op, Math};
 use crate::run::Flow;
+use crate::string::QuickMap;
 use crate::value::*;
 use crate::vm::*;
 use layout::*;
 use std::any::Any;
 use std::cell::{Cell, RefCell};
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::rc::{Rc, Weak};
@@ -132,8 +139,8 @@ const PATIENCE: u32 = 12;
 const MANY_VERSIONS: u32 = 12;
 /// and no more than this in all.
 const MOST_VERSIONS: u32 = 40;
-/// How much a function has to run before it gets machine code: a call or a
-/// round of a loop counts 1.
+/// How much a function has to run before it gets machine code: a round of a
+/// loop counts 1, or more if the loop is long.
 const COLD: i32 = if cfg!(feature = "eager") { 6 } else { 600 };
 const CALL_HEAT: i32 = 4;
 
@@ -189,6 +196,17 @@ struct Version {
     /// Functions done in place, after this one. Machine code has their
     /// addresses.
     units: Box<[inline::Unit]>,
+}
+
+/// The code of functions written in this one that nobody has but this one.
+fn within(c: &Code, mut f: impl FnMut(&Rc<Code>)) {
+    for x in &c.constants {
+        if let Constant::Function(p) = x {
+            if let (1, Some(c)) = (Rc::strong_count(p), p.code.get()) {
+                f(c);
+            }
+        }
+    }
 }
 
 /// What is known about a function besides its instructions.
@@ -265,10 +283,11 @@ impl std::fmt::Debug for CodeJit {
 }
 
 impl CodeJit {
-    /// Count a round of a loop. `true` if it is time for machine code.
+    /// Count a round of a loop of so many instructions, a long one for more.
+    /// `true` if it is time for machine code.
     #[inline(always)]
-    pub fn round(&self) -> bool {
-        let h = self.heat.get() - 1;
+    pub fn round(&self, long: usize) -> bool {
+        let h = self.heat.get() - 1 - (long / 64).min(64) as i32;
         self.heat.set(h);
         h < 0
     }
@@ -277,6 +296,18 @@ impl CodeJit {
         let h = self.heat.get() - CALL_HEAT;
         self.heat.set(h);
         h < 0
+    }
+    /// The code of others that its machine code holds.
+    fn others(&self, mut f: impl FnMut(&Rc<Code>)) {
+        if let Some(l) = &*self.learned.borrow() {
+            for v in &l.versions {
+                v._codes.iter().for_each(&mut f);
+                v.units
+                    .iter()
+                    .filter_map(|u| u.code.held())
+                    .for_each(&mut f);
+            }
+        }
     }
     /// Functions that this one's machine code relies on while it runs.
     pub fn trace(&self, m: &mut Marker) {
@@ -321,6 +352,8 @@ pub struct Jit {
     known: KnownList,
     /// Functions that machine code calls directly, and whose code that is.
     pins: Vec<(u32, Weak<Code>)>,
+    /// All that have machine code.
+    made: Vec<Weak<Code>>,
     // For machine code, which finds these by their place:
     regs: *mut Value,
     frame: *mut Frame,
@@ -335,6 +368,17 @@ pub struct Jit {
     panic: Option<Box<dyn Any + Send>>,
 }
 
+impl Drop for Jit {
+    /// The engine goes, and all code with it: see `drop_circles`.
+    fn drop(&mut self) {
+        for c in self.made.drain(..).filter_map(|c| c.upgrade()) {
+            c.jit.entry.set(0);
+            let l = c.jit.learned.borrow_mut().take();
+            drop(l);
+        }
+    }
+}
+
 impl Default for Jit {
     fn default() -> Self {
         use std::ptr::{null, null_mut};
@@ -346,8 +390,9 @@ impl Default for Jit {
             land: 0,
             back: 0,
             _gate: None,
-            known: Vec::new(),
+            known: KnownList::default(),
             pins: Vec::new(),
+            made: Vec::new(),
             regs: null_mut(),
             frame: null_mut(),
             last_frame: null_mut(),
@@ -407,10 +452,10 @@ impl Jit {
 }
 
 /// Built-in functions that machine code has a short way for.
-pub type KnownList = Vec<(u32, Known)>;
+pub type KnownList = crate::string::QuickMap<u32, Known>;
 
 pub fn trace_known(known: &KnownList, m: &mut Marker) {
-    m.objs.extend(known.iter().map(|x| ObjId(x.0)));
+    m.objs.extend(known.keys().map(|k| ObjId(*k)));
 }
 
 /// What machine code has a short way for.
@@ -422,6 +467,10 @@ pub enum Known {
     CharCodeAt,
     CharAt,
     FromCharCode,
+    CodePointAt,
+    /// The methods of `DataView`, for all kinds of numbers.
+    ViewGet,
+    ViewSet,
     /// `f.call` and `f.apply`: these go on to another function.
     Call,
     Apply,
@@ -430,17 +479,22 @@ pub enum Known {
 }
 
 impl Known {
-    fn arguments(self) -> usize {
+    /// Whether it is done here with so many arguments.
+    fn takes(self, n: usize) -> bool {
         match self {
-            Known::Pop => 0,
-            Known::Math(_) | Known::Call | Known::Apply | Known::Array => usize::MAX,
-            _ => 1,
+            Known::Pop => n == 0,
+            Known::Math(_) | Known::Call | Known::Apply | Known::Array => false,
+            Known::ViewGet => n == 1 || n == 2,
+            Known::ViewSet => n == 2 || n == 3,
+            _ => n == 1,
         }
     }
     /// What kind of value they always give.
     fn gives(self) -> Option<comp::Ty> {
         match self {
-            Known::Push | Known::CharCodeAt => Some(comp::Ty::Num),
+            Known::Push | Known::CharCodeAt | Known::CodePointAt | Known::ViewGet => {
+                Some(comp::Ty::Num)
+            }
             Known::CharAt | Known::FromCharCode => Some(comp::Ty::Str),
             _ => None,
         }
@@ -510,10 +564,24 @@ impl Vm {
             ("String.prototype", "charCodeAt", Known::CharCodeAt),
             ("String.prototype", "charAt", Known::CharAt),
             ("String", "fromCharCode", Known::FromCharCode),
+            ("String.prototype", "codePointAt", Known::CodePointAt),
             ("", "Array", Known::Array),
             ("Function.prototype", "call", Known::Call),
             ("Function.prototype", "apply", Known::Apply),
         ]);
+        for (get, set) in [
+            ("getInt8", "setInt8"),
+            ("getUint8", "setUint8"),
+            ("getInt16", "setInt16"),
+            ("getUint16", "setUint16"),
+            ("getInt32", "setInt32"),
+            ("getUint32", "setUint32"),
+            ("getFloat32", "setFloat32"),
+            ("getFloat64", "setFloat64"),
+        ] {
+            all.push(("DataView.prototype", get, Known::ViewGet));
+            all.push(("DataView.prototype", set, Known::ViewSet));
+        }
         for (path, name, f) in all {
             let mut at = Some(self.global);
             for k in path.split('.').filter(|p| !p.is_empty()).chain([name]) {
@@ -527,7 +595,7 @@ impl Vm {
                 });
             }
             if let Some(id) = at {
-                self.jit.known.push((id.0, f));
+                self.jit.known.entry(id.0).or_insert(f);
             }
         }
     }
@@ -546,6 +614,57 @@ impl Vm {
             }
             !gone
         });
+    }
+
+    /// Machine code has the code of the functions that are done in place, and
+    /// its own, so that these keep each other. Let go of what nobody else
+    /// has any more.
+    pub(crate) fn drop_circles(&mut self) {
+        self.jit.made.retain(|c| c.strong_count() > 0);
+        // The functions with machine code and those written in them, and by
+        // how many others than these each is had.
+        let mut all: Vec<Rc<Code>> = Vec::new();
+        let mut place: QuickMap<*const Code, usize> = QuickMap::default();
+        let mut add = |c: Rc<Code>, all: &mut Vec<Rc<Code>>| {
+            if let Entry::Vacant(e) = place.entry(Rc::as_ptr(&c)) {
+                e.insert(all.len());
+                all.push(c);
+            }
+        };
+        (self.jit.made.iter().filter_map(Weak::upgrade)).for_each(|c| add(c, &mut all));
+        let mut i = 0;
+        while let Some(c) = all.get(i).cloned() {
+            within(&c, |x| add(x.clone(), &mut all));
+            i += 1;
+        }
+        let mut had: Vec<usize> = all.iter().map(|c| Rc::strong_count(c) - 1).collect();
+        for c in &all {
+            within(c, |x| had[place[&Rc::as_ptr(x)]] -= 1);
+            c.jit.others(|x| {
+                if let Some(i) = place.get(&Rc::as_ptr(x)) {
+                    had[*i] -= 1;
+                }
+            });
+        }
+        // What those need that somebody has stays too.
+        let mut stays: Vec<bool> = had.iter().map(|n| *n > 0).collect();
+        let mut open: Vec<usize> = (0..all.len()).filter(|i| stays[*i]).collect();
+        while let Some(i) = open.pop() {
+            let mut keep = |x: &Rc<Code>| {
+                if let Some(i) = place.get(&Rc::as_ptr(x)) {
+                    if !std::mem::replace(&mut stays[*i], true) {
+                        open.push(*i);
+                    }
+                }
+            };
+            within(&all[i], &mut keep);
+            all[i].jit.others(keep);
+        }
+        for (c, _) in all.iter().zip(&stays).filter(|x| !x.1) {
+            c.jit.entry.set(0);
+            let l = c.jit.learned.borrow_mut().take();
+            drop(l);
+        }
     }
 
     /// The function on top has run a lot. Where to go on in machine code at
@@ -569,6 +688,11 @@ impl Vm {
         }
         for _ in 0..2 {
             if j.entry.get() == 0 && self.compile(&code, pc).is_none() {
+                #[cfg(feature = "stats")]
+                if std::env::var_os("CJS_JIT").is_some() {
+                    let (n, r) = (code.ops.len(), code.registers);
+                    eprintln!("not made: {n} instructions, {r} registers");
+                }
                 return never(j);
             }
             j.heat.set(0);
@@ -643,10 +767,16 @@ impl Vm {
         v.piece = Some(piece);
         v.exits = done.exits;
         v.pins = done.pins;
+        // Its own code is there as long as this is.
         v._codes = done.codes;
+        v._codes.retain(|c| !Rc::ptr_eq(c, code));
         v.units = done.units;
+        v.units.iter_mut().for_each(|u| u.code.belongs_to(code));
         v.loops = done.loops;
         v.loops.sort_unstable();
+        if l.versions.is_empty() {
+            self.jit.made.push(Rc::downgrade(code));
+        }
         l.versions.push(v);
         self.heap.bytes += done.code.len();
         Some(())
@@ -797,7 +927,7 @@ impl Vm {
         if let Some(p) = unit.pass.filter(|p| e.pc <= p.call) {
             self.make_passed(unit, &p, e.pc);
             // It isn't as easy as it looked: call it next time.
-            let caller = v.units[unit.parent as usize].code.clone();
+            let caller = Rc::clone(&v.units[unit.parent as usize].code);
             let mut l = caller.jit.learned.borrow_mut();
             let l = l.get_or_insert_default();
             l.hints(caller.ops.len())[unit.call as usize] |= GENERAL;
@@ -944,7 +1074,7 @@ impl Vm {
         f.pc = u.call + 1;
         let base = f.base + at;
         let next = self.frames.one_more();
-        next.code = u.code.clone();
+        next.code = Rc::clone(&u.code);
         (next.more, next.back, next.pc) = (None, 0, 0);
         (next.base, next.env, next.func) = (base, u.env, u.func);
         (next.target, next.argc, next.ret) = (u.target, u.argc, u.ret);
@@ -1320,7 +1450,7 @@ impl Vm {
         let f = self.frames.top();
         let (base, code) = match unit {
             None => (f.base as usize, &f.code),
-            Some(u) => ((f.base + u.at) as usize, &u.code),
+            Some(u) => ((f.base + u.at) as usize, &*u.code),
         };
         #[cfg(feature = "stats")]
         crate::stats::asked("known", code, pc);
@@ -1379,6 +1509,31 @@ impl Vm {
             }
             (Known::CharCodeAt, Value::Str(s)) => {
                 Value::Num(s.at(index(s, &self.stack[at + 1])?) as f64)
+            }
+            (Known::CodePointAt, Value::Str(s)) => {
+                let i = index(s, &self.stack[at + 1])?;
+                Value::Num(s.code_point_at(i).0 as f64)
+            }
+            (Known::ViewGet, Value::Obj(o)) => {
+                let (Value::Obj(f), Value::Num(i)) = (&self.stack[at - 1], &self.stack[at + 1])
+                else {
+                    return None;
+                };
+                let little = n > 1 && self.stack[at + 2].truthy();
+                self.view_read(*f, *o, *i, little)?
+            }
+            (Known::ViewSet, Value::Obj(o)) => {
+                let (Value::Obj(f), Value::Num(i), Value::Num(v)) = (
+                    &self.stack[at - 1],
+                    &self.stack[at + 1],
+                    &self.stack[at + 2],
+                ) else {
+                    return None;
+                };
+                let (f, o, i, v) = (*f, *o, *i, *v);
+                let little = n > 2 && self.stack[at + 3].truthy();
+                self.view_write(f, o, i, v, little)?;
+                Value::Undefined
             }
             (Known::CharAt, Value::Str(s)) => {
                 let i = index(s, &self.stack[at + 1])?;
@@ -1477,7 +1632,7 @@ impl Vm {
         let f = self.frames.top();
         let (base, env, code) = match unit {
             None => (f.base as usize, f.env, &*f.code as *const Code),
-            Some(u) => ((f.base + u.at) as usize, u.env, &*u.code as *const Code),
+            Some(u) => ((f.base + u.at) as usize, u.env, &**u.code as *const Code),
         };
         // SAFETY: the function is under way, so its code stays.
         let code = unsafe { &*code };
@@ -1494,7 +1649,7 @@ impl Vm {
                 let Value::Obj(f) = r!(b) else {
                     return None;
                 };
-                let k = self.jit.known.iter().find(|k| k.0 == f.0)?.1;
+                let k = *self.jit.known.get(&f.0)?;
                 self.known_call(k, pc, unit)?;
             }
             // The object for a constructor that is done in place.
@@ -1502,7 +1657,7 @@ impl Vm {
                 let Value::Obj(f) = r!(b) else {
                     return None;
                 };
-                if self.jit.known.contains(&(f.0, Known::Array)) {
+                if self.jit.known.get(&f.0) == Some(&Known::Array) {
                     r!(d) = Value::Obj(self.heap.alloc_empty_array(1));
                     return Some(());
                 }
@@ -1634,6 +1789,46 @@ impl Vm {
                 }
                 let o = Value::Obj(id);
                 self.set_slow(code, &o, v, ic).ok()?;
+            }
+            GetPrivate { d, o, k } => {
+                let (Value::Obj(id), Value::Sym(s)) = (&r!(o), &r!(k)) else {
+                    return None;
+                };
+                let (id, s) = (*id, *s);
+                let slot = self.heap.private_place(id, s)?;
+                let v = self.heap.obj(id).slots[slot as usize].clone();
+                if matches!(v, Value::Accessor(_)) {
+                    return None;
+                }
+                r!(d) = v;
+            }
+            SetPrivate { o, k, s } => {
+                let (Value::Obj(id), Value::Sym(k)) = (&r!(o), &r!(k)) else {
+                    return None;
+                };
+                let (id, k, v) = (*id, *k, r!(s).clone());
+                self.heap.set_private(id, k, v).ok()?;
+            }
+            AddPrivate { o, k, s }
+            | AddPrivateMethod {
+                o,
+                k,
+                f: s,
+                kind: 0,
+            } => {
+                let (Value::Obj(id), Value::Sym(k)) = (&r!(o), &r!(k)) else {
+                    return None;
+                };
+                let (id, k, v) = (*id, *k, r!(s).clone());
+                let odd = self.heap.obj(id).flags & flag::FIXED != 0;
+                if odd || self.heap.find(id, Key::Sym(k)).is_some() {
+                    return None;
+                }
+                let attrs = match op {
+                    AddPrivate { .. } => crate::heap::W,
+                    _ => 0,
+                };
+                self.heap.add_private(id, k, v, attrs);
             }
             GetAt { d, o, k } => match (&r!(o), &r!(k)) {
                 (Value::Str(s), Value::Num(i)) => {
@@ -1849,8 +2044,7 @@ native! {
                 if let Value::Obj(id) = vm.stack[at - 1] {
                     if let Kind::Native(x) = &vm.heap.objs[id.0 as usize].kind {
                         let x = (x.f, x.realm);
-                        let known = vm.jit.known.iter().find(|k| k.0 == id.0);
-                        let known = known.map(|k| k.1);
+                        let known = vm.jit.known.get(&id.0).copied();
                         if let Some(Known::Call | Known::Apply) = known {
                             let list = known == Some(Known::Apply);
                             if let Some((f, argc)) = vm.pass_on(at, n as usize, list) {
@@ -1957,8 +2151,8 @@ native! {
             };
             let x = &vm.heap.objs[id.0 as usize];
             if !matches!(x.kind, Kind::Function(_)) {
-                let known = vm.jit.known.iter().find(|k| k.0 == id.0);
-                if n == 0 && known.is_some_and(|k| k.1 == Known::Array) {
+                let known = vm.jit.known.get(&id.0);
+                if n == 0 && known == Some(&Known::Array) {
                     let a = vm.heap.alloc_empty_array(1);
                     vm.stack[base + d as usize] = Value::Obj(a);
                     let r = vm.step().map(|_| Flow::Next);
@@ -2144,6 +2338,9 @@ known! {
     k_char_code_at CharCodeAt
     k_char_at CharAt
     k_from_char_code FromCharCode
+    k_code_point_at CodePointAt
+    k_view_get ViewGet
+    k_view_set ViewSet
 }
 
 macro_rules! addresses {

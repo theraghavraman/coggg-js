@@ -65,9 +65,31 @@ pub struct Module {
     namespace: Option<ObjId>,
     names: Vec<Atom>,
     meta: Option<ObjId>,
+    /// The realm it is of: see [`crate::realm`].
+    pub(crate) realm: u32,
 }
 
 impl Module {
+    /// Its realm is gone, and only its number stays.
+    pub(crate) fn empty(&mut self) {
+        self.requests = Vec::new();
+        self.loaded = Vec::new();
+        self.imports = Vec::new();
+        self.exports = Vec::new();
+        self.bindings = Vec::new();
+        self.env = NO_ENV;
+        self.slots = Default::default();
+        self.code = None;
+        self.body = None;
+        self.parents = Vec::new();
+        self.error = None;
+        self.promise = None;
+        self.namespace = None;
+        self.names = Vec::new();
+        self.meta = None;
+        self.realm = u32::MAX;
+    }
+
     pub fn trace(&self, m: &mut Marker) {
         m.envs.push(self.env);
         m.objs.extend(self.body);
@@ -157,6 +179,7 @@ impl Vm {
         };
         let id = self.modules.len() as ModId;
         source.module.set(Some(id));
+        self.note_text(units.len());
         let atoms = &mut self.heap.atoms;
         let made = parser::parse_program(&units, atoms, &options).and_then(|(p, hoisted)| {
             let info = resolve::resolve(&p, &hoisted, Mode::Module)?;
@@ -166,6 +189,7 @@ impl Vm {
                 hoisted,
                 source: source.clone(),
                 mode: Mode::Module,
+                again: None,
             });
             let code = compiler::compile_program(&p, unit, None, atoms)?;
             Ok((p, vars, code))
@@ -199,6 +223,7 @@ impl Vm {
         let count = m.requests.len();
         self.modules.push(Module {
             url: url.into(),
+            realm: self.realm,
             loaded: vec![None; count],
             requests: m.requests,
             bindings: vec![None; m.imports.len()],
@@ -233,6 +258,7 @@ impl Vm {
         slots.insert(n::STAR_DEFAULT, 0);
         self.modules.push(Module {
             url: url.into(),
+            realm: self.realm,
             requests: Vec::new(),
             loaded: Vec::new(),
             imports: Vec::new(),
@@ -522,7 +548,7 @@ impl Vm {
         let mut names = self.export_names(id, &mut Vec::new());
         names.retain(|a| matches!(self.find_export(id, *a, &mut Vec::new()), Found::Yes(_)));
         names.sort_by(|a, b| self.heap.atoms.str(*a).cmp(self.heap.atoms.str(*b)));
-        let o = self.alloc(None, Kind::Namespace(id));
+        let o = self.alloc(None, Kind::Namespace(id, self.realm));
         self.def(o, sym::TO_STRING_TAG, "Module", 0);
         self.heap.obj_mut(o).flags |= flag::EXOTIC | flag::FIXED;
         let m = &mut self.modules[id as usize];

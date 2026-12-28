@@ -196,6 +196,14 @@ impl Vm {
             .clone()
     }
 
+    /// A piece of a string; those of one character are made only once.
+    pub fn piece_of(&mut self, s: &JsStr, from: usize, to: usize) -> Value {
+        if from + 1 == to {
+            return self.char_at(s, from);
+        }
+        Value::Str(s.slice(from, to))
+    }
+
     pub fn char_at(&mut self, s: &JsStr, i: usize) -> Value {
         let c = s.at(i);
         Value::Str(if c < 256 {

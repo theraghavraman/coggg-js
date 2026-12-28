@@ -2,7 +2,7 @@
 //! running scripts. The loop that runs instructions is in `run.rs`.
 
 use crate::code::*;
-use crate::compiler::{self, Unit};
+use crate::compiler::{self, Pending, Unit};
 use crate::heap::*;
 use crate::names as n;
 use crate::parser::{self, Options};
@@ -251,6 +251,9 @@ intrinsics! {
 #[derive(Clone)]
 pub struct Limits {
     pub until: Option<Instant>,
+    /// Asked when that time is up: until when the program may go on, if it
+    /// may. It is asked again then.
+    pub more: Option<std::rc::Rc<dyn Fn() -> Option<Instant>>>,
     /// Set by another thread when the program is no longer wanted.
     pub cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// How much longer than that WebAssembly may go on: a whole program in
@@ -269,6 +272,7 @@ impl Default for Limits {
     fn default() -> Self {
         Limits {
             until: None,
+            more: None,
             cancel: None,
             wasm: Default::default(),
             heap: 3 << 30,
@@ -390,6 +394,11 @@ pub struct Vm {
     pub random: u64,
     regexes: QuickMap<(JsStr, JsStr), Rc<crate::regexp::Program>>,
     pub collections: u32,
+    /// All memory is looked through again when the program uses this much.
+    look_at: usize,
+    /// Large functions that nobody has called yet, and whether that was so
+    /// when all memory was looked through last.
+    uncalled: Vec<(std::rc::Weak<Proto>, bool)>,
     /// The constructors of typed arrays, by kind of element.
     pub typed_classes: Vec<ObjId>,
     /// When regular expressions were last seen to have their usual methods.
@@ -427,6 +436,12 @@ impl Default for Vm {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// When to look through all memory again, after a program was left with so
+/// many bytes.
+fn more_than(used: usize) -> usize {
+    used + (used / 2).max(128 << 20)
 }
 
 impl Vm {
@@ -474,6 +489,8 @@ impl Vm {
             random: seed | 1,
             regexes: Default::default(),
             collections: 0,
+            look_at: 0,
+            uncalled: Vec::new(),
             typed_classes: Vec::new(),
             regexp_epoch: 0,
             plain_arrays_at: None,
@@ -769,6 +786,41 @@ impl Vm {
         self.check()
     }
 
+    /// Where a text begins in another one, at or after `from` or, with
+    /// `last`, the last place up to there. A long search can be stopped.
+    pub fn find_text(
+        &mut self,
+        s: &JsStr,
+        x: &JsStr,
+        from: usize,
+        last: bool,
+    ) -> Res<Option<usize>> {
+        const WORK: usize = 1 << 20;
+        let places = (WORK / x.len().max(1)).max(1);
+        let end = s.len().saturating_sub(x.len());
+        let mut at = if last { from.min(end) } else { from };
+        loop {
+            let least = (at + 1).saturating_sub(places);
+            let (found, left) = if last {
+                (s.last_index_of(x, at, least), least)
+            } else {
+                (
+                    s.index_among(x, at, places),
+                    (end + 1).saturating_sub(at + places),
+                )
+            };
+            let looked = match found {
+                Some(i) => i.abs_diff(at),
+                None => places.min(end + 1),
+            };
+            self.tick(((looked * x.len()) >> 14) as u32)?;
+            if found.is_some() || left == 0 {
+                return Ok(found);
+            }
+            at = if last { least - 1 } else { at + places };
+        }
+    }
+
     /// The same between instructions, where memory can be collected too.
     #[inline(always)]
     pub fn step(&mut self) -> Res<()> {
@@ -785,13 +837,19 @@ impl Vm {
         self.fuel = FUEL;
         self.temps.truncate(self.temps_from);
         if self.heap.bytes > self.heap.collect_at {
-            let whole = self.heap.wants_whole();
-            self.collect_some(whole);
-            if self.heap.bytes > self.limits.heap && !whole {
-                self.collect();
-            }
+            self.collect_due();
             if self.heap.bytes > self.limits.heap {
                 return self.stop("too much memory");
+            }
+        }
+        if let Some((used, _)) = self.limits.memory {
+            // Much of what belongs to objects isn't counted with them, such
+            // as the code of functions.
+            let now = used();
+            if self.look_at == 0 {
+                self.look_at = more_than(now);
+            } else if now > self.look_at {
+                self.collect();
             }
         }
         self.check()
@@ -807,7 +865,10 @@ impl Vm {
             return Err(Halt::Stop);
         }
         if self.limits.until.is_some_and(|t| Instant::now() >= t) {
-            return self.stop("too much time");
+            self.limits.until = self.limits.more.as_ref().and_then(|more| more());
+            if self.limits.until.is_none() {
+                return self.stop("too much time");
+            }
         }
         if let Some(c) = &self.limits.cancel {
             if c.load(std::sync::atomic::Ordering::Relaxed) {
@@ -828,6 +889,13 @@ impl Vm {
             return self.stop("too much memory");
         }
         Ok(())
+    }
+
+    /// What is made of a program's text needs some twenty bytes for each of
+    /// its letters. It goes when the last of its functions does, so it is
+    /// time to look for those that nobody uses.
+    pub(crate) fn note_text(&mut self, letters: usize) {
+        self.heap.bytes += letters * 20;
     }
 
     /// Ask before making something large.
@@ -860,9 +928,29 @@ impl Vm {
         self.collect_some(true);
     }
 
+    /// It is time to take back memory: as much as is worth looking for.
+    pub(crate) fn collect_due(&mut self) {
+        let whole = self.heap.wants_whole();
+        self.collect_some(whole);
+        if self.heap.bytes > self.limits.heap && !whole {
+            self.collect();
+        }
+    }
+
     /// Take back memory nobody uses: all of it, or what is new.
     fn collect_some(&mut self, whole: bool) {
         self.collections += 1;
+        if whole {
+            self.uncalled.retain_mut(|(p, long)| {
+                let Some(p) = p.upgrade().filter(|p| p.code.get().is_none()) else {
+                    return false;
+                };
+                if *long {
+                    p.let_go();
+                }
+                !std::mem::replace(long, true)
+            });
+        }
         #[cfg(feature = "stats")]
         let begun = (Instant::now(), self.heap.bytes);
         self.frames.tidy();
@@ -895,10 +983,18 @@ impl Vm {
             typed_classes,
             jit,
             worlds,
+            realm,
             ..
         } = self;
         let due = heap.collect(whole, &mut |which, m| {
             worlds.trace(which, m);
+            // Those of a realm nobody holds are of use as long as it is.
+            for x in modules.iter() {
+                let held = x.realm == *realm || worlds.is_held(x.realm);
+                if which.map_or(held, |r| r == x.realm && !held) {
+                    x.trace(m);
+                }
+            }
             if which.is_some() {
                 return;
             }
@@ -930,16 +1026,22 @@ impl Vm {
                     }
                 }
             }
-            modules.iter().for_each(|x| x.trace(m));
             waiting_imports.iter().for_each(|x| x.trace(m));
             wasm.trace(m);
             internal.values().for_each(|v| m.value(v));
         });
         if whole {
             let used = &self.heap.realms;
-            self.worlds.forget(&|r| used.get(r as usize) == Some(&true));
+            let used = |r: u32| used.get(r as usize) == Some(&true);
+            self.worlds.forget(&used, &mut self.modules);
         }
         self.unpin();
+        if whole {
+            self.drop_circles();
+        }
+        if let (true, Some((used, _))) = (whole, self.limits.memory) {
+            self.look_at = more_than(used());
+        }
         #[cfg(feature = "stats")]
         if std::env::var_os("CJS_GC").is_some() {
             eprintln!(
@@ -1110,6 +1212,16 @@ impl Vm {
             return Ok(c.clone());
         }
         let pending = p.pending.borrow().clone();
+        let pending = match pending {
+            Some(Pending::Text { .. }) => {
+                self.note_text(p.source.text.len());
+                match p.read_again(&mut self.heap.atoms) {
+                    Ok(()) => p.pending.borrow().clone(),
+                    Err(e) => return self.throw_syntax(&e, &p.source.clone()),
+                }
+            }
+            other => other,
+        };
         let made = match &pending {
             Some(x) => compiler::compile(x, &mut self.heap.atoms),
             None => Ok(Code::default()),
@@ -1439,6 +1551,7 @@ impl Vm {
     pub fn read_script(&mut self, text: &str, url: &str) -> Res<ReadScript> {
         let source = Source::new(text.into(), url.into());
         let units = source.text.units();
+        self.note_text(units.len());
         let atoms = &mut self.heap.atoms;
         let options = Options {
             shared: true,
@@ -1451,6 +1564,7 @@ impl Vm {
                 hoisted: h,
                 source: source.clone(),
                 mode: Mode::Script,
+                again: None,
             });
             Ok(ReadScript { program: p, unit })
         });
@@ -1494,6 +1608,8 @@ impl Vm {
         chain: Option<Rc<Chain>>,
     ) -> Res<Rc<Code>> {
         let units = source.text.units();
+        self.note_text(units.len());
+        let mut large = None;
         let atoms = &mut self.heap.atoms;
         let made = parser::parse_program(&units, atoms, options).and_then(|(p, hoisted)| {
             let mode = match mode {
@@ -1504,11 +1620,13 @@ impl Vm {
                 m => m,
             };
             let info = resolve::resolve(&p, &hoisted, mode)?;
+            large = compiler::mostly(&p, units.len());
             let unit = Rc::new(Unit {
                 info,
                 hoisted,
                 source: source.clone(),
                 mode,
+                again: large.map(|id| (options.clone(), id)),
             });
             compiler::compile_program(&p, unit, chain, atoms)
         });
@@ -1516,6 +1634,13 @@ impl Vm {
             Ok(mut c) => {
                 c.source = Some(source.clone());
                 c.settle(self.realm);
+                if large.is_some() {
+                    let functions = c.constants.iter().filter_map(|c| match c {
+                        Constant::Function(p) => Some((Rc::downgrade(p), false)),
+                        _ => None,
+                    });
+                    self.uncalled.extend(functions);
+                }
                 Ok(Rc::new(c))
             }
             Err(e) => self.throw_syntax(&e, source),
@@ -1617,6 +1742,21 @@ impl Vm {
         }
     }
 
+    /// What `RegExp.lastMatch` and its like tell about.
+    pub(crate) fn note_match(
+        &mut self,
+        text: &JsStr,
+        part: impl Fn(usize) -> (usize, usize),
+        last: (usize, usize),
+    ) {
+        self.last_match = LastMatch {
+            text: text.clone(),
+            input: text.clone(),
+            parts: std::array::from_fn(part),
+            last,
+        };
+    }
+
     /// Look for a match; a search that takes forever can be stopped.
     pub fn regex_match(
         &mut self,
@@ -1632,16 +1772,12 @@ impl Vm {
         match r {
             Ok(Some(found)) => {
                 let part = |i: usize| found.get(i).copied().flatten().unwrap_or((0, 0));
-                self.last_match = LastMatch {
-                    text: text.clone(),
-                    input: text.clone(),
-                    parts: std::array::from_fn(part),
-                    last: if found.len() > 1 {
-                        part(found.len() - 1)
-                    } else {
-                        (0, 0)
-                    },
+                let last = if found.len() > 1 {
+                    part(found.len() - 1)
+                } else {
+                    (0, 0)
                 };
+                self.note_match(text, part, last);
                 Ok(Some(found))
             }
             Ok(None) => Ok(None),

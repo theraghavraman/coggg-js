@@ -249,7 +249,13 @@ impl JsStr {
 
     /// Where `what` begins at or after `from`.
     pub fn index_of(&self, what: &JsStr, from: usize) -> Option<usize> {
-        let (n, m) = (self.len(), what.len());
+        self.index_among(what, from, self.len())
+    }
+
+    /// The same, but only at one of the next so many places.
+    pub fn index_among(&self, what: &JsStr, from: usize, places: usize) -> Option<usize> {
+        let m = what.len();
+        let n = self.len().min(from.saturating_add(places) + m.max(1) - 1);
         if from + m > n {
             return None;
         }
@@ -257,23 +263,24 @@ impl JsStr {
             return Some(from);
         }
         match (self.flat(), what.flat()) {
-            (Flat::L(h), Flat::L(w)) => find(&h[from..], w).map(|i| i + from),
-            (Flat::W(h), Flat::W(w)) => find(&h[from..], w).map(|i| i + from),
+            (Flat::L(h), Flat::L(w)) => find(&h[from..n], w).map(|i| i + from),
+            (Flat::W(h), Flat::W(w)) => find(&h[from..n], w).map(|i| i + from),
             (Flat::W(h), Flat::L(w)) => {
                 let w: Vec<u16> = w.iter().map(|c| *c as u16).collect();
-                find(&h[from..], &w).map(|i| i + from)
+                find(&h[from..n], &w).map(|i| i + from)
             }
             (Flat::L(_), Flat::W(_)) => None,
         }
     }
 
-    pub fn last_index_of(&self, what: &JsStr, from: usize) -> Option<usize> {
+    /// The same for the last place up to `from`, but not before `least`.
+    pub fn last_index_of(&self, what: &JsStr, from: usize, least: usize) -> Option<usize> {
         let (n, m) = (self.len(), what.len());
         if m > n {
             return None;
         }
         let first = what.units();
-        (0..=from.min(n - m))
+        (least..=from.min(n - m))
             .rev()
             .find(|&i| (0..m).all(|j| self.at(i + j) == first[j]))
     }
@@ -318,12 +325,25 @@ impl JsStr {
     }
 }
 
+/// Where the first `one` is. Many places at a time are looked at.
+fn place_of<T: Copy + PartialEq>(hay: &[T], one: T) -> Option<usize> {
+    let mut at = 0;
+    for part in hay.chunks_exact(32) {
+        if part.iter().fold(false, |any, c| any | (*c == one)) {
+            break;
+        }
+        at += 32;
+    }
+    let i = hay[at..].iter().position(|c| *c == one)?;
+    Some(at + i)
+}
+
 fn find<T: Copy + PartialEq>(hay: &[T], what: &[T]) -> Option<usize> {
     let (first, rest) = (what[0], &what[1..]);
     let last = hay.len().checked_sub(what.len())?;
     let mut i = 0;
     while i <= last {
-        i += hay[i..=last].iter().position(|c| *c == first)?;
+        i += place_of(&hay[i..=last], first)?;
         if hay[i + 1..].starts_with(rest) {
             return Some(i);
         }

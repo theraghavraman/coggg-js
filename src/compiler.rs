@@ -5,8 +5,8 @@ use crate::ast::*;
 use crate::code::*;
 use crate::lexer::SyntaxError;
 use crate::names as n;
-use crate::parser::{Hoisted, PResult};
-use crate::resolve::{FnInfo, Info, Mode, VarKind};
+use crate::parser::{self, Hoisted, Options, PResult};
+use crate::resolve::{self, FnInfo, Info, Mode, VarKind};
 use crate::string::{Atom, Atoms, JsStr, QuickMap};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
@@ -18,6 +18,26 @@ pub struct Unit {
     pub hoisted: Hoisted,
     pub source: Rc<Source>,
     pub mode: Mode,
+    /// How to read the text again, and the number of the one function that is
+    /// nearly all of it.
+    pub again: Option<(Options, u32)>,
+}
+
+/// Functions with at least so much text are read again when they are called
+/// late, instead of being kept as they were read.
+const LARGE: u32 = 32 << 10;
+
+/// The function that a program declares at its top and that is at least half
+/// of its text, if that is long.
+pub fn mostly(p: &Program, letters: usize) -> Option<u32> {
+    let large = |s: &Stmt| match &s.s {
+        S::Function(f, _) => {
+            let n = f.end - f.start;
+            (n >= LARGE && n as usize >= letters / 2).then_some(f.id)
+        }
+        _ => None,
+    };
+    p.func.body.iter().find_map(large)
 }
 
 /// A function whose code hasn't been made yet.
@@ -30,8 +50,66 @@ pub enum Pending {
         /// An expression, which can use its own name.
         named: bool,
     },
+    /// One declared at the top of a program, of which only the text is kept.
+    Text {
+        again: Box<(Options, u32)>,
+        mode: Mode,
+        chain: Option<Rc<Chain>>,
+    },
     /// The constructor of a class that has none; the flag says `extends`.
     DefaultCtor(bool),
+}
+
+impl Proto {
+    /// Keep only the text of a large function that was never called.
+    pub fn let_go(&self) {
+        let mut p = self.pending.borrow_mut();
+        let Some(Pending::Function {
+            func, unit, chain, ..
+        }) = &*p
+        else {
+            return;
+        };
+        let Some(again) = unit.again.clone().filter(|a| a.1 == func.id) else {
+            return;
+        };
+        let (mode, chain) = (unit.mode, chain.clone());
+        *p = Some(Pending::Text {
+            again: Box::new(again),
+            mode,
+            chain,
+        });
+    }
+
+    /// The same as it was before [`Proto::let_go`].
+    pub fn read_again(&self, atoms: &mut Atoms) -> PResult<()> {
+        let mut p = self.pending.borrow_mut();
+        let Some(Pending::Text { again, mode, chain }) = &*p else {
+            return Ok(());
+        };
+        let units = self.source.text.units();
+        let (prog, hoisted) = parser::parse_program(&units, atoms, &again.0)?;
+        let info = resolve::resolve(&prog, &hoisted, *mode)?;
+        let func = prog.func.body.iter().find_map(|s| match &s.s {
+            S::Function(f, _) if f.id == again.1 => Some(f.clone()),
+            _ => None,
+        });
+        let unit = Rc::new(Unit {
+            info,
+            hoisted,
+            source: self.source.clone(),
+            mode: *mode,
+            again: None,
+        });
+        let chain = chain.clone();
+        *p = func.map(|func| Pending::Function {
+            func,
+            unit,
+            chain,
+            named: false,
+        });
+        Ok(())
+    }
 }
 
 /// A place to jump to that may not be known yet.
@@ -179,6 +257,7 @@ const FOR_FEW: R = 30;
 pub fn compile(p: &Pending, atoms: &mut Atoms) -> PResult<Code> {
     match p {
         Pending::DefaultCtor(derived) => Ok(default_ctor(*derived, atoms)),
+        Pending::Text { .. } => unreachable!("it is read again before"),
         Pending::Function {
             func,
             unit,
@@ -231,6 +310,7 @@ fn default_ctor(derived: bool, atoms: &mut Atoms) -> Code {
         hoisted: Default::default(),
         source,
         mode: Mode::Script,
+        again: None,
     });
     let mut c = Comp::with(atoms, unit, FnInfo::default(), None, true);
     c.next = 1;
