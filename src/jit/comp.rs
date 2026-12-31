@@ -1629,6 +1629,24 @@ impl<'a> Comp<'a> {
         d
     }
 
+    /// The number in `r` as a float, in its float home if it is there
+    /// already, otherwise in `x`; it changes nothing about where `r` is
+    /// known to be. For a value that is only stored somewhere: what comes
+    /// after may be reached another way, one that put nothing in the home.
+    fn float_here(&mut self, r: R, x: F) -> F {
+        let i = r as usize;
+        let s = self.st.regs[i];
+        if s.hf {
+            return self.fh[i];
+        }
+        if s.hg {
+            self.a.from_int(x, self.gh[i]);
+        } else {
+            self.a.fload(x, REGS, slot(r) + 8);
+        }
+        x
+    }
+
     /// A register that is known to be a whole number.
     fn int(&mut self, r: R, x: G) -> G {
         self.weigh(r, false);
@@ -1914,7 +1932,7 @@ impl<'a> Comp<'a> {
         let ty = self.st.regs[i].ty;
         match ty {
             Ty::Num | Ty::Int => {
-                let f = self.float(s, X0);
+                let f = self.float_here(s, X0);
                 if old {
                     self.drop_at(b, off);
                 }

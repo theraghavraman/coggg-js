@@ -48,6 +48,7 @@ programs! {
     data_views "views.js";
     values_and_library "values.js";
     machine_code "machine-code.js";
+    array_stores "array-stores.js";
     long_functions "long-function.js";
     modules "main.mjs";
     typescript "typed.ts";
