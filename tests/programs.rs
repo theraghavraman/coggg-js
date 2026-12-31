@@ -50,6 +50,7 @@ programs! {
     machine_code "machine-code.js";
     array_stores "array-stores.js";
     promise_species "promise-species.js";
+    private_fields "private-fields.js";
     long_functions "long-function.js";
     modules "main.mjs";
     typescript "typed.ts";

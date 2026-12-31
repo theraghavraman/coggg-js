@@ -1084,6 +1084,8 @@ impl Vm {
 
     fn shape_hint(&self, code: &Code, pc: usize, base: usize, l: &mut Learned) -> u16 {
         let (o, ic) = match code.ops[pc] {
+            // The private name or the shape guessed was another.
+            Op::GetPrivate { .. } | Op::SetPrivate { .. } => return MANY,
             Op::Get { o, ic, .. }
             | Op::Set { o, ic, .. }
             | Op::Define { o, ic, .. }

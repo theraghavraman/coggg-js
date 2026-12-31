@@ -640,6 +640,14 @@ impl<'a> Comp<'a> {
                 }
                 e.vals.get(slot as usize)?
             }
+            Op::GetPrivate { o, k, .. } => {
+                let x = self.guess_object(o)?;
+                let Some(Value::Sym(s)) = self.guess(k) else {
+                    return None;
+                };
+                x.slots
+                    .get(heap.own_value_place(x.shape, Key::Sym(*s))? as usize)?
+            }
             Op::GetAt { o, k, .. } => {
                 let x = self.guess_object(o)?;
                 let i = match self.guess(k) {
@@ -2412,9 +2420,57 @@ impl<'a> Comp<'a> {
         }
     }
 
+    /// The private name that `k` will have and where it is in objects like
+    /// the one `o` will be, as far as can be guessed: (name, shape, slot).
+    fn private_guess(&self, pc: usize, o: R, k: R) -> Option<(u32, u32, u32)> {
+        if self.hint(pc, MANY) {
+            return None;
+        }
+        let Some(Value::Sym(s)) = self.guess(k) else {
+            return None;
+        };
+        let known = self.st.regs[o as usize].shape;
+        let shape = match known {
+            NO_SHAPE => self.guess_object(o)?.shape,
+            _ => known,
+        };
+        let slot = self.vm.heap.own_value_place(shape, Key::Sym(*s))?;
+        Some((s.0, shape, slot))
+    }
+
+    /// Leave unless `k` is the private name `sym` and `o` has `shape`. The
+    /// object is in `S2` then.
+    fn private_guard(&mut self, o: R, k: R, sym: u32, shape: u32) -> G {
+        let l = self.leave(What::Shape);
+        self.a.cmp_mem_imm(REGS, slot(k), tag::SYM);
+        self.a.jump_if(Cond::Ne, l);
+        self.a.cmp_mem_imm(REGS, slot(k) + 8, sym as i32);
+        self.a.jump_if(Cond::Ne, l);
+        let g = self.object_of(o, S2);
+        if self.st.regs[o as usize].shape != shape {
+            self.a.cmp_mem_imm(g, OBJ_SHAPE, shape as i32);
+            self.a.jump_if(Cond::Ne, l);
+            self.st.regs[o as usize].shape = shape;
+        }
+        g
+    }
+
     fn get_private(&mut self, pc: usize, d: R, o: R, k: R) {
         if self.odd_private(pc, o, k) {
             return self.heavy(pc);
+        }
+        // Most often it is the same name in objects of the same shape: a
+        // guard, and it is read like any property.
+        if let Some((sym, shape, at)) = self.private_guess(pc, o, k) {
+            let g = self.private_guard(o, k, sym, shape);
+            let c = Cache {
+                shape,
+                epoch: self.vm.heap.epoch,
+                holder: OWN,
+                slot: at,
+            };
+            self.holder(g, &c);
+            return self.fetch(pc, d, S2, 0);
         }
         let (other, back) = (self.a.label(), self.a.label());
         let g = self.object_of(o, S2);
@@ -2443,6 +2499,14 @@ impl<'a> Comp<'a> {
         // The value may go to its home on the way, which must be so for all.
         if self.ty(s).numeric() {
             self.float(s, X0);
+        }
+        if let Some((sym, shape, at)) = self.private_guess(pc, o, k).filter(|_| !add) {
+            let g = self.private_guard(o, k, sym, shape);
+            self.note(g, Some(o), s);
+            self.a.load(Width::W64, S3, g, obj_slots());
+            self.a.add64_imm(S2, S3, at as i32 * 16);
+            self.store_to(s, S2, 0, true);
+            return;
         }
         let g = self.object_of(o, S2);
         self.note(g, Some(o), s);

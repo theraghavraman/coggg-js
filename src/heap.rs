@@ -1643,6 +1643,29 @@ impl Heap {
     }
     /// The same for any object of a shape, as far as that is known without
     /// making anything.
+    /// The slot of an own property that holds a value (no getter or setter)
+    /// in objects of this shape, if it is there.
+    pub fn own_value_place(&self, shape: u32, k: Key) -> Option<u32> {
+        if shape >= OWN_SHAPE {
+            return None;
+        }
+        let mut s = &self.shapes[shape as usize];
+        let found = if let Some(t) = &s.table {
+            t.get(&k).copied()
+        } else {
+            loop {
+                if s.count == 0 {
+                    break None;
+                }
+                if s.key == k {
+                    break Some((s.count - 1, s.attrs));
+                }
+                s = &self.shapes[s.parent as usize];
+            }
+        };
+        found.filter(|(_, a)| a & ACC == 0).map(|(slot, _)| slot)
+    }
+
     pub fn place_in(&self, shape: u32, name: Atom) -> Option<(u32, u32)> {
         let k = Key::Str(name);
         if name == n::LENGTH || shape >= OWN_SHAPE {
