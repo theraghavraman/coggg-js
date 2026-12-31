@@ -49,6 +49,7 @@ programs! {
     values_and_library "values.js";
     machine_code "machine-code.js";
     array_stores "array-stores.js";
+    promise_species "promise-species.js";
     long_functions "long-function.js";
     modules "main.mjs";
     typescript "typed.ts";

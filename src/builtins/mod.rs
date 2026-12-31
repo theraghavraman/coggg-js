@@ -142,7 +142,10 @@ impl Vm {
         let Value::Obj(c) = c else {
             return self.type_error("object.constructor is not an object");
         };
-        let s = self.get(c, sym::SPECIES)?;
+        let s = match self.species_of_own(c) {
+            Some(s) => s,
+            None => self.get(c, sym::SPECIES)?,
+        };
         if s.is_nullish() {
             return Ok(usual);
         }
@@ -150,6 +153,27 @@ impl Vm {
             return self.type_error("object.constructor[Symbol.species] is not a constructor");
         }
         Ok(s.obj().unwrap_or(usual))
+    }
+}
+
+impl Vm {
+    /// `c[Symbol.species]` when that is the engine's own getter, which only
+    /// gives `c` back: it needs no call. `None` for anything else.
+    fn species_of_own(&mut self, c: ObjId) -> Option<Value> {
+        if self.heap.has_flag(c, crate::heap::flag::EXOTIC) {
+            return None;
+        }
+        let (slot, _) = self.heap.find(c, Key::Sym(sym::SPECIES))?;
+        let Value::Accessor(a) = &self.heap.obj(c).slots[slot as usize] else {
+            return None;
+        };
+        let g = a.get?;
+        match &self.heap.obj(g).kind {
+            Kind::Native(f) if std::ptr::fn_addr_eq(f.f, return_this as NativeFn) => {
+                Some(Value::Obj(c))
+            }
+            _ => None,
+        }
     }
 }
 
