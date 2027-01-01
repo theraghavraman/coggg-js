@@ -56,7 +56,11 @@ Faster suites (with machine code): CodeLoad 1.39x, EarleyBoyer 1.25x, Splay 1.25
 Mandreel 1.17x, Typescript 1.12x. Slower: RegExp 0.80x, Richards 0.96x (both within
 this machine's noise on some rounds; checked again on GitHub ARM below).
 
-GitHub ARM: (filled in from the shell-compare run)
+GitHub ARM (Linux ARM64 runner, shell-compare run 53171325710, three rounds, middle
+value): Octane 2 9,793 -> 10,077 (+3%). RayTrace 1.20x, EarleyBoyer 1.17x, Box2D
+1.12x, Richards 1.09x, Typescript 1.09x; slower: PdfJS 0.86x, MandreelLatency
+0.91x, Splay 0.94x, CodeLoad 0.96x. JetStream files: most 1.03x to 1.30x faster
+(doxbee-async 1.30x, doxbee-promise 1.18x); hash-map 0.87x slower (see 2).
 
 test262: 97,483 right, 1,123 wrong, the same as main. Engine tests and the programs
 with `--features eager` pass; fmt and clippy clean.
@@ -65,3 +69,23 @@ One test changed: tests/memory.rs `after_a_great_many_objects` allowed the heap
 to keep 2/3 of its peak after collecting; with the peak itself lower by a fifth, what
 stays (the same 169 MB of live objects) is now a larger share of it, so the check
 allows 4/5.
+
+## 2. Strict equality in machine code
+
+Found while looking at why hash-map got slower with 8-byte values: `===` between
+two values of unknown kind called into the engine for everything but objects,
+numbers included, and between strings always. hash-map compares `typeof` results
+(`switch (typeof key)`), which are different strings most of the time.
+
+Now machine code decides itself: two numbers by comparing them as numbers (so NaN
+and minus zero come out right), the same bits as equal, different kinds as not
+equal, and two strings that are both atoms (every `typeof` result and every string
+constant in code is one) by their atom numbers. Only strings that aren't atoms and
+big numbers go to the engine. `Value::same` in Rust does the same with bits.
+
+Test: tests/programs/machine-code.js ("strict" and "types" lines, checked against
+Node), value::tests::same_is_strict_equality.
+
+Local x86-64, hash-map.js 20 iterations: main 2,240 ms, 8-byte values 2,370 ms,
+with this 1,590 ms. A `typeof` loop: main 212 ms, now 187 ms. test262 parts for
+`===`, `!==`, `switch`, `typeof`, `Object.is`: unchanged, all right.

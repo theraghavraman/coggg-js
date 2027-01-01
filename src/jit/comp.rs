@@ -4574,6 +4574,8 @@ impl Comp<'_> {
         if x == Ty::Any && y == Ty::Any {
             // Numbers are all below `tag::OTHER`; the others have one tag
             // each. The engine compares what isn't an object.
+            // Strings and big numbers with other bits may still be alike:
+            // only those are left to the engine.
             let (num, other) = (self.a.label(), self.a.label());
             self.a.load(Width::U16, S0, REGS, slot(a) + 6);
             self.a.load(Width::U16, S1, REGS, slot(b) + 6);
@@ -4581,16 +4583,22 @@ impl Comp<'_> {
             self.a.jump_if(Cond::Below, num);
             self.a.cmp32(S0, S1);
             self.a.jump_if(Cond::Ne, no);
-            self.a.cmp32_imm(S0, tag::OBJ as i32);
-            self.a.jump_if(Cond::Ne, other);
-            self.a.load(Width::W32, S0, REGS, slot(a));
-            self.a.load(Width::W32, S1, REGS, slot(b));
-            self.a.cmp32(S0, S1);
+            self.a.load(Width::W64, S2, REGS, slot(a));
+            self.a.cmp64_mem(S2, REGS, slot(b));
             self.a.jump_if(Cond::Eq, yes);
-            self.a.jump(no);
+            self.a.cmp32_imm(S0, tag::BIG as i32);
+            self.a.jump_if(Cond::Eq, other);
+            self.a.cmp32_imm(S0, tag::STR as i32);
+            self.a.jump_if(Cond::Ne, no);
+            self.atoms(a, b, yes, no);
+            self.a.jump(other);
             self.a.bind(num);
             self.a.cmp32_imm(S1, tag::OTHER as i32);
             self.a.jump_if(Cond::AboveEq, no);
+            self.a.fload(X0, REGS, slot(a));
+            self.a.fload(X1, REGS, slot(b));
+            self.a.fjump(Rel::Eq, X0, X1, yes);
+            self.a.jump(no);
             objects = Some(other);
         } else if x == Ty::Any || y == Ty::Any {
             let (any, ty) = if x == Ty::Any { (a, y) } else { (b, x) };
@@ -4613,6 +4621,12 @@ impl Comp<'_> {
             Ty::Any | Ty::Str => {
                 if let Some(other) = objects {
                     self.a.bind(other);
+                } else {
+                    // The same string, most often.
+                    self.a.load(Width::W64, S2, REGS, slot(a));
+                    self.a.cmp64_mem(S2, REGS, slot(b));
+                    self.a.jump_if(Cond::Eq, yes);
+                    self.atoms(a, b, yes, no);
                 }
                 self.a.add64_imm(ARGS[1], REGS, slot(b));
                 self.a.add64_imm(ARGS[0], REGS, slot(a));
@@ -4622,6 +4636,26 @@ impl Comp<'_> {
             }
         }
         self.a.bind(no);
+    }
+
+    /// Two strings with other bits: if both are atoms, they are alike if
+    /// the atoms are. Falls through if that doesn't say. Uses S2 to S4.
+    fn atoms(&mut self, a: R, b: R, yes: Label, no: Label) {
+        let other = self.a.label();
+        self.a.load(Width::W64, S2, REGS, slot(a));
+        self.untag(S2);
+        self.a.load(Width::W32, S3, S2, text_atom());
+        self.a.cmp32_imm(S3, -1);
+        self.a.jump_if(Cond::Eq, other);
+        self.a.load(Width::W64, S2, REGS, slot(b));
+        self.untag(S2);
+        self.a.load(Width::W32, S4, S2, text_atom());
+        self.a.cmp32_imm(S4, -1);
+        self.a.jump_if(Cond::Eq, other);
+        self.a.cmp32(S3, S4);
+        self.a.jump_if(Cond::Eq, yes);
+        self.a.jump(no);
+        self.a.bind(other);
     }
 
     /// `a == b`: on to `yes` if so. Leaves if something would have to be

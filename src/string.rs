@@ -36,6 +36,9 @@ impl JsStr {
     /// Where its length is, in what it points to.
     #[cfg(feature = "jit")]
     pub(crate) const LENGTH_AT: usize = std::mem::offset_of!(Inner, len);
+    /// Where the number of its atom is, if it has one (else `u32::MAX`).
+    #[cfg(feature = "jit")]
+    pub(crate) const ATOM_AT: usize = std::mem::offset_of!(Inner, atom);
 }
 
 impl Drop for Inner {

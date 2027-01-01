@@ -164,3 +164,15 @@ say('many', many(7));
   for (const odd of [7, undefined]) try { up(odd); } catch (e) { wrong += e.name; }
   console.log("loop at the start", wrong);
 }
+
+// Strict equality once made into machine code: strings that are atoms, made
+// at run time, or big numbers; numbers, NaN and minus zero; mixed kinds.
+function strict(a, b) { return a === b ? 1 : 0; }
+const joined = (s) => s.split('').join('');
+for (let i = 0; i < N; i++) strict(i, i + 1), strict('a' + i, 'a' + i);
+say('strict', [strict('number', typeof 1), strict('string', typeof 1), strict(joined('long text'), 'long text'),
+  strict(joined('ab'), 'abc'), strict(1, 1), strict(NaN, NaN), strict(0, -0), strict(1, '1'), strict(2n ** 70n, 2n ** 70n),
+  strict(2n, 3n), strict(null, undefined), strict(undefined, undefined), strict(true, true), strict({}, {})].join(''));
+function typeName(v) { switch (typeof v) { case 'number': return 'n'; case 'string': return 's'; case 'bigint': return 'b'; default: return '?'; } }
+for (let i = 0; i < N; i++) typeName(i), typeName("x");
+say("types", [1, "x", 1n, null, {}, NaN].map(typeName).join(''));

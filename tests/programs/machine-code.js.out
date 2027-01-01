@@ -48,3 +48,5 @@ add: [{"k17":1,"a":6,"b":6},{"k18":1,"a":6,"b":6},{"k19":1,"a":6,"b":6}]
 setter: {"z":82,"b":4} {"a":4,"b":4} {"a":1} {"b":4} [1]
 many: 3:7230:8|2|48|undefined|13271
 loop at the start 0TypeErrorTypeError
+strict: 10101010100110
+types: nsb??n

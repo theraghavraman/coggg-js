@@ -355,14 +355,29 @@ impl Value {
     }
 
     /// `===`
+    #[inline]
     pub fn same(&self, o: &Value) -> bool {
+        let (a, b) = (self.0, o.0);
+        if a < bits::FIRST_TAGGED && b < bits::FIRST_TAGGED {
+            // Numbers: 0 and -0 are, NaN is not.
+            return f64::from_bits(a) == f64::from_bits(b);
+        }
+        if a == b {
+            // The same thing, or a number (not NaN) and the same number.
+            return true;
+        }
+        // Strings and big numbers with other bits may still be alike.
+        match self.tag() {
+            tag::STR | tag::BIG if self.tag() == o.tag() => self.same_slow(o),
+            _ => false,
+        }
+    }
+    #[inline(never)]
+    fn same_slow(&self, o: &Value) -> bool {
         match (self.get(), o.get()) {
-            (V::Num(a), V::Num(b)) => a == b,
             (V::Str(a), V::Str(b)) => *a == *b,
             (V::Big(a), V::Big(b)) => *a == *b,
-            (V::Num(_), _) | (_, V::Num(_)) => false,
-            // Everything else is the same if its bits are.
-            _ => self.0 == o.0,
+            _ => false,
         }
     }
 
@@ -646,6 +661,25 @@ mod tests {
             assert_eq!(s.count(), 2);
         }
         assert_eq!(s.count(), 1);
+    }
+
+    #[test]
+    fn same_is_strict_equality() {
+        let s = |t: &str| Value::Str(JsStr::from(t));
+        assert!(Value::Num(0.0).same(&Value::Num(-0.0)));
+        assert!(!Value::Num(f64::NAN).same(&Value::Num(f64::NAN)));
+        assert!(!Value::from_bits(0xFFF8_0000_0000_0000)
+            .unwrap()
+            .same(&Value::Num(f64::NAN)));
+        assert!(Value::Num(2.5).same(&Value::Num(2.5)));
+        assert!(!Value::Num(1.0).same(&Value::Bool(true)));
+        assert!(s("ab").same(&s("ab")));
+        assert!(!s("ab").same(&s("abc")));
+        assert!(!s("1").same(&Value::Num(1.0)));
+        assert!(Value::Obj(ObjId(3)).same(&Value::Obj(ObjId(3))));
+        assert!(!Value::Obj(ObjId(3)).same(&Value::Obj(ObjId(4))));
+        assert!(Value::Undefined.same(&Value::Undefined));
+        assert!(!Value::Undefined.same(&Value::Null));
     }
 
     #[test]

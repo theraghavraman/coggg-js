@@ -260,6 +260,7 @@ places! {
     buffer_len = offset_of!(Buffer, data) as i32 + list().len;
     buffer_data = offset_of!(Buffer, data) as i32 + list().ptr;
     text_length = JsStr::LENGTH_AT;
+    text_atom = JsStr::ATOM_AT;
     closure_proto = offset_of!(Closure, proto);
     closure_env = offset_of!(Closure, env);
     closure_fields = offset_of!(Closure, fields);
