@@ -227,6 +227,21 @@ makes the object or leaves there; locally (Intel) it is the same before and
 after (four rounds each: 20,051 to 20,743 before, 19,610 to 20,920 after). Its
 lower numbers on GitHub are not explained yet.
 
+## 7. A crash after memory was given back (also on main)
+
+Whole Octane runs on GitHub stopped now and then with exit 70 (the engine's
+thread panicked), about 22 seconds in, during Mandreel: three times in some
+thirty runs, on ARM and Mac, in both builds compared. Mandreel alone never did.
+With the panic's message kept (the kit's run.sh now keeps it), it was an
+index past the end in `Vm::unpin`: machine code keeps the numbers of the
+functions it calls, to know when one is gone; a whole collection can give
+back the places behind the last object in use (after PdfJS's many objects are
+gone), and a function that was there is then not only free but past the end.
+It is looked for with `get` now.
+
+Test: memory.rs `functions_called_from_machine_code_may_be_gone_with_their_places`
+(panicked before the fix).
+
 ## Tried and dropped
 
 - A cache of numbers written out as strings (1,024 entries by the number's bits):
@@ -276,3 +291,6 @@ joins and `slice`), and compile time for big functions (RegExp: `flow::effect`).
 - Looking through young objects in the order they are in memory when
   sweeping (so memory is read in order): EarleyBoyer 0.90x, Splay 0.95x on
   GitHub ARM (run 53199815620). Not in.
+- Young collections every 8 MB instead of 2 MB: GitHub ARM Octane 1.01x
+  (EarleyBoyer 1.11x, RayTrace 1.07x, PdfJS 0.91x; run 53208569246), Mac 0.97x;
+  every 4 MB: Splay 0.91x, Box2D 0.92x (run 53211065515). Not in.

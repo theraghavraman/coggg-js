@@ -218,3 +218,34 @@ fn programs_that_are_read_again_and_again() {
         assert!(most < 150 << 20, "{code}: {} MB", most >> 20);
     }
 }
+
+/// Machine code that called a function remembers it, to know when it is
+/// gone. When it is gone and the places for objects behind the last one in
+/// use are given back, that must not look for it among them.
+#[test]
+fn functions_called_from_machine_code_may_be_gone_with_their_places() {
+    let _turn = TURN.lock();
+    let mut vm = Vm::new();
+    // `g` is made first and `f` last, behind many others: when `f` and those
+    // are gone, `f`'s place is behind all that are left, and given back,
+    // while `g`'s machine code still has `f` as the function it calls.
+    let program = r#"
+        var g = function (n) { var s = 0; for (var i = 0; i < n; i++) s = f(s); return s; };
+        var many = [];
+        for (var i = 0; i < 300000; i++) many.push({ i: i });
+        var f = function (x) { for (var k = 0; k < 1; k++) x = x + 1; return x; };
+        var a = 0;
+        for (var j = 0; j < 50; j++) a += g(2000);
+        a
+    "#;
+    let v = vm.run_script(program, "test.js");
+    assert_eq!(v.ok().and_then(|v| v.num()), Some(100000.0));
+    let r = vm.run_script("many = f = null; 0", "test.js");
+    assert!(r.is_ok());
+    let before = vm.heap.objs.len();
+    vm.collect();
+    vm.collect();
+    assert!(vm.heap.objs.len() < before / 2, "places were given back");
+    let r = vm.run_script("var f = function (x) { return x + 2; }; g(10)", "test.js");
+    assert_eq!(r.ok().and_then(|v| v.num()), Some(20.0));
+}

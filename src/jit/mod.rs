@@ -609,7 +609,11 @@ impl Vm {
             let Some(code) = code.upgrade() else {
                 return false;
             };
-            let gone = heap.objs[*id as usize].flags & flag::FREE != 0;
+            // Its place may have been given back too (`Heap::sweep`).
+            let gone = heap
+                .objs
+                .get(*id as usize)
+                .is_none_or(|o| o.flags & flag::FREE != 0);
             if gone {
                 code.jit.entry.set(0);
             }
