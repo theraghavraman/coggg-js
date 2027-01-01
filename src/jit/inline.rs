@@ -673,7 +673,7 @@ fn moved(op: Op, by: R) -> Option<Op> {
 
 impl Code {
     /// How it passes its arguments on, if it does.
-    fn passes(&self) -> Option<Pass> {
+    pub(crate) fn passes(&self) -> Option<Pass> {
         self.jit.pass.get().unwrap_or_else(|| {
             let p = match self.ops.len() {
                 0..=MOST_OPS => Pass::find(self),

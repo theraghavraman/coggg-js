@@ -3522,6 +3522,16 @@ impl Comp<'_> {
         if self.flat.enters[pc] != 0 {
             return self.step_in(pc, op, self.flat.enters[pc] as usize);
         }
+        if let Some(p) = self.passed(pc) {
+            let at = self.flat.pc[pc];
+            if at == p.made || at == p.moved {
+                // Not made: the arguments are passed on from where they are.
+                return;
+            }
+            if at == p.call {
+                return self.pass_call(pc, op);
+            }
+        }
         match op {
             Move { d, s } => self.copy(d, s),
             K { d, k } => self.constant(pc, d, k),
@@ -4922,6 +4932,29 @@ impl Comp<'_> {
         self.have_room(b, long);
         self.jump_in(pc, d, b, n, from, None, back, long);
         self.a.bind(long);
+        self.long_framed(pc, call_address(), Some(back));
+        self.called(pc, d, base, false, back);
+    }
+
+    /// How the function this code is for passes its own arguments on to
+    /// `f.apply(this, arguments)`, if it does: then `arguments` is not made
+    /// unless something else happens first (see `Vm::left`, `pass_args`).
+    fn passed(&self, pc: usize) -> Option<crate::jit::inline::Pass> {
+        if self.flat.unit[pc] != 0 {
+            return None;
+        }
+        self.units[0].code.passes()
+    }
+
+    /// The call of `apply` that passes the arguments on: always the long way,
+    /// which puts them where the function called expects them.
+    fn pass_call(&mut self, pc: usize, op: Op) {
+        let Op::Call { d, base, .. } = op else {
+            unreachable!("a call")
+        };
+        self.spill_all(pc);
+        let back = self.a.label();
+        self.push_frames(pc);
         self.long_framed(pc, call_address(), Some(back));
         self.called(pc, d, base, false, back);
     }

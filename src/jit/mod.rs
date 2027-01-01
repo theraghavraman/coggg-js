@@ -917,6 +917,20 @@ impl Vm {
         let whole = self.frames.top().code.clone();
         let unit = &v.units[e.unit as usize];
         self.step_out(&v.units, e.unit as usize);
+        if e.unit == 0 {
+            // The interpreter goes on before the arguments were passed on: it
+            // needs the object they are in.
+            if let Some(p) = whole.passes().filter(|p| p.made < e.pc && e.pc <= p.call) {
+                #[cfg(feature = "stats")]
+                crate::stats::asked("pass left", &whole, e.pc as usize);
+                let base = self.frames.top().base as usize;
+                let o = Value::Obj(self.make_arguments(p.mapped));
+                if e.pc > p.moved {
+                    self.stack[base + p.to as usize] = o.clone();
+                }
+                self.stack[base + p.reg as usize] = o;
+            }
+        }
         if let Some(p) = unit.pass.filter(|p| e.pc <= p.call) {
             self.make_passed(unit, &p, e.pc);
             // It isn't as easy as it looked: call it next time.
@@ -1310,6 +1324,59 @@ impl Vm {
         };
         self.stack[at] = self.stack[at + 1].clone();
         Some((f, argc))
+    }
+
+    /// `f.apply(this, arguments)` in machine code that has not made
+    /// `arguments` (see `inline::Pass`): `f` is called with the arguments of
+    /// the function this is in, from where they are. Anything else, and the
+    /// object is made after all, and the call is done as usual.
+    fn pass_args(&mut self, p: inline::Pass, pc: usize, back: usize) -> u32 {
+        let f = self.frames.top();
+        let base = f.base as usize;
+        let Op::Call { d, base: b, .. } = f.code.ops[pc] else {
+            unreachable!("a call")
+        };
+        let at = base + b as usize + 1;
+        let apply = match (self.stack[at - 1].get(), self.stack[at].get()) {
+            (V::Obj(a), V::Obj(t)) => {
+                let x = self.heap.obj(t);
+                let fine = matches!(x.kind, Kind::Function(_)) && x.flags & flag::CLASS == 0;
+                (fine && self.jit.known.get(&a.0) == Some(&Known::Apply)).then_some(t)
+            }
+            _ => None,
+        };
+        let f = self.frames.top();
+        let have = (f.argc).min(f.code.params) as usize;
+        let mut args = self.stack[base + 1..base + 1 + have].to_vec();
+        args.extend(f.more.iter().flat_map(|m| m.extra.iter().cloned()));
+        let room = at + args.len() + 2 * WINDOW < self.stack.len();
+        match apply {
+            Some(t) if room => {
+                let argc = args.len();
+                self.stack[at] = self.stack[at + 1].clone();
+                for (i, v) in args.into_iter().enumerate() {
+                    self.stack[at + 1 + i] = v;
+                }
+                self.frames.top().pc = pc as u32 + 1;
+                self.pc = pc;
+                self.sp = at + 1 + argc;
+                let frames = self.frames.len();
+                let mut r = Ok(());
+                if !self.begin(t, at, argc, d, None) {
+                    r = self.enter(t, at, argc, None, d, 0);
+                }
+                let r = r.and_then(|_| self.step()).map(|_| Flow::Reload);
+                self.done(r, false, frames, back)
+            }
+            _ => {
+                #[cfg(feature = "stats")]
+                crate::stats::asked("pass made", &self.frames.top().code, pc);
+                let o = Value::Obj(self.make_arguments(p.mapped));
+                self.stack[base + p.to as usize] = o.clone();
+                self.stack[base + p.reg as usize] = o;
+                self.long(pc, back)
+            }
+        }
     }
 
     /// What `this` is when a constructor begins.
@@ -2032,6 +2099,9 @@ native! {
         careful(vm, |vm| {
             let f = vm.frames.top();
             let base = f.base as usize;
+            if let Some(p) = f.code.passes().filter(|p| p.call as usize == pc) {
+                return vm.pass_args(p, pc, back);
+            }
             if let Op::Call { d, base: b, n } = f.code.ops[pc] {
                 let at = base + b as usize + 1;
                 if let V::Obj(id) = (vm.stack[at - 1]).get() {

@@ -188,6 +188,45 @@ missing; that is being looked into (see below). Box2D came out 10 to 17% lower
 in "new" in each of the last four ARM runs of different changes, which suggests
 the runner or the order rather than these changes; not settled.
 
+## 6. `arguments` passed on without the object
+
+Sampling RayTrace with perf on GitHub's ARM machine (the `profile` input of the
+kit's shell-compare workflow) showed more than half its time outside machine
+code: making `arguments` objects, freeing them in young collections (17% in the
+sweep alone) and copying them. Every `new` of its classes runs
+`function () { this.initialize.apply(this, arguments); }`, a common way to pass
+a call on in older code and in compiled class code (`_super.apply(this,
+arguments)`).
+
+The inliner already knew this shape (`inline::Pass`: `arguments` made, moved
+next to `apply`, used for nothing else, parameters unchanged until the call)
+and left the object out when such a function was done in place of a call. Now
+the function's own machine code leaves it out too. At the call, `pass_args`
+checks that it is really `Function.prototype.apply` and a function of the
+program's, and calls it with the arguments from where they are (the
+parameters and the extra ones). Anything else (apply replaced, a native or
+a class as target, no room), and the object is made then and the call done as
+before; so also when machine code leaves for the interpreter between the two
+(`Vm::left`).
+
+Test: programs/pass-arguments.js (apply replaced sees a real Arguments object,
+native and class targets, 300 arguments, a getter that changes the target
+partway; same as Node). test262 unchanged (97,483).
+
+GitHub, against the commit before, three rounds, middle value:
+
+| | ARM before | ARM after | Mac before | Mac after |
+|---|---:|---:|---:|---:|
+| Octane 2 | 7,539 | 7,649 (1.01x) | 10,626 | 10,982 (1.03x) |
+| RayTrace | 9,553 | 12,062 (1.26x) | 16,428 | 22,274 (1.36x) |
+| PdfJS | 5,720 | 5,927 (1.04x) | 7,766 | 8,737 (1.13x) |
+| Typescript | 22,757 | 21,893 (0.96x) | 35,826 | 31,267 (0.87x) |
+
+Typescript has two such functions and, counted with the stats build, never
+makes the object or leaves there; locally (Intel) it is the same before and
+after (four rounds each: 20,051 to 20,743 before, 19,610 to 20,920 after). Its
+lower numbers on GitHub are not explained yet.
+
 ## Tried and dropped
 
 - A cache of numbers written out as strings (1,024 entries by the number's bits):
@@ -234,3 +273,6 @@ joins and `slice`), and compile time for big functions (RegExp: `flow::effect`).
   locally Splay's peak memory went from 298 to 436 MB. Not in.
 - Weighing live objects while marking instead of again when sweeping: Octane
   1.00x, Splay 0.95x on GitHub ARM (run 53191166157). Not in.
+- Looking through young objects in the order they are in memory when
+  sweeping (so memory is read in order): EarleyBoyer 0.90x, Splay 0.95x on
+  GitHub ARM (run 53199815620). Not in.
