@@ -368,7 +368,7 @@ fn revive(vm: &mut Vm, holder: ObjId, k: Key, f: &Value, seen: Option<&Seen>) ->
     let v = vm.get(holder, k)?;
     vm.keep(&v);
     let context = vm.new_object();
-    if let Value::Obj(o) = v {
+    if let V::Obj(o) = v.get() {
         let part = |vm: &mut Vm, k: Key, seen: Option<&Seen>| {
             let new = revive(vm, o, k, f, seen)?;
             if new.is_undefined() {
@@ -411,8 +411,8 @@ fn revive(vm: &mut Vm, holder: ObjId, k: Key, f: &Value, seen: Option<&Seen>) ->
 
 /// Text to be written into JSON as it is.
 fn is_raw(vm: &mut Vm, v: &Value) -> Option<Value> {
-    let Value::Obj(o) = v else { return None };
-    let x = vm.heap.obj(*o);
+    let V::Obj(o) = v.get() else { return None };
+    let x = vm.heap.obj(o);
     if !matches!(x.kind, Kind::Host(u32::MAX)) {
         return None;
     }
@@ -462,14 +462,14 @@ fn stringify(vm: &mut Vm, a: Args) -> Res<Value> {
     if vm.callable(&f) {
         w.f = f;
     } else if vm.is_array(&f)? {
-        let Value::Obj(o) = f else { unreachable!() };
+        let V::Obj(o) = f.get() else { unreachable!() };
         let mut list = Vec::new();
         for i in 0..vm.length_of(o)? {
             let k = vm.key_num(i as f64);
             let v = vm.get(o, k)?;
-            let is = match &v {
-                Value::Str(_) | Value::Num(_) => true,
-                Value::Obj(x) => matches!(vm.heap.obj(*x).kind, Kind::Str(_) | Kind::Num(_)),
+            let is = match v.get() {
+                V::Str(_) | V::Num(_) => true,
+                V::Obj(x) => matches!(vm.heap.obj(x).kind, Kind::Str(_) | Kind::Num(_)),
                 _ => false,
             };
             if is {
@@ -482,21 +482,21 @@ fn stringify(vm: &mut Vm, a: Args) -> Res<Value> {
         }
         w.list = Some(list);
     }
-    let space = match &space {
-        Value::Obj(o) => match &vm.heap.obj(*o).kind {
+    let space = match space.get() {
+        V::Obj(o) => match &vm.heap.obj(o).kind {
             Kind::Num(_) => Value::Num(vm.to_number(&space)?),
             Kind::Str(_) => Value::Str(vm.to_str(&space)?),
             _ => Value::Undefined,
         },
         _ => space,
     };
-    match space {
-        Value::Num(x) => {
+    match space.get() {
+        V::Num(x) => {
             w.gap = " "
                 .repeat(crate::conv::to_integer(x).clamp(0.0, 10.0) as usize)
                 .into()
         }
-        Value::Str(s) => w.gap = s.slice(0, s.len().min(10)),
+        V::Str(s) => w.gap = s.slice(0, s.len().min(10)),
         _ => {}
     }
     let holder = if w.f.is_undefined() {
@@ -526,7 +526,7 @@ impl Writer {
         before: &mut dyn FnMut(&mut Builder),
     ) -> Res<bool> {
         vm.tick(1)?;
-        if matches!(v, Value::Obj(_) | Value::Big(_)) {
+        if matches!(v.get(), V::Obj(_) | V::Big(_)) {
             let f = vm.get_v(&v, n::TO_JSON)?;
             if vm.callable(&f) {
                 let key = vm.key_value(k);
@@ -537,7 +537,7 @@ impl Writer {
             let key = vm.key_value(k);
             v = vm.call(&self.f, &Value::Obj(h), &[key, v])?;
         }
-        if let Value::Obj(o) = v {
+        if let V::Obj(o) = v.get() {
             match &vm.heap.obj(o).kind {
                 Kind::Num(_) => v = Value::Num(vm.to_number(&v)?),
                 Kind::Str(_) => v = Value::Str(vm.to_str(&v)?),
@@ -549,19 +549,19 @@ impl Writer {
         if self.out.len() > MAX_LEN {
             return vm.range_error("Invalid string length");
         }
-        match &v {
-            Value::Obj(o) if !vm.heap.has_flag(*o, flag::CALLABLE) => {
+        match v.get() {
+            V::Obj(o) if !vm.heap.has_flag(o, flag::CALLABLE) => {
                 before(&mut self.out);
-                if let Some(Value::Str(s)) = is_raw(vm, &v) {
+                if let Some(V::Str(s)) = (is_raw(vm, &v)).as_ref().map(|v| v.get()) {
                     self.out.push(&s);
                     return Ok(true);
                 }
                 vm.keep(&v);
-                self.object(vm, *o)?;
+                self.object(vm, o)?;
                 return Ok(true);
             }
-            Value::Big(_) => return vm.type_error("Do not know how to serialize a BigInt"),
-            Value::Null | Value::Bool(_) | Value::Num(_) | Value::Str(_) => before(&mut self.out),
+            V::Big(_) => return vm.type_error("Do not know how to serialize a BigInt"),
+            V::Null | V::Bool(_) | V::Num(_) | V::Str(_) => before(&mut self.out),
             _ if nulls => {
                 before(&mut self.out);
                 self.out.push_str("null");
@@ -569,17 +569,17 @@ impl Writer {
             }
             _ => return Ok(false),
         }
-        match v {
-            Value::Bool(true) => self.out.push_str("true"),
-            Value::Bool(false) => self.out.push_str("false"),
-            Value::Num(x) if x.is_finite() => {
+        match v.get() {
+            V::Bool(true) => self.out.push_str("true"),
+            V::Bool(false) => self.out.push_str("false"),
+            V::Num(x) if x.is_finite() => {
                 if x.fract() == 0.0 && x.abs() < 1e15 {
                     self.out.push_str(&(x as i64).to_string());
                 } else {
                     self.out.push_str(&crate::conv::number_to_string(x));
                 }
             }
-            Value::Str(s) => quote(&mut self.out, &s),
+            V::Str(s) => quote(&mut self.out, &s),
             _ => self.out.push_str("null"),
         }
         Ok(true)

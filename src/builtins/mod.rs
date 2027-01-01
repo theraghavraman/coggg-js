@@ -139,7 +139,7 @@ impl Vm {
         if c.is_undefined() {
             return Ok(usual);
         }
-        let Value::Obj(c) = c else {
+        let V::Obj(c) = c.get() else {
             return self.type_error("object.constructor is not an object");
         };
         let s = match self.species_of_own(c) {
@@ -164,7 +164,7 @@ impl Vm {
             return None;
         }
         let (slot, _) = self.heap.find(c, Key::Sym(sym::SPECIES))?;
-        let Value::Accessor(a) = &self.heap.obj(c).slots[slot as usize] else {
+        let V::Accessor(a) = (self.heap.obj(c).slots[slot as usize]).get() else {
             return None;
         };
         let g = a.get?;

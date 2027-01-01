@@ -854,7 +854,7 @@ impl comp::Comp<'_> {
         if self.flat.hints[at] & (LONG | GENERAL) != 0 || self.flat.ops.len() > self.most() {
             return None;
         }
-        let Some(Value::Obj(id)) = self.guess(b) else {
+        let Some(V::Obj(id)) = self.guess(b).map(|v| v.get()) else {
             return None;
         };
         let parent = &self.units[u];
@@ -870,11 +870,11 @@ impl comp::Comp<'_> {
             Some(_) => return None,
             None => (self.guess(b)?, b + 1, n, false),
         };
-        let by = by.then_some(match self.guess(b)? {
-            Value::Obj(id) => id.0,
+        let by = by.then_some(match (self.guess(b)?).get() {
+            V::Obj(id) => id.0,
             _ => return None,
         });
-        let Value::Obj(id) = id else {
+        let V::Obj(id) = id.get() else {
             return None;
         };
         let to = to as usize;
@@ -910,9 +910,9 @@ impl comp::Comp<'_> {
         }
         let made = match new {
             true => {
-                let m = self.vm.heap.made(*id)?;
+                let m = self.vm.heap.made(id)?;
                 let odd = |op: &Op| matches!(op, Op::Ret { .. });
-                if m.room > 255 || self.vm.is_derived(*id) || code.ops.iter().any(odd) {
+                if m.room > 255 || self.vm.is_derived(id) || code.ops.iter().any(odd) {
                     return None;
                 }
                 Some(m)
@@ -920,7 +920,13 @@ impl comp::Comp<'_> {
             false => None,
         };
         // Old code gets an object as `this`.
-        if code.old_this && !new && !matches!(self.guess(to as R), None | Some(Value::Obj(_))) {
+        if code.old_this
+            && !new
+            && !matches!(
+                (self.guess(to as R)).map(|v| v.get()),
+                None | Some(V::Obj(_))
+            )
+        {
             return None;
         }
         Some(Unit {
@@ -930,7 +936,7 @@ impl comp::Comp<'_> {
             at: to as u32,
             env,
             func,
-            target: new.then_some(*id),
+            target: new.then_some(id),
             argc: argc as u32,
             ret: d - parent.at as R,
             depth: parent.depth + 1,

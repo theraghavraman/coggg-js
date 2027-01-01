@@ -32,8 +32,8 @@ pub fn setup(vm: &mut Vm) {
 /// `eval` called through another name: always in the global scope.
 fn eval(vm: &mut Vm, a: Args) -> Res<Value> {
     let v = vm.arg(a, 0);
-    let Value::Str(s) = v else { return Ok(v) };
-    let source = vm.source_within(s);
+    let V::Str(s) = v.get() else { return Ok(v) };
+    let source = vm.source_within((*s).clone());
     let mode = Mode::Eval {
         own_vars: false,
         direct: false,

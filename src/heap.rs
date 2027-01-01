@@ -567,15 +567,15 @@ enum TableKey {
 }
 
 fn table_key(v: &Value) -> TableKey {
-    match v {
-        Value::Null => TableKey::Null,
-        Value::Bool(b) => TableKey::Bool(*b),
-        Value::Num(n) if n.is_nan() => TableKey::Num(f64::NAN.to_bits()),
-        Value::Num(n) => TableKey::Num((n + 0.0).to_bits()),
-        Value::Str(s) => TableKey::Str(s.clone()),
-        Value::Sym(s) => TableKey::Sym(*s),
-        Value::Big(b) => TableKey::Big(b.to_radix(16)),
-        Value::Obj(o) => TableKey::Obj(*o),
+    match v.get() {
+        V::Null => TableKey::Null,
+        V::Bool(b) => TableKey::Bool(b),
+        V::Num(n) if n.is_nan() => TableKey::Num(f64::NAN.to_bits()),
+        V::Num(n) => TableKey::Num((n + 0.0).to_bits()),
+        V::Str(s) => TableKey::Str(s.clone()),
+        V::Sym(s) => TableKey::Sym(s),
+        V::Big(b) => TableKey::Big(b.to_radix(16)),
+        V::Obj(o) => TableKey::Obj(o),
         _ => TableKey::Undefined,
     }
 }
@@ -602,9 +602,9 @@ impl Table {
             }
             return;
         }
-        let k = match k {
-            Value::Num(n) => Value::Num(n + 0.0),
-            k => k,
+        let k = match k.get() {
+            V::Num(n) => Value::Num(n + 0.0),
+            _ => k,
         };
         self.map.insert(key, self.items.len());
         self.items.push(Item {
@@ -853,6 +853,8 @@ impl Default for Heap {
     }
 }
 
+/// The size of a value, for how much memory is used.
+pub const VALUE_BYTES: usize = std::mem::size_of::<Value>();
 /// How many values' room a freed object keeps.
 const KEPT_ROOM: usize = 8;
 /// So many places for objects are never too many.
@@ -1084,7 +1086,7 @@ impl Heap {
         let m = c.made;
         let known = m.of == x.shape
             && m.room != Made::NOT_MADE
-            && matches!(x.slots.get(m.slot as usize), Some(Value::Obj(p)) if p.0 == m.proto);
+            && matches!((x.slots.get(m.slot as usize)).map(|v| v.get()), Some(V::Obj(p)) if p.0 == m.proto);
         known.then_some(m)
     }
 
@@ -1134,7 +1136,7 @@ impl Heap {
         // Usually some more follow.
         slots.reserve(from.len() + from.len().min(2));
         slots.extend_from_slice(from);
-        self.bytes += (slots.capacity() - before) * 16;
+        self.bytes += (slots.capacity() - before) * VALUE_BYTES;
         let x = &mut self.objs[to.0 as usize];
         x.slots = slots;
         x.shape = shape;
@@ -1247,7 +1249,7 @@ impl Heap {
     /// An object with room for so many properties.
     #[inline]
     pub fn alloc_room(&mut self, shape: u32, flags: u16, kind: Kind, room: usize) -> ObjId {
-        self.bytes += OBJ_WEIGHT + room * 16;
+        self.bytes += OBJ_WEIGHT + room * VALUE_BYTES;
         let i = match self.free.take() {
             Some(i) => i,
             None => self.more_objects(room, 0),
@@ -1312,7 +1314,7 @@ impl Heap {
 
     pub fn alloc_array(&mut self, elems: Vec<Value>) -> ObjId {
         let shape = self.array_shape();
-        self.bytes += elems.capacity() * 16;
+        self.bytes += elems.capacity() * VALUE_BYTES;
         let id = self.alloc_with(shape, flag::ARRAY, Kind::Array);
         self.obj_mut(id).elems = elems;
         id
@@ -1321,7 +1323,7 @@ impl Heap {
     /// An array without elements, but with room for some.
     pub fn alloc_empty_array(&mut self, room: usize) -> ObjId {
         let shape = self.array_shape();
-        self.bytes += OBJ_WEIGHT + room * 16;
+        self.bytes += OBJ_WEIGHT + room * VALUE_BYTES;
         let i = match self.free_arrays.take() {
             Some(i) => i,
             None => self.more_objects(0, room),
@@ -1355,7 +1357,7 @@ impl Heap {
     /// A scope with `vars` undefined variables, and then ones that may not be
     /// used yet.
     pub fn alloc_scope(&mut self, parent: EnvId, vars: usize, total: usize) -> EnvId {
-        self.bytes += std::mem::size_of::<Env>() + total * 16;
+        self.bytes += std::mem::size_of::<Env>() + total * VALUE_BYTES;
         let i = self.free_scope(total);
         let e = &mut self.envs[i as usize];
         e.parent = parent.0;
@@ -1384,7 +1386,7 @@ impl Heap {
     /// Another scope like this one, for the next round of a loop.
     pub fn copy_scope(&mut self, env: EnvId) -> EnvId {
         let n = self.envs[env.0 as usize].vals.len();
-        self.bytes += std::mem::size_of::<Env>() + n * 16;
+        self.bytes += std::mem::size_of::<Env>() + n * VALUE_BYTES;
         let i = self.free_scope(n);
         let mut e = std::mem::take(&mut self.envs[i as usize]);
         let old = &self.envs[env.0 as usize];
@@ -1397,7 +1399,7 @@ impl Heap {
     }
 
     pub fn alloc_env(&mut self, parent: EnvId, vals: Vec<Value>) -> EnvId {
-        self.bytes += std::mem::size_of::<Env>() + vals.capacity() * 16;
+        self.bytes += std::mem::size_of::<Env>() + vals.capacity() * VALUE_BYTES;
         let i = self.free_scope(0);
         self.envs[i as usize] = Env {
             parent: parent.0,
@@ -1712,7 +1714,7 @@ impl Heap {
     pub fn at_place(&self, start: ObjId, place: (u32, u32)) -> &Value {
         match place.0 {
             crate::code::OWN => &self.obj(start).slots[place.1 as usize],
-            NOWHERE => &Value::Undefined,
+            NOWHERE => &crate::value::UNDEFINED,
             o => &self.objs[o as usize].slots[place.1 as usize],
         }
     }
@@ -1866,7 +1868,8 @@ impl Heap {
             return o.ext.as_ref()?.sparse.get(&i).cloned();
         }
         match o.elems.get(i as usize) {
-            None | Some(Value::Empty) => None,
+            None => None,
+            Some(v) if v.is_empty() => None,
             Some(v) => Some((v.clone(), Self::elem_attrs(o.flags))),
         }
     }
@@ -1876,7 +1879,10 @@ impl Heap {
         if o.flags & flag::SPARSE != 0 {
             return o.ext.as_ref().is_some_and(|e| e.sparse.contains_key(&i));
         }
-        !matches!(o.elems.get(i as usize), None | Some(Value::Empty))
+        !matches!(
+            (o.elems.get(i as usize)).map(|v| v.get()),
+            None | Some(V::Empty)
+        )
     }
 
     /// Move numbered properties into a tree.
@@ -1921,7 +1927,7 @@ impl Heap {
         }
         o.elems = v;
         o.flags &= !flag::SPARSE;
-        self.bytes += len * 16;
+        self.bytes += len * VALUE_BYTES;
     }
 
     /// Put a value at a place, with attributes. Doesn't ask whether it may.
@@ -1942,7 +1948,7 @@ impl Heap {
                         o.elems.push(Value::Empty);
                     }
                     o.elems.push(v);
-                    let more = (o.elems.capacity() - before) * 16;
+                    let more = (o.elems.capacity() - before) * VALUE_BYTES;
                     self.bytes += more;
                 }
                 self.changed(id);
@@ -1973,7 +1979,7 @@ impl Heap {
         } else if let Some(v) = o.elems.get_mut(i as usize) {
             *v = Value::Empty;
             if o.flags & flag::ARRAY == 0 {
-                while matches!(o.elems.last(), Some(Value::Empty)) {
+                while matches!(o.elems.last().map(|v| v.get()), Some(V::Empty)) {
                     o.elems.pop();
                 }
             }
@@ -2022,7 +2028,7 @@ impl Heap {
             if (len as usize) < before / 4 {
                 o.elems.shrink_to_fit();
             }
-            let more = o.elems.capacity().saturating_sub(before) * 16;
+            let more = o.elems.capacity().saturating_sub(before) * VALUE_BYTES;
             self.bytes += more;
             return len;
         }
@@ -2301,7 +2307,7 @@ impl Heap {
         }
         for i in self.env_free.taken() {
             let e = &mut self.envs[i as usize];
-            let weight = std::mem::size_of::<Env>() + e.vals.capacity() * 16;
+            let weight = std::mem::size_of::<Env>() + e.vals.capacity() * VALUE_BYTES;
             made += weight;
             if e.mark != 0 {
                 stays += weight;
@@ -2407,7 +2413,7 @@ impl Heap {
         self.env_free.clear();
         for (i, e) in self.envs.iter_mut().enumerate().rev() {
             if e.mark != 0 {
-                bytes += std::mem::size_of::<Env>() + e.vals.capacity() * 16;
+                bytes += std::mem::size_of::<Env>() + e.vals.capacity() * VALUE_BYTES;
                 continue;
             }
             if !e.free {
@@ -2428,7 +2434,8 @@ impl Heap {
 
 /// How much memory an object needs, roughly.
 fn weight(o: &Obj) -> usize {
-    let mut n = OBJ_WEIGHT + (o.slots.capacity() + o.elems.capacity()) * 16 + o.kind.weight();
+    let mut n =
+        OBJ_WEIGHT + (o.slots.capacity() + o.elems.capacity()) * VALUE_BYTES + o.kind.weight();
     if let Some(e) = &o.ext {
         n += e.sparse.len() * 48;
         n += e.dict.as_ref().map_or(0, |d| d.keys.len() * 48);
@@ -2495,13 +2502,13 @@ impl Marker {
     }
     #[inline]
     pub fn value(&mut self, v: &Value) {
-        match v {
-            Value::Obj(o) => self.objs.push(*o),
-            Value::Accessor(a) => {
+        match v.get() {
+            V::Obj(o) => self.objs.push(o),
+            V::Accessor(a) => {
                 self.objs.extend(a.get);
                 self.objs.extend(a.set);
             }
-            Value::Env(e) => self.envs.push(*e),
+            V::Env(e) => self.envs.push(e),
             _ => {}
         }
     }
@@ -2640,7 +2647,7 @@ impl Kind {
             Kind::WeakMap(t) => t.capacity() * 32,
             Kind::Buffer(b) => b.data.capacity(),
             Kind::Function(_) | Kind::Native(_) => 64,
-            Kind::Generator(c) => c.registers.capacity() * 16 + 200,
+            Kind::Generator(c) => c.registers.capacity() * VALUE_BYTES + 200,
             Kind::Ordinary | Kind::Array => 0,
             Kind::Wasm(w) => w.weight(),
             _ => 64,

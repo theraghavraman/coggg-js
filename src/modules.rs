@@ -831,21 +831,21 @@ impl Vm {
         let s = self.to_text(what)?;
         let mut kind = String::new();
         if !options.is_undefined() {
-            let Value::Obj(o) = options else {
+            let V::Obj(o) = options.get() else {
                 return self.type_error("The second argument of import() must be an object");
             };
-            let with = self.get(*o, n::WITH)?;
+            let with = self.get(o, n::WITH)?;
             if !with.is_undefined() {
-                let Value::Obj(w) = with else {
+                let V::Obj(w) = with.get() else {
                     return self.type_error("The 'with' option of import() must be an object");
                 };
                 for e in self.listed(w, Each::Entries)? {
-                    let Value::Obj(e) = e else { continue };
+                    let V::Obj(e) = e.get() else { continue };
                     let (k, v) = (self.get(e, 0u32)?, self.get(e, 1u32)?);
-                    let Value::Str(v) = v else {
+                    let V::Str(v) = v.get() else {
                         return self.type_error("Import attribute value must be a string");
                     };
-                    if matches!(&k, Value::Str(k) if k.eq_str("type")) {
+                    if matches!(k.get(), V::Str(k) if k.eq_str("type")) {
                         kind = v.to_rust();
                     } else {
                         let k = self.show(&k);
@@ -948,7 +948,7 @@ fn module_done(vm: &mut Vm, a: Args) -> Res<Value> {
 
 fn import_go(vm: &mut Vm, a: Args) -> Res<Value> {
     let id = vm.data(a, 0).num().unwrap_or(0.0) as ModId;
-    if let Value::Obj(p) = vm.data(a, 1) {
+    if let V::Obj(p) = (vm.data(a, 1)).get() {
         match vm.import_run(id, p) {
             Err(Halt::Throw(e)) => vm.reject_promise(p, e),
             r => r?,
@@ -960,7 +960,7 @@ fn import_go(vm: &mut Vm, a: Args) -> Res<Value> {
 fn import_done(vm: &mut Vm, a: Args) -> Res<Value> {
     let id = vm.data(a, 0).num().unwrap_or(0.0) as ModId;
     let o = vm.namespace_of(id);
-    if let Value::Obj(p) = vm.data(a, 1) {
+    if let V::Obj(p) = (vm.data(a, 1)).get() {
         vm.resolve_promise(p, Value::Obj(o));
     }
     Ok(Value::Undefined)
@@ -968,7 +968,7 @@ fn import_done(vm: &mut Vm, a: Args) -> Res<Value> {
 
 fn import_failed(vm: &mut Vm, a: Args) -> Res<Value> {
     let e = vm.arg(a, 0);
-    if let Value::Obj(p) = vm.data(a, 0) {
+    if let V::Obj(p) = (vm.data(a, 0)).get() {
         vm.reject_promise(p, e);
     }
     Ok(Value::Undefined)

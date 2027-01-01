@@ -107,7 +107,7 @@ pub fn setup(vm: &mut Vm) {
     listed(vm, p);
     getter(vm, p, "stack", |vm, a| match this(vm, a) {
         Some(WasmObj::Exn(_)) => {
-            let Value::Obj(o) = vm.this(a) else {
+            let V::Obj(o) = vm.this(a).get() else {
                 return Ok(Value::Undefined);
             };
             let k = vm.atom("[stack]");
@@ -162,8 +162,8 @@ fn this(vm: &mut Vm, a: Args) -> Option<&WasmObj> {
 macro_rules! this_kind {
     ($($f:ident $kind:ident $name:literal;)*) => {
         $(fn $f(vm: &mut Vm, a: Args, method: &str) -> Res<ObjId> {
-            match (vm.this(a), this(vm, a)) {
-                (Value::Obj(o), Some(WasmObj::$kind(..))) => Ok(o),
+            match (vm.this(a).obj(), this(vm, a)) {
+                (Some(o), Some(WasmObj::$kind(..))) => Ok(o),
                 _ => vm.wrong_this(a, &format!(concat!("WebAssembly.", $name, ".{}"), method)),
             }
         })*
@@ -232,10 +232,10 @@ fn options(vm: &mut Vm, v: &Value) -> Res<Option<Provide>> {
     if v.is_nullish() {
         return Ok(Some(p));
     }
-    let Value::Obj(o) = v else {
+    let V::Obj(o) = v.get() else {
         return vm.type_error("WebAssembly: the options must be an object");
     };
-    let (o, k) = (*o, vm.atom("builtins"));
+    let (o, k) = (o, vm.atom("builtins"));
     let sets = vm.get(o, k)?;
     let mut twice = false;
     if !sets.is_undefined() {
@@ -308,11 +308,11 @@ impl Vm {
                 continue;
             }
             let k = self.atom(&x.module);
-            let from = match imports {
-                Value::Obj(o) => self.get(*o, k)?,
+            let from = match imports.get() {
+                V::Obj(o) => self.get(o, k)?,
                 _ => Value::Undefined,
             };
-            let Value::Obj(from) = from else {
+            let V::Obj(from) = from.get() else {
                 return self.type_error(&format!(
                     "WebAssembly.Instance(): Import #{i} \"{}\": module is not an object or function",
                     x.module
@@ -661,7 +661,7 @@ fn new_memory(vm: &mut Vm, a: Args) -> Res<Value> {
     if a.target.is_none() {
         return need_new(vm, "Memory");
     }
-    let Value::Obj(o) = vm.arg(a, 0) else {
+    let V::Obj(o) = (vm.arg(a, 0)).get() else {
         return vm.type_error("WebAssembly.Memory(): Argument 0 must be a memory descriptor");
     };
     let mut l = limits(vm, o, "WebAssembly.Memory()")?;
@@ -789,7 +789,7 @@ fn new_table(vm: &mut Vm, a: Args) -> Res<Value> {
     if a.target.is_none() {
         return need_new(vm, "Table");
     }
-    let Value::Obj(o) = vm.arg(a, 0) else {
+    let V::Obj(o) = (vm.arg(a, 0)).get() else {
         return vm.type_error("WebAssembly.Table(): Argument 0 must be a table descriptor");
     };
     let k = vm.atom("element");
@@ -864,7 +864,7 @@ fn new_global(vm: &mut Vm, a: Args) -> Res<Value> {
     if a.target.is_none() {
         return need_new(vm, "Global");
     }
-    let Value::Obj(o) = vm.arg(a, 0) else {
+    let V::Obj(o) = (vm.arg(a, 0)).get() else {
         return vm.type_error("WebAssembly.Global(): Argument 0 must be a global descriptor");
     };
     let k = vm.atom("mutable");
@@ -927,7 +927,7 @@ fn new_tag(vm: &mut Vm, a: Args) -> Res<Value> {
     if a.target.is_none() {
         return need_new(vm, "Tag");
     }
-    let Value::Obj(o) = vm.arg(a, 0) else {
+    let V::Obj(o) = (vm.arg(a, 0)).get() else {
         return vm.type_error("WebAssembly.Tag(): Argument 0 must be a tag type");
     };
     let k = vm.atom("parameters");
@@ -948,7 +948,7 @@ fn new_tag(vm: &mut Vm, a: Args) -> Res<Value> {
 /// The tag in an argument, and the types of what it carries.
 fn tag_arg(vm: &mut Vm, a: Args, i: usize) -> Res<(ObjId, Rc<[Ty]>)> {
     let v = vm.arg(a, i);
-    if let Value::Obj(o) = v {
+    if let V::Obj(o) = v.get() {
         if let Some(WasmObj::Tag(t)) = vm.wasm(o) {
             let t = vm.wasm.types.as_func(*t).expect("a function type");
             return Ok((o, t.params.clone()));
@@ -990,12 +990,12 @@ fn new_exception(vm: &mut Vm, a: Args) -> Res<Value> {
     }
     let e = vm.new_exception(tag, values);
     let o = vm.arg(a, 2);
-    if let Value::Obj(o) = o {
+    if let V::Obj(o) = o.get() {
         let k = vm.atom("traceStack");
         if vm.get(o, k)?.truthy() {
             let k = vm.atom("[stack]");
             let err = vm.make_error(P::Error, "");
-            if let Value::Obj(x) = err {
+            if let V::Obj(x) = err.get() {
                 let s = vm.get(x, n::STACK)?;
                 vm.def(e, k, s, 0);
             }

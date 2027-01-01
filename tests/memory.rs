@@ -157,7 +157,10 @@ fn after_a_great_many_objects() {
     assert!(r.is_ok());
     vm.collect();
     let left = used().saturating_sub(begun);
-    assert!(left < most * 2 / 3, "{} of {} MB", left >> 20, most >> 20);
+    // The places themselves stay (169 MB here); what they held is gone. With
+    // values of 8 bytes that is less of the whole than it was with 16 (most
+    // was 283 MB then, 221 MB now).
+    assert!(left < most * 4 / 5, "{} of {} MB", left >> 20, most >> 20);
     // They can be used again.
     let r = vm.run_script(program.replace("let ", "").as_str(), "test.js");
     assert!(r.is_ok_and(|v| vm.inspect(&v) == "1000001"));

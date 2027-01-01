@@ -540,7 +540,7 @@ impl Vm {
     /// Keep a value safe until the running built-in function is done.
     #[inline]
     pub fn keep(&mut self, v: &Value) {
-        if let Value::Obj(_) = v {
+        if let V::Obj(_) = v.get() {
             self.temps.push(v.clone());
         }
     }
@@ -708,21 +708,21 @@ impl Vm {
 
     /// `TypeError: message`, without running any code of the program.
     pub fn error_text(&mut self, v: &Value) -> String {
-        let Value::Obj(o) = v else {
+        let V::Obj(o) = v.get() else {
             return self.show_plain(v);
         };
-        if !matches!(self.heap.obj(*o).kind, Kind::Error) && !self.looks_like_error(*o) {
+        if !matches!(self.heap.obj(o).kind, Kind::Error) && !self.looks_like_error(o) {
             return self.show(v);
         }
         let mut field = |a: Atom| -> String {
-            let mut at = Some(*o);
+            let mut at = Some(o);
             while let Some(x) = at {
                 if self.is_proxy(x) {
                     break;
                 }
                 if let Some((slot, attrs)) = self.heap.find(x, Key::Str(a)) {
                     if attrs & ACC == 0 {
-                        if let Value::Str(s) = &self.heap.obj(x).slots[slot as usize] {
+                        if let V::Str(s) = (self.heap.obj(x).slots[slot as usize]).get() {
                             return s.to_rust();
                         }
                     }
@@ -745,8 +745,8 @@ impl Vm {
     }
 
     fn show_plain(&mut self, v: &Value) -> String {
-        match v {
-            Value::Str(s) => s.to_rust(),
+        match v.get() {
+            V::Str(s) => s.to_rust(),
             _ => self.show(v),
         }
     }
@@ -757,7 +757,7 @@ impl Vm {
         source: &Rc<Source>,
     ) -> Res<T> {
         let v = self.make_error(P::SyntaxError, &e.message);
-        if let Value::Obj(o) = v {
+        if let V::Obj(o) = v.get() {
             let (line, col) = source.place(e.pos);
             let url = source.url.to_rust();
             let url = if url.is_empty() {
@@ -960,7 +960,7 @@ impl Vm {
         }
         // Whatever is above is left over from calls that are done.
         for v in &mut self.stack[top..] {
-            if !matches!(v, Value::Undefined) {
+            if !matches!(v.get(), V::Undefined) {
                 *v = Value::Undefined;
             }
         }
@@ -1081,8 +1081,7 @@ impl Vm {
         list: ObjId,
     ) -> Res<Value> {
         let at = self.sp + 1;
-        if let (Value::Obj(id), Some(place)) = (f, self.stack.get_mut(at - 1..at + 4)) {
-            let id = *id;
+        if let (V::Obj(id), Some(place)) = ((f).get(), self.stack.get_mut(at - 1..at + 4)) {
             place[0] = Value::Obj(id);
             place[1] = this.clone();
             place[2] = v.clone();
@@ -1092,7 +1091,7 @@ impl Vm {
             let r = self.call_quick(id, at, 3);
             self.sp = old;
             if let Some(r) = r {
-                if let Ok(v @ Value::Obj(_)) | Err(Halt::Throw(v)) = &r {
+                if let Ok(v) | Err(Halt::Throw(v)) = &r {
                     self.keep(v);
                 }
                 return r;
@@ -1129,7 +1128,7 @@ impl Vm {
 
     fn call_placed(&mut self, at: usize, argc: usize) -> Res<Value> {
         let f = self.stack[at - 1].clone();
-        let Value::Obj(id) = f else {
+        let V::Obj(id) = f.get() else {
             return self.not_callable(&f);
         };
         let old = self.sp;
@@ -1338,11 +1337,11 @@ impl Vm {
         // A function that is done in place has its registers behind.
         self.reserve(at + argc.max(WINDOW) + WINDOW + 1)?;
         if code.old_this {
-            match &self.stack[at] {
-                Value::Obj(_) => {}
-                Value::Undefined | Value::Null => self.stack[at] = Value::Obj(self.global),
-                v => {
-                    let v = v.clone();
+            match self.stack[at].get() {
+                V::Obj(_) => {}
+                V::Undefined | V::Null => self.stack[at] = Value::Obj(self.global),
+                _ => {
+                    let v = self.stack[at].clone();
                     self.stack[at] = Value::Obj(self.to_object(&v)?);
                 }
             }
@@ -1493,7 +1492,7 @@ impl Vm {
 
     /// The prototype for what `target` constructs.
     pub fn proto_from(&mut self, target: ObjId, usual: P) -> Res<ObjId> {
-        if let Value::Obj(p) = self.get(target, n::PROTOTYPE)? {
+        if let V::Obj(p) = (self.get(target, n::PROTOTYPE)?).get() {
             return Ok(p);
         }
         // The usual one belongs to the function's world, which a proxy that

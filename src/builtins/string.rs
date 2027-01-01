@@ -83,10 +83,10 @@ pub fn setup(vm: &mut Vm) {
 
 fn constructor(vm: &mut Vm, a: Args) -> Res<Value> {
     let v = vm.arg(a, 0);
-    let s = match &v {
+    let s = match v.get() {
         _ if a.n == 0 => JsStr::empty(),
-        Value::Sym(s) if a.target.is_none() => vm.key_text(Key::Sym(*s)).into(),
-        v => vm.to_str(v)?,
+        V::Sym(s) if a.target.is_none() => vm.key_text(Key::Sym(s)).into(),
+        _ => vm.to_str(&v)?,
     };
     if a.target.is_none() {
         return Ok(Value::Str(s));
@@ -100,23 +100,23 @@ fn constructor(vm: &mut Vm, a: Args) -> Res<Value> {
 /// `this` as a string.
 fn text(vm: &mut Vm, a: Args, name: &str) -> Res<JsStr> {
     let v = vm.this(a);
-    if let Value::Str(s) = &v {
+    if let V::Str(s) = v.get() {
         // Most go through all of it, which takes time if it is very long.
         vm.tick((s.len() >> 16) as u32)?;
     }
-    match &v {
-        Value::Str(s) => Ok(s.clone()),
-        v if v.is_nullish() => vm.type_error(&format!(
+    match v.get() {
+        V::Str(s) => Ok((*s).clone()),
+        _ if v.is_nullish() => vm.type_error(&format!(
             "String.prototype.{name} called on null or undefined"
         )),
-        v => vm.to_str(v),
+        _ => vm.to_str(&v),
     }
 }
 
 fn value_of(vm: &mut Vm, a: Args) -> Res<Value> {
-    match vm.this(a) {
-        Value::Str(s) => Ok(Value::Str(s)),
-        Value::Obj(o) => match &vm.heap.obj(o).kind {
+    match vm.this(a).get() {
+        V::Str(s) => Ok(Value::Str((*s).clone())),
+        V::Obj(o) => match &vm.heap.obj(o).kind {
             Kind::Str(s) => Ok(Value::Str(s.clone())),
             _ => vm.type_error("String.prototype.valueOf requires that 'this' be a String"),
         },
@@ -636,8 +636,8 @@ fn delegated(vm: &mut Vm, a: Args, name: &str, s: SymId, more: bool) -> Res<Opti
         return Ok(None);
     }
     if name == "matchAll" || name == "replaceAll" {
-        if let (true, Value::Obj(o)) = (vm.is_regexp(&r)?, &r) {
-            let f = vm.get(*o, n::FLAGS)?;
+        if let (true, V::Obj(o)) = (vm.is_regexp(&r)?, r.get()) {
+            let f = vm.get(o, n::FLAGS)?;
             if f.is_nullish() {
                 return vm.type_error("The flags of the regular expression are missing");
             }
@@ -745,8 +745,8 @@ pub fn substitute(
                     _ => (one, 2),
                 };
                 if (1..=groups.len()).contains(&i) {
-                    if let Value::Str(g) = &groups[i - 1] {
-                        out.push(g);
+                    if let V::Str(g) = (groups[i - 1]).get() {
+                        out.push(&g);
                     }
                 } else {
                     out.push(&with.slice(from, from + size));

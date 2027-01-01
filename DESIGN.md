@@ -33,11 +33,17 @@ variables and above whatever an exception handler would need.
 
 ## Values and objects
 
-`Value` is an enum of 16 bytes: undefined, null, booleans, numbers, strings
-and big integers (both shared by counting), symbols, and objects, which are a
-number: their place in one large array, the heap (`heap.rs`). That is what
-makes the engine possible without `unsafe` but for machine code: a stale
-number can lead to the wrong object, never to memory that isn't an object.
+`Value` is one 64-bit word (`value.rs`). A number is stored as its own bits;
+everything else is a NaN whose top 16 bits say what it is: undefined, null,
+booleans, objects, symbols, environments, strings, big integers and accessor
+pairs. Objects are a number: their place in one large array, the heap
+(`heap.rs`). Strings and big integers are shared by counting, and their value
+holds the pointer in the low 48 bits. Code reads a value through `get()`,
+which gives an ordinary enum (`V`) to match on. The only `unsafe` outside
+machine code is there and in `string.rs` (counting those pointers up and
+down); a stale object number can lead to the wrong object, never to memory
+that isn't an object. Machine code checks a kind with one comparison of the
+high half of the word and moves a value in one instruction.
 
 - **Shapes.** Objects with the same properties made in the same order share a
   shape: the list of names and where each is. An instruction that reads a

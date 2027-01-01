@@ -58,6 +58,34 @@ impl Drop for Inner {
 #[derive(Clone)]
 pub struct JsStr(Rc<Inner>);
 
+// How a value keeps a string in its 8 bytes: the address of what `Rc` points
+// to, with one count that the value owns (see `value.rs`).
+impl JsStr {
+    pub(crate) fn into_raw(self) -> *const () {
+        Rc::into_raw(self.0).cast()
+    }
+    /// # Safety
+    /// `p` came from [`JsStr::into_raw`], and the count that came with it is
+    /// given back by this.
+    #[allow(unsafe_code)]
+    pub(crate) unsafe fn from_raw(p: *const ()) -> JsStr {
+        // SAFETY: as the caller promises.
+        JsStr(unsafe { Rc::from_raw(p.cast::<Inner>()) })
+    }
+    /// How many hold it, for tests.
+    #[cfg(test)]
+    pub(crate) fn count(&self) -> usize {
+        Rc::strong_count(&self.0)
+    }
+    /// # Safety
+    /// As for [`JsStr::from_raw`]; one more count is taken.
+    #[allow(unsafe_code)]
+    pub(crate) unsafe fn count_up(p: *const ()) {
+        // SAFETY: as the caller promises.
+        unsafe { Rc::increment_strong_count(p.cast::<Inner>()) }
+    }
+}
+
 impl JsStr {
     fn from_flat(f: Flat) -> JsStr {
         let len = match &f {

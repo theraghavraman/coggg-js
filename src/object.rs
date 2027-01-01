@@ -348,21 +348,21 @@ impl Vm {
     }
 
     pub fn read_prop(&mut self, p: Prop, receiver: &Value) -> Res<Value> {
-        match p.value {
-            Value::Accessor(a) => match a.get {
+        match p.value.get() {
+            V::Accessor(a) => match a.get {
                 Some(f) => self.call(&Value::Obj(f), receiver, &[]),
                 None => Ok(Value::Undefined),
             },
-            v => Ok(v),
+            _ => Ok(p.value),
         }
     }
 
     /// `v[k]` for any value.
     pub fn get_v(&mut self, v: &Value, k: impl Into<Key>) -> Res<Value> {
         let k = k.into();
-        match v {
-            Value::Obj(o) => self.get_from(*o, k, v),
-            Value::Str(s) => {
+        match v.get() {
+            V::Obj(o) => self.get_from(o, k, v),
+            V::Str(s) => {
                 match k {
                     Key::Str(n::LENGTH) => return Ok(s.len().into()),
                     Key::Idx(i) if (i as usize) < s.len() => {
@@ -393,13 +393,13 @@ impl Vm {
 
     /// The prototype simple values find their methods on.
     pub fn proto_for(&self, v: &Value) -> Option<ObjId> {
-        let p = match v {
-            Value::Obj(o) => return Some(*o),
-            Value::Str(_) => P::String,
-            Value::Num(_) => P::Number,
-            Value::Bool(_) => P::Boolean,
-            Value::Sym(_) => P::Symbol,
-            Value::Big(_) => P::BigInt,
+        let p = match v.get() {
+            V::Obj(o) => return Some(o),
+            V::Str(_) => P::String,
+            V::Num(_) => P::Number,
+            V::Bool(_) => P::Boolean,
+            V::Sym(_) => P::Symbol,
+            V::Big(_) => P::BigInt,
             _ => return None,
         };
         Some(self.heap.proto(p))
@@ -474,7 +474,7 @@ impl Vm {
 
     /// `[[Set]]`. False if it can't be done.
     pub fn set_on(&mut self, o: ObjId, k: Key, v: Value, receiver: &Value) -> Res<bool> {
-        let own = matches!(receiver, Value::Obj(r) if *r == o);
+        let own = matches!(receiver.get(), V::Obj(r) if r == o);
         let mut at = o;
         loop {
             if self.heap.has_flag(at, flag::EXOTIC) {
@@ -486,7 +486,7 @@ impl Vm {
                         let t = **t;
                         let key = self.typed_key(at, k);
                         if !matches!(key, TypedKey::Not) {
-                            let same = matches!(receiver, Value::Obj(r) if *r == at);
+                            let same = matches!(receiver.get(), V::Obj(r) if r == at);
                             if same {
                                 self.typed_set(&t, k, v)?;
                                 return Ok(true);
@@ -503,7 +503,7 @@ impl Vm {
             }
             let p = self.get_own(at, k)?;
             if let Some(p) = p {
-                if let Value::Accessor(a) = &p.value {
+                if let V::Accessor(a) = p.value.get() {
                     let Some(f) = a.set else { return Ok(false) };
                     self.call(&Value::Obj(f), receiver, &[v])?;
                     return Ok(true);
@@ -521,11 +521,11 @@ impl Vm {
                 None => break,
             }
         }
-        let Value::Obj(r) = receiver else {
+        let V::Obj(r) = receiver.get() else {
             return Ok(false);
         };
         if !own {
-            if let Some(p) = self.get_own(*r, k)? {
+            if let Some(p) = self.get_own(r, k)? {
                 if p.is_accessor() || p.attrs & W == 0 {
                     return Ok(false);
                 }
@@ -533,22 +533,22 @@ impl Vm {
                     value: Some(v),
                     ..Default::default()
                 };
-                return self.define(*r, k, d);
+                return self.define(r, k, d);
             }
         }
-        if self.heap.has_flag(*r, flag::EXOTIC) {
-            return self.define(*r, k, Desc::data(v, WEC));
+        if self.heap.has_flag(r, flag::EXOTIC) {
+            return self.define(r, k, Desc::data(v, WEC));
         }
-        if self.heap.has_flag(*r, flag::FIXED) {
+        if self.heap.has_flag(r, flag::FIXED) {
             return Ok(false);
         }
-        if let (Key::Idx(i), true) = (k, self.heap.has_flag(*r, flag::ARRAY)) {
-            let fixed = self.heap.has_flag(*r, flag::LENGTH_FIXED);
-            if fixed && i >= self.heap.array_len(*r) {
+        if let (Key::Idx(i), true) = (k, self.heap.has_flag(r, flag::ARRAY)) {
+            let fixed = self.heap.has_flag(r, flag::LENGTH_FIXED);
+            if fixed && i >= self.heap.array_len(r) {
                 return Ok(false);
             }
         }
-        self.add_plain(*r, k, v, WEC);
+        self.add_plain(r, k, v, WEC);
         Ok(true)
     }
 
@@ -723,8 +723,8 @@ impl Vm {
         };
         let v = match (&old, d.is_accessor()) {
             (_, true) => {
-                let mut a = match old.as_ref().map(|p| &p.value) {
-                    Some(Value::Accessor(a)) => **a,
+                let mut a = match (old.as_ref().map(|p| &p.value)).map(|v| v.get()) {
+                    Some(V::Accessor(a)) => **a,
                     _ => Accessor::default(),
                 };
                 a.get = d.get.unwrap_or(a.get);
@@ -807,7 +807,7 @@ impl Vm {
             {
                 return None;
             }
-            if let Value::Accessor(a) = &p.value {
+            if let V::Accessor(a) = p.value.get() {
                 if d.get.is_some_and(|g| g != a.get) || d.set.is_some_and(|s| s != a.set) {
                     return None;
                 }
@@ -1125,11 +1125,10 @@ impl Vm {
     // ---- descriptors as objects ----
 
     pub fn to_desc(&mut self, v: &Value) -> Res<Desc> {
-        let Value::Obj(o) = v else {
+        let V::Obj(o) = v.get() else {
             let s = self.show(v);
             return self.type_error(&format!("Property description must be an object: {s}"));
         };
-        let o = *o;
         let mut d = Desc::default();
         let field = |vm: &mut Vm, a: Atom| -> Res<Option<Value>> {
             if vm.has(o, a)? {
@@ -1147,10 +1146,10 @@ impl Vm {
         for a in [n::GET, n::SET] {
             let Some(f) = field(self, a)? else { continue };
             self.keep(&f);
-            let f = match f {
-                Value::Undefined => None,
-                Value::Obj(f) if self.heap.has_flag(f, flag::CALLABLE) => Some(f),
-                f => {
+            let f = match f.get() {
+                V::Undefined => None,
+                V::Obj(f) if self.heap.has_flag(f, flag::CALLABLE) => Some(f),
+                _ => {
                     let (f, what) = (self.show(&f), if a == n::GET { "Getter" } else { "Setter" });
                     return self.type_error(&format!("{what} must be a function: {f}"));
                 }
@@ -1169,14 +1168,14 @@ impl Vm {
 
     pub fn from_prop(&mut self, p: &Prop) -> Value {
         let o = self.new_object();
-        match &p.value {
-            Value::Accessor(a) => {
+        match p.value.get() {
+            V::Accessor(a) => {
                 let f = |x: Option<ObjId>| x.map_or(Value::Undefined, Value::Obj);
                 self.def(o, n::GET, f(a.get), WEC);
                 self.def(o, n::SET, f(a.set), WEC);
             }
-            v => {
-                self.def(o, n::VALUE, v.clone(), WEC);
+            _ => {
+                self.def(o, n::VALUE, p.value.clone(), WEC);
                 self.def(o, n::WRITABLE, p.attrs & W != 0, WEC);
             }
         }
@@ -1246,8 +1245,8 @@ impl Vm {
         let r = self.call(&f, &h, &[Value::Obj(t), key])?;
         let there = self.get_own(t, k)?;
         let trap = "getOwnPropertyDescriptor";
-        match &r {
-            Value::Undefined => {
+        match r.get() {
+            V::Undefined => {
                 if let Some(p) = there {
                     if p.attrs & C == 0 || !self.is_extensible(t)? {
                         return self.broken(trap, k, "returned undefined");
@@ -1255,7 +1254,7 @@ impl Vm {
                 }
                 Ok(None)
             }
-            Value::Obj(_) => {
+            V::Obj(_) => {
                 let open = self.is_extensible(t)?;
                 let d = self.to_desc(&r)?;
                 let full = Desc {
@@ -1317,9 +1316,9 @@ impl Vm {
         let r = self.call(&f, &h, &[Value::Obj(t), key, receiver.clone()])?;
         if let Some(p) = self.get_own(t, k)? {
             if p.attrs & C == 0 {
-                let bad = match &p.value {
-                    Value::Accessor(a) => a.get.is_none() && !r.is_undefined(),
-                    v => p.attrs & W == 0 && !v.same_value(&r),
+                let bad = match p.value.get() {
+                    V::Accessor(a) => a.get.is_none() && !r.is_undefined(),
+                    _ => p.attrs & W == 0 && !p.value.same_value(&r),
                 };
                 if bad {
                     return self.broken("get", k, "returned a different value");
@@ -1358,9 +1357,9 @@ impl Vm {
         }
         if let Some(p) = self.get_own(t, k)? {
             if p.attrs & C == 0 {
-                let bad = match &p.value {
-                    Value::Accessor(a) => a.set.is_none(),
-                    x => p.attrs & W == 0 && !x.same_value(&v),
+                let bad = match p.value.get() {
+                    V::Accessor(a) => a.set.is_none(),
+                    _ => p.attrs & W == 0 && !p.value.same_value(&v),
                 };
                 if bad {
                     return self.broken("set", k, "returned truish");
@@ -1420,7 +1419,7 @@ impl Vm {
             return self.own_keys(t);
         };
         let r = self.call(&f, &h, &[Value::Obj(t)])?;
-        let Value::Obj(r) = r else {
+        let V::Obj(r) = r.get() else {
             return self.type_error("CreateListFromArrayLike called on non-object");
         };
         let len = self.length_of(r)?;
@@ -1429,9 +1428,9 @@ impl Vm {
         for i in 0..len {
             let i = self.key_num(i as f64);
             let v = self.get(r, i)?;
-            let k = match &v {
-                Value::Str(s) => self.key_of(s),
-                Value::Sym(s) => Key::Sym(*s),
+            let k = match v.get() {
+                V::Str(s) => self.key_of(&s),
+                V::Sym(s) => Key::Sym(s),
                 _ => {
                     let v = self.show(&v);
                     return self.type_error(&format!("{v} is not a valid property name"));
@@ -1463,9 +1462,9 @@ impl Vm {
         let Some(f) = f else {
             return self.get_proto(t);
         };
-        let p = match self.call(&f, &h, &[Value::Obj(t)])? {
-            Value::Obj(p) => Some(p),
-            Value::Null => None,
+        let p = match (self.call(&f, &h, &[Value::Obj(t)])?).get() {
+            V::Obj(p) => Some(p),
+            V::Null => None,
             _ => {
                 return self
                     .type_error("'getPrototypeOf' on proxy: trap returned neither object nor null")
@@ -1580,9 +1579,9 @@ pub fn read_elem(b: &[u8], e: Elem) -> Value {
 /// The bytes a value (already a number or big integer) is stored as.
 pub fn elem_bytes(v: &Value, e: Elem) -> [u8; 8] {
     let mut out = [0; 8];
-    let n = match v {
-        Value::Num(n) => *n,
-        Value::Big(b) => {
+    let n = match v.get() {
+        V::Num(n) => n,
+        V::Big(b) => {
             out = b.to_u64().to_le_bytes();
             return out;
         }

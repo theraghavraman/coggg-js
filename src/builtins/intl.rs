@@ -55,9 +55,9 @@ pub fn set_locale(name: &str) {
 /// The language that a program asks for with `v`, or else the usual one, if
 /// that can be told without looking anything up.
 fn language(v: &Value) -> Option<String> {
-    let name = match v {
-        Value::Undefined => LOCALE.lock().ok()?.clone(),
-        Value::Str(s) => s.to_string(),
+    let name = match v.get() {
+        V::Undefined => LOCALE.lock().ok()?.clone(),
+        V::Str(s) => s.to_string(),
         _ => return None,
     };
     Some(if name.is_empty() {
@@ -111,13 +111,16 @@ pub fn compare_plain(a: &JsStr, b: &JsStr, language_of: &Value) -> Option<i32> {
 /// The language of a list, if letters are made large and small in a way of
 /// their own there.
 pub fn own_case(vm: &mut Vm, v: &Value) -> Res<Option<&'static str>> {
-    let mut l = match (v, language(v)) {
-        (Value::Undefined, l) => l.unwrap_or_default(),
+    let mut l = match ((v).get(), language(v)) {
+        (V::Undefined, l) => l.unwrap_or_default(),
         (_, Some(l)) if l == "en" || l == "en-US" => l,
         _ => {
             let r = library(vm, "getCanonicalLocales", std::slice::from_ref(v))?;
-            match r.obj().and_then(|o| vm.heap.obj(o).elems.first().cloned()) {
-                Some(Value::Str(s)) => s.to_string(),
+            match (r.obj().and_then(|o| vm.heap.obj(o).elems.first().cloned()))
+                .as_ref()
+                .map(|v| v.get())
+            {
+                Some(V::Str(s)) => s.to_string(),
                 _ => String::new(),
             }
         }
@@ -301,7 +304,7 @@ pub fn setup(vm: &mut Vm) {
 
 /// Any function of the two: it asks the library.
 fn run(vm: &mut Vm, a: Args) -> Res<Value> {
-    let Value::Num(i) = vm.data(a, 0) else {
+    let V::Num(i) = (vm.data(a, 0)).get() else {
         return Ok(Value::Undefined);
     };
     let e = &surface().entries[i as usize];
@@ -326,8 +329,8 @@ fn run(vm: &mut Vm, a: Args) -> Res<Value> {
             None => return vm.needs_new(&format!("Intl.{}", e.name)),
         };
         let p = vm.get(target, n::PROTOTYPE)?;
-        proto = Some(match p {
-            Value::Obj(p) => p,
+        proto = Some(match p.get() {
+            V::Obj(p) => p,
             _ => {
                 let realm = vm.realm_of(target);
                 vm.in_realm(realm, |vm| class_proto(vm, e.class))
@@ -422,7 +425,7 @@ fn load(vm: &mut Vm, lib: &'static str, list: &'static str, text: &str) -> Res<(
         vm.def(classes, k, i, WEC);
     }
     let all = vm.internal_fn(lib, text, &[Value::Obj(nat)])?;
-    let Value::Obj(all) = all else {
+    let V::Obj(all) = all.get() else {
         return vm.type_error("The library is broken");
     };
     let mut fns = Vec::new();
@@ -440,8 +443,8 @@ fn string(vm: &mut Vm, a: Args, i: usize) -> Res<String> {
     Ok(vm.to_str(&v)?.to_rust())
 }
 fn number(vm: &mut Vm, a: Args, i: usize) -> f64 {
-    match vm.arg(a, i) {
-        Value::Num(x) => x,
+    match (vm.arg(a, i)).get() {
+        V::Num(x) => x,
         _ => f64::NAN,
     }
 }

@@ -70,12 +70,12 @@ impl Vm {
     }
 
     pub fn is_regexp(&mut self, v: &Value) -> Res<bool> {
-        let Value::Obj(o) = v else { return Ok(false) };
-        let m = self.get(*o, sym::MATCH)?;
+        let V::Obj(o) = v.get() else { return Ok(false) };
+        let m = self.get(o, sym::MATCH)?;
         if !m.is_undefined() {
             return Ok(m.truthy());
         }
-        Ok(self.regexp(*o).is_some())
+        Ok(self.regexp(o).is_some())
     }
 
     /// The usual `exec`, giving only the places. Looks after `lastIndex`.
@@ -165,7 +165,7 @@ impl Vm {
             return false;
         }
         let last = &self.heap.obj(o).slots[0];
-        if !matches!(last, Value::Num(_)) {
+        if !matches!(last.get(), V::Num(_)) {
             return false;
         }
         // Another function in its place changes nothing else.
@@ -193,8 +193,8 @@ impl Vm {
             n::DOT_ALL,
         ] {
             let g = match self.heap.find(p, Key::Str(k)) {
-                Some((slot, _)) => match &self.heap.obj(p).slots[slot as usize] {
-                    Value::Accessor(a) => a.get,
+                Some((slot, _)) => match (self.heap.obj(p).slots[slot as usize]).get() {
+                    V::Accessor(a) => a.get,
                     _ => None,
                 },
                 None => None,
@@ -212,9 +212,10 @@ impl Vm {
 }
 
 fn this_object(vm: &mut Vm, a: Args, name: &str) -> Res<ObjId> {
-    match vm.this(a) {
-        Value::Obj(o) => Ok(o),
-        v => {
+    let v = vm.this(a);
+    match v.get() {
+        V::Obj(o) => Ok(o),
+        _ => {
             let v = vm.show(&v);
             vm.type_error(&format!(
                 "RegExp.prototype.{name} called on incompatible receiver {v}"
@@ -252,14 +253,14 @@ fn constructor(vm: &mut Vm, a: Args) -> Res<Value> {
     if target.is_none() {
         let me = vm.callee(a);
         target = Some(me);
-        if let (true, true, Value::Obj(o)) = (is, f.is_undefined(), &p) {
-            if vm.get(*o, n::CONSTRUCTOR)?.obj() == Some(me) {
+        if let (true, true, V::Obj(o)) = (is, f.is_undefined(), p.get()) {
+            if vm.get(o, n::CONSTRUCTOR)?.obj() == Some(me) {
                 return Ok(p);
             }
         }
     }
     let (mut body, mut flags) = (p.clone(), f.clone());
-    if let Value::Obj(o) = p {
+    if let V::Obj(o) = p.get() {
         if let Some(r) = vm.regexp(o) {
             body = Value::Str(r.source.clone());
             if f.is_undefined() {
@@ -327,7 +328,8 @@ fn compile(vm: &mut Vm, a: Args) -> Res<Value> {
 
 /// Make any text safe to put into a regular expression.
 fn escape(vm: &mut Vm, a: Args) -> Res<Value> {
-    let Value::Str(s) = vm.arg(a, 0) else {
+    let v = vm.arg(a, 0);
+    let V::Str(s) = v.get() else {
         return vm.type_error("RegExp.escape requires a string");
     };
     let mut out = Builder::default();
@@ -373,8 +375,8 @@ fn escape(vm: &mut Vm, a: Args) -> Res<Value> {
 fn old_names(vm: &mut Vm, c: ObjId) {
     fn check(vm: &mut Vm, a: Args) -> Res<()> {
         let real = vm.intr.regexp;
-        match vm.this(a) {
-            Value::Obj(o) if o == real => Ok(()),
+        match vm.this(a).get() {
+            V::Obj(o) if o == real => Ok(()),
             _ => vm.throw(P::TypeError, "Only the RegExp constructor itself has this"),
         }
     }
@@ -428,8 +430,8 @@ fn old_names(vm: &mut Vm, c: ObjId) {
 }
 
 fn exec(vm: &mut Vm, a: Args) -> Res<Value> {
-    let o = match vm.this(a) {
-        Value::Obj(o) if vm.regexp(o).is_some() => o,
+    let o = match vm.this(a).get() {
+        V::Obj(o) if vm.regexp(o).is_some() => o,
         _ => return vm.wrong_this(a, "RegExp.prototype.exec"),
     };
     let v = vm.arg(a, 0);
@@ -485,7 +487,7 @@ fn flags(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn one_flag(vm: &mut Vm, a: Args, c: u8) -> Res<Value> {
-    if let Value::Obj(o) = vm.this(a) {
+    if let V::Obj(o) = vm.this(a).get() {
         if let Some(r) = vm.regexp(o) {
             return Ok(r.flags.units().contains(&(c as u16)).into());
         }
@@ -497,7 +499,7 @@ fn one_flag(vm: &mut Vm, a: Args, c: u8) -> Res<Value> {
 }
 
 fn source(vm: &mut Vm, a: Args) -> Res<Value> {
-    if let Value::Obj(o) = vm.this(a) {
+    if let V::Obj(o) = vm.this(a).get() {
         if let Some(r) = vm.regexp(o) {
             return Ok(Value::Str(shown_source(&r.source)));
         }
@@ -673,7 +675,7 @@ fn match_(vm: &mut Vm, a: Args) -> Res<Value> {
     let mut out = Vec::new();
     loop {
         vm.tick(1)?;
-        let Value::Obj(r) = run_exec(vm, o, &s)? else {
+        let V::Obj(r) = (run_exec(vm, o, &s)?).get() else {
             break;
         };
         let m = vm.get(r, 0u32)?;
@@ -699,7 +701,7 @@ fn match_all(vm: &mut Vm, a: Args) -> Res<Value> {
     let r = vm.construct(c, &[Value::Obj(o), Value::Str(f.clone())], c)?;
     let last = vm.get(o, n::LAST_INDEX)?;
     let last = vm.to_length(&last)?;
-    if let Value::Obj(r) = r {
+    if let V::Obj(r) = r.get() {
         vm.put(r, n::LAST_INDEX, Value::Num(last))?;
     }
     let i = RegExpIter {
@@ -717,10 +719,10 @@ fn match_all(vm: &mut Vm, a: Args) -> Res<Value> {
 
 fn iter_next(vm: &mut Vm, a: Args) -> Res<Value> {
     let this = vm.this(a);
-    let state = match &this {
-        Value::Obj(o) => match &vm.heap.obj(*o).kind {
+    let state = match this.get() {
+        V::Obj(o) => match &vm.heap.obj(o).kind {
             Kind::RegExpIter(i) => Some((
-                *o,
+                o,
                 i.regexp.clone(),
                 i.text.clone(),
                 i.global,
@@ -739,14 +741,14 @@ fn iter_next(vm: &mut Vm, a: Args) -> Res<Value> {
             i.done = true;
         }
     };
-    let Value::Obj(r) = r else {
+    let V::Obj(r) = r.get() else {
         return Ok(vm.iter_result(Value::Undefined, true));
     };
     if done {
         return Ok(vm.iter_result(Value::Undefined, true));
     }
     let m = run_exec(vm, r, &s)?;
-    let Value::Obj(x) = m else {
+    let V::Obj(x) = m.get() else {
         finish(vm);
         return Ok(vm.iter_result(Value::Undefined, true));
     };
@@ -774,8 +776,8 @@ fn search(vm: &mut Vm, a: Args) -> Res<Value> {
     if !now.same_value(&before) {
         vm.put(o, n::LAST_INDEX, before)?;
     }
-    match r {
-        Value::Obj(r) => vm.get(r, n::INDEX),
+    match r.get() {
+        V::Obj(r) => vm.get(r, n::INDEX),
         _ => Ok((-1).into()),
     }
 }
@@ -801,7 +803,7 @@ fn replace(vm: &mut Vm, a: Args) -> Res<Value> {
     let mut results = Vec::new();
     loop {
         vm.tick(1)?;
-        let Value::Obj(r) = run_exec(vm, o, &s)? else {
+        let V::Obj(r) = (run_exec(vm, o, &s)?).get() else {
             break;
         };
         vm.guard(r);
@@ -842,11 +844,11 @@ fn replace(vm: &mut Vm, a: Args) -> Res<Value> {
             }
             let r = vm.call(&f, &Value::Undefined, &args)?;
             part.push(&vm.to_str(&r)?);
-        } else if let Value::Str(with) = &f {
+        } else if let V::Str(with) = f.get() {
             if !named.is_undefined() {
                 named = Value::Obj(vm.to_object(&named)?);
             }
-            substitute(vm, &mut part, with, &s, at, &m, &groups, &named)?;
+            substitute(vm, &mut part, &with, &s, at, &m, &groups, &named)?;
         }
         if at >= next {
             out.push(&s.slice(next, at));
@@ -900,16 +902,16 @@ fn replace_plain(vm: &mut Vm, o: ObjId, s: &JsStr, f: &Value, is_fn: bool) -> Re
             }
             let r = vm.call(f, &Value::Undefined, &args)?;
             out.push(&vm.to_str(&r)?);
-        } else if let Value::Str(with) = f {
+        } else if let V::Str(with) = f.get() {
             if with.index_of(&"$".into(), 0).is_none() {
-                out.push(with);
+                out.push(&with);
             } else {
                 let groups: Vec<Value> = c[1..].iter().map(part).collect();
                 let named = vm.group_object(&p, &c, |_, r| part(r));
                 substitute(
                     vm,
                     &mut out,
-                    with,
+                    &with,
                     s,
                     from,
                     &s.slice(from, to),
@@ -943,7 +945,7 @@ fn split(vm: &mut Vm, a: Args) -> Res<Value> {
         JsStr::concat(&f, &"y".into())
     };
     let r = vm.construct(c, &[Value::Obj(o), Value::Str(f)], c)?;
-    let Value::Obj(r) = r else {
+    let V::Obj(r) = r.get() else {
         return vm.type_error("RegExp species did not construct an object");
     };
     let l = vm.arg(a, 1);
@@ -967,7 +969,7 @@ fn split(vm: &mut Vm, a: Args) -> Res<Value> {
         vm.tick(1)?;
         vm.put(r, n::LAST_INDEX, Value::Num(at))?;
         let m = run_exec(vm, r, &s)?;
-        let Value::Obj(m) = m else {
+        let V::Obj(m) = m.get() else {
             at = advance(&s, at, full);
             continue;
         };

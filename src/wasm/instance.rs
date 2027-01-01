@@ -9,6 +9,7 @@ use super::*;
 use crate::bigint::BigInt;
 use crate::heap::*;
 use crate::value::Value;
+use crate::value::V;
 use crate::vm::*;
 
 /// What was given for an import.
@@ -83,17 +84,17 @@ impl Vm {
 
     /// Any value as a reference.
     pub fn js_to_ref(&mut self, v: &Value) -> u64 {
-        match v {
-            Value::Null => refs::NULL,
-            Value::Num(x)
-                if x.trunc() == *x
-                    && (-1073741824.0..1073741824.0).contains(x)
-                    && !(*x == 0.0 && x.is_sign_negative()) =>
+        match v.get() {
+            V::Null => refs::NULL,
+            V::Num(x)
+                if x.trunc() == x
+                    && (-1073741824.0..1073741824.0).contains(&x)
+                    && !(x == 0.0 && x.is_sign_negative()) =>
             {
-                refs::i31(*x as i32 as u32)
+                refs::i31(x as i32 as u32)
             }
-            Value::Obj(o) => refs::object(*o),
-            Value::Undefined => {
+            V::Obj(o) => refs::object(o),
+            V::Undefined => {
                 if let Some(o) = self.wasm.undefined {
                     return refs::object(o);
                 }
@@ -101,7 +102,7 @@ impl Vm {
                 self.wasm.undefined = Some(o);
                 refs::object(o)
             }
-            v => refs::object(self.wasm_object(WasmObj::Outside(v.clone()))),
+            _ => refs::object(self.wasm_object(WasmObj::Outside(v.clone()))),
         }
     }
 
@@ -118,9 +119,9 @@ impl Vm {
 
     pub fn js_to_wasm(&mut self, v: &Value, ty: Ty) -> Res<u64> {
         Ok(match ty {
-            Ty::I32 => match v {
-                Value::Num(x) => crate::conv::to_int32(*x) as u32 as u64,
-                v => crate::conv::to_int32(self.to_number(v)?) as u32 as u64,
+            Ty::I32 => match v.get() {
+                V::Num(x) => crate::conv::to_int32(x) as u32 as u64,
+                _ => crate::conv::to_int32(self.to_number(v)?) as u32 as u64,
             },
             Ty::I64 => {
                 let b = self.to_bigint(v)?;
@@ -142,7 +143,7 @@ impl Vm {
                 "type incompatibility when transforming from/to JS: not a {t}"
             ))
         };
-        if matches!(v, Value::Null) {
+        if matches!(v.get(), V::Null) {
             return if ty.null { Ok(refs::NULL) } else { wrong(self) };
         }
         let bits = match self.wasm.types.top(ty.heap) {
@@ -542,9 +543,9 @@ impl Vm {
 
     /// What was thrown, as WebAssembly's own exception.
     pub(super) fn as_exception(&mut self, v: &Value) -> ObjId {
-        if let Value::Obj(o) = v {
-            if matches!(self.wasm(*o), Some(WasmObj::Exn(_))) {
-                return *o;
+        if let V::Obj(o) = v.get() {
+            if matches!(self.wasm(o), Some(WasmObj::Exn(_))) {
+                return o;
             }
         }
         let tag = self.js_tag();
@@ -789,10 +790,8 @@ impl Vm {
             );
         }
         let fits = matches!(
-            (want.ty, v),
-            (Ty::I32 | Ty::F32 | Ty::F64, Value::Num(_))
-                | (Ty::I64, Value::Big(_))
-                | (Ty::Ref(_), _)
+            (want.ty, v.get()),
+            (Ty::I32 | Ty::F32 | Ty::F64, V::Num(_)) | (Ty::I64, V::Big(_)) | (Ty::Ref(_), _)
         );
         if !fits {
             return self.no_link(m, i, "global import must be a number, valid Wasm reference, or WebAssembly.Global object");

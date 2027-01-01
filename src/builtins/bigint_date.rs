@@ -94,7 +94,7 @@ fn bigint(vm: &mut Vm, a: Args) -> Res<Value> {
     }
     let v = vm.arg(a, 0);
     let p = vm.to_primitive(&v, Hint::Number)?;
-    if let Value::Num(x) = p {
+    if let V::Num(x) = p.get() {
         return match BigInt::from_f64(x) {
             Some(b) => Ok(Value::Big(Rc::new(b))),
             None => {
@@ -132,9 +132,9 @@ fn as_uint(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn this_big(vm: &mut Vm, a: Args, name: &str) -> Res<Rc<BigInt>> {
-    match vm.this(a) {
-        Value::Big(b) => return Ok(b),
-        Value::Obj(o) => {
+    match vm.this(a).get() {
+        V::Big(b) => return Ok((*b).clone()),
+        V::Obj(o) => {
             if let Kind::Big(b) = &vm.heap.obj(o).kind {
                 return Ok(b.clone());
             }
@@ -202,7 +202,7 @@ impl Vm {
 }
 
 fn this_date(vm: &mut Vm, a: Args) -> Res<(ObjId, f64)> {
-    if let Value::Obj(o) = vm.this(a) {
+    if let V::Obj(o) = vm.this(a).get() {
         if let Some(t) = vm.date_value(o) {
             return Ok((o, t));
         }
@@ -252,10 +252,13 @@ fn date(vm: &mut Vm, a: Args) -> Res<Value> {
             let there = v.obj().and_then(|o| vm.date_value(o));
             match there {
                 Some(t) => t,
-                None => match vm.to_primitive(&v, Hint::Default)? {
-                    Value::Str(s) => text_to_time(vm, &s.to_rust()),
-                    p => clip(vm.to_number(&p)?),
-                },
+                None => {
+                    let p = vm.to_primitive(&v, Hint::Default)?;
+                    match p.get() {
+                        V::Str(s) => text_to_time(vm, &s.to_rust()),
+                        _ => clip(vm.to_number(&p)?),
+                    }
+                }
             }
         }
         _ => {
@@ -454,7 +457,7 @@ fn to_json(vm: &mut Vm, a: Args) -> Res<Value> {
     let v = vm.this(a);
     let o = vm.to_object(&v)?;
     let p = vm.to_primitive(&Value::Obj(o), Hint::Number)?;
-    if matches!(p, Value::Num(n) if !n.is_finite()) {
+    if matches!(p.get(), V::Num(n) if !n.is_finite()) {
         return Ok(Value::Null);
     }
     let k = vm.atom("toISOString");
@@ -465,13 +468,14 @@ fn to_json(vm: &mut Vm, a: Args) -> Res<Value> {
 
 fn to_primitive(vm: &mut Vm, a: Args) -> Res<Value> {
     let this = vm.this(a);
-    let Value::Obj(o) = this else {
+    let V::Obj(o) = this.get() else {
         return vm.type_error("Date.prototype[Symbol.toPrimitive] called on non-object");
     };
-    let hint = match vm.arg(a, 0) {
-        Value::Str(s) if s.eq_str("string") || s.eq_str("default") => [n::TO_STRING, n::VALUE_OF],
-        Value::Str(s) if s.eq_str("number") => [n::VALUE_OF, n::TO_STRING],
-        v => {
+    let v = vm.arg(a, 0);
+    let hint = match v.get() {
+        V::Str(s) if s.eq_str("string") || s.eq_str("default") => [n::TO_STRING, n::VALUE_OF],
+        V::Str(s) if s.eq_str("number") => [n::VALUE_OF, n::TO_STRING],
+        _ => {
             let v = vm.show(&v);
             return vm.type_error(&format!("Invalid hint: {v}"));
         }

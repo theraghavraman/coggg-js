@@ -1225,7 +1225,7 @@ mod tests {
     fn small_enough() {
         assert_eq!(std::mem::size_of::<Op>(), 8);
         assert_eq!(std::mem::size_of::<Cache>(), 16);
-        assert_eq!(std::mem::size_of::<crate::value::Value>(), 16);
+        assert_eq!(std::mem::size_of::<crate::value::Value>(), 8);
         assert!(std::mem::size_of::<crate::vm::Frame>() <= 56);
     }
 }

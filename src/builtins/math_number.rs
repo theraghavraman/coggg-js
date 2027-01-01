@@ -179,14 +179,15 @@ pub fn setup(vm: &mut Vm) {
 }
 
 fn is_whole(v: &Value) -> bool {
-    matches!(v, Value::Num(x) if x.is_finite() && x.fract() == 0.0)
+    matches!(v.get(), V::Num(x) if x.is_finite() && x.fract() == 0.0)
 }
 
 #[inline]
 fn one(vm: &mut Vm, a: Args, f: impl Fn(f64) -> f64) -> Res<Value> {
-    let x = match vm.arg(a, 0) {
-        Value::Num(x) => x,
-        v => vm.to_number(&v)?,
+    let v = vm.arg(a, 0);
+    let x = match v.get() {
+        V::Num(x) => x,
+        _ => vm.to_number(&v)?,
     };
     Ok(Value::Num(f(x)))
 }
@@ -296,7 +297,7 @@ fn sum_precise(vm: &mut Vm, a: Args) -> Res<Value> {
         }
     };
     vm.iterate(&list, |vm, v| {
-        let Value::Num(x) = v else {
+        let V::Num(x) = v.get() else {
             let v = vm.show(&v);
             return vm.type_error(&format!("{v} is not a number"));
         };
@@ -374,9 +375,10 @@ fn number(vm: &mut Vm, a: Args) -> Res<Value> {
         0.0
     } else {
         let v = vm.arg(a, 0);
-        match vm.to_numeric(&v)? {
-            Value::Big(b) => b.to_f64(),
-            v => v.num().unwrap_or(f64::NAN),
+        let v = vm.to_numeric(&v)?;
+        match v.get() {
+            V::Big(b) => b.to_f64(),
+            _ => v.num().unwrap_or(f64::NAN),
         }
     };
     if a.target.is_none() {
@@ -396,9 +398,9 @@ fn boolean(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn this_num(vm: &mut Vm, a: Args, name: &str) -> Res<f64> {
-    match vm.this(a) {
-        Value::Num(x) => return Ok(x),
-        Value::Obj(o) => {
+    match vm.this(a).get() {
+        V::Num(x) => return Ok(x),
+        V::Obj(o) => {
             if let Kind::Num(x) = vm.heap.obj(o).kind {
                 return Ok(x);
             }
@@ -411,9 +413,9 @@ fn this_num(vm: &mut Vm, a: Args, name: &str) -> Res<f64> {
 }
 
 fn this_bool(vm: &mut Vm, a: Args, name: &str) -> Res<bool> {
-    match vm.this(a) {
-        Value::Bool(x) => return Ok(x),
-        Value::Obj(o) => {
+    match vm.this(a).get() {
+        V::Bool(x) => return Ok(x),
+        V::Obj(o) => {
             if let Kind::Bool(x) = vm.heap.obj(o).kind {
                 return Ok(x);
             }
@@ -427,7 +429,7 @@ fn this_bool(vm: &mut Vm, a: Args, name: &str) -> Res<bool> {
 
 fn parse_float(vm: &mut Vm, a: Args) -> Res<Value> {
     let v = vm.arg(a, 0);
-    if let Value::Num(x) = v {
+    if let V::Num(x) = v.get() {
         // Its text means the same number, but for -0.
         return Ok(Value::Num(if x == 0.0 { 0.0 } else { x }));
     }
@@ -437,7 +439,7 @@ fn parse_float(vm: &mut Vm, a: Args) -> Res<Value> {
 
 fn parse_int(vm: &mut Vm, a: Args) -> Res<Value> {
     let (v, r) = (vm.arg(a, 0), vm.arg(a, 1));
-    if let (Value::Num(x), true) = (&v, r.is_undefined()) {
+    if let (V::Num(x), true) = (v.get(), r.is_undefined()) {
         if x.fract() == 0.0 && x.abs() < 1e20 {
             return Ok(Value::Num(x + 0.0));
         }

@@ -1,9 +1,10 @@
 //! CoGgg JS: a JavaScript engine written from scratch.
 //!
-//! There is no unsafe code in it, except in [`jit`], which makes machine code;
-//! without the feature of that name, there is none at all.
-#![cfg_attr(not(feature = "jit"), forbid(unsafe_code))]
-#![cfg_attr(feature = "jit", deny(unsafe_code))]
+//! There is no unsafe code in it, except in [`jit`], which makes machine code,
+//! and in the few lines of `value.rs` and `string.rs` that keep a counted
+//! string, big integer or getter in a value's 8 bytes; without the feature
+//! `jit`, those lines are all.
+#![deny(unsafe_code)]
 // `!(a < b)` is not `a >= b` in a language with NaN, and `from_…` names
 // what a value or a piece of text begins as.
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::wrong_self_convention)]

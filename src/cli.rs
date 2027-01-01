@@ -155,7 +155,7 @@ impl Vm {
         self.keep(&bytes);
         let (g, k) = (self.global, self.atom("scriptArgs"));
         let mut args = vec![Value::from(path)];
-        if let Value::Obj(given) = self.get(g, k)? {
+        if let V::Obj(given) = (self.get(g, k)?).get() {
             args.extend(self.list_from_like(&Value::Obj(given))?);
         }
         let args = self.new_array(args);
@@ -353,7 +353,7 @@ fn sys_sleep(vm: &mut Vm, a: Args) -> Res<Value> {
 /// Fill a `Uint8Array` with random numbers.
 fn sys_random(vm: &mut Vm, a: Args) -> Res<Value> {
     use std::hash::{BuildHasher, Hasher};
-    let Value::Obj(o) = vm.arg(a, 0) else {
+    let V::Obj(o) = (vm.arg(a, 0)).get() else {
         return Ok(Value::Undefined);
     };
     let len = vm.length_of(o)?;

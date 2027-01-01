@@ -55,7 +55,9 @@ pub fn setup(vm: &mut Vm) {
         Ok(vm.typed_len(&t).unwrap_or(0).into())
     });
     let a = vm.heap.find(proto, Key::Str(n::LENGTH));
-    if let Some(Value::Accessor(a)) = a.map(|a| &vm.heap.obj(proto).slots[a.0 as usize]) {
+    if let Some(V::Accessor(a)) =
+        (a.map(|a| &vm.heap.obj(proto).slots[a.0 as usize])).map(|v| v.get())
+    {
         vm.intr.typed_length = a.get.unwrap_or(vm.intr.typed_length);
     }
     vm.add_getter(
@@ -63,8 +65,8 @@ pub fn setup(vm: &mut Vm) {
         sym::TO_STRING_TAG,
         "[Symbol.toStringTag]",
         |vm, a| {
-            Ok(match vm.this(a) {
-                Value::Obj(o) => match &vm.heap.obj(o).kind {
+            Ok(match vm.this(a).get() {
+                V::Obj(o) => match &vm.heap.obj(o).kind {
                     Kind::Typed(t) => Value::Str(vm.heap.atoms.str(t.elem.name()).clone()),
                     _ => Value::Undefined,
                 },
@@ -179,8 +181,8 @@ impl Vm {
     }
 
     fn typed(&self, v: &Value) -> Option<Typed> {
-        match v {
-            Value::Obj(o) => match &self.heap.obj(*o).kind {
+        match v.get() {
+            V::Obj(o) => match &self.heap.obj(o).kind {
                 Kind::Typed(t) => Some(**t),
                 _ => None,
             },
@@ -330,14 +332,14 @@ fn new_buffer<const S: bool>(vm: &mut Vm, a: Args) -> Res<Value> {
     }
     let v = vm.arg(a, 0);
     let size = match vm.to_index(&v) {
-        Err(Halt::Throw(e)) if matches!(v, Value::Num(_)) => {
+        Err(Halt::Throw(e)) if matches!(v.get(), V::Num(_)) => {
             let _ = e;
             return vm.range_error("Array buffer allocation failed");
         }
         r => r?,
     };
     let mut max = None;
-    if let Value::Obj(o) = vm.arg(a, 1) {
+    if let V::Obj(o) = (vm.arg(a, 1)).get() {
         let m = vm.get(o, n::MAX_BYTE_LENGTH)?;
         if !m.is_undefined() {
             max = Some(vm.to_index(&m)?);
@@ -363,8 +365,8 @@ fn new_buffer<const S: bool>(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn this_buffer<const S: bool>(vm: &mut Vm, a: Args, name: &str) -> Res<ObjId> {
-    match vm.this(a) {
-        Value::Obj(o) if vm.buffer(o).is_some_and(|b| b.shared == S) => Ok(o),
+    match vm.this(a).get() {
+        V::Obj(o) if vm.buffer(o).is_some_and(|b| b.shared == S) => Ok(o),
         _ => {
             let what = if S {
                 "SharedArrayBuffer"
@@ -400,8 +402,8 @@ fn slice_buffer<const S: bool>(vm: &mut Vm, a: Args) -> Res<Value> {
     let usual = vm.method_named(g, k);
     let c = vm.species(o, usual)?;
     let new = vm.construct(c, &[size.into()], c)?;
-    let ok = matches!(new, Value::Obj(x) if vm.buffer(x).is_some_and(|b| b.shared == S));
-    let Value::Obj(new) = new else {
+    let ok = matches!(new.get(), V::Obj(x) if vm.buffer(x).is_some_and(|b| b.shared == S));
+    let V::Obj(new) = new.get() else {
         return vm.type_error("The species constructor did not return an ArrayBuffer");
     };
     if !ok || new == o {
@@ -513,8 +515,8 @@ impl Vm {
 
 fn this_typed(vm: &mut Vm, a: Args, name: &str) -> Res<(ObjId, Typed)> {
     let v = vm.this(a);
-    match (vm.typed(&v), v) {
-        (Some(t), Value::Obj(o)) => Ok((o, t)),
+    match (vm.typed(&v), (v).get()) {
+        (Some(t), V::Obj(o)) => Ok((o, t)),
         _ => vm.wrong_this(a, &format!("%TypedArray%.prototype.{name}")),
     }
 }
@@ -533,12 +535,12 @@ fn valid(vm: &mut Vm, a: Args, name: &str) -> Res<(ObjId, Typed, usize)> {
 }
 
 fn check(vm: &mut Vm, v: &Value) -> Res<(ObjId, Typed, usize)> {
-    let (Some(t), Value::Obj(o)) = (vm.typed(v), v) else {
+    let (Some(t), V::Obj(o)) = (vm.typed(v), (v).get()) else {
         let v = vm.show(v);
         return vm.type_error(&format!("{v} is not a typed array"));
     };
     match vm.typed_len(&t) {
-        Some(len) => Ok((*o, t, len)),
+        Some(len) => Ok((o, t, len)),
         None => detached(vm),
     }
 }
@@ -551,7 +553,7 @@ fn constructor(vm: &mut Vm, a: Args) -> Res<Value> {
         return vm.needs_new(&name);
     }
     let v = vm.arg(a, 0);
-    let Value::Obj(o) = v else {
+    let V::Obj(o) = v.get() else {
         let len = vm.to_index(&v)?;
         let p = vm.new_proto(a, kind)?;
         let t = vm.new_typed(elem, len)?;
@@ -700,8 +702,8 @@ fn copy_elems(vm: &mut Vm, from: &Typed, i: usize, to: &Typed, j: usize, count: 
 fn made(vm: &mut Vm, c: ObjId, args: &[Value]) -> Res<(ObjId, Typed)> {
     let v = vm.construct(c, args, c)?;
     let (o, t, len) = check(vm, &v)?;
-    if let [Value::Num(l)] = args {
-        if (len as f64) < *l {
+    if let [Some(l)] = args.iter().map(Value::num).collect::<Vec<_>>()[..] {
+        if (len as f64) < l {
             return vm
                 .type_error("Derived TypedArray constructor created an array which was too small");
         }
@@ -713,8 +715,8 @@ fn species(vm: &mut Vm, o: ObjId, t: &Typed, args: &[Value]) -> Res<(ObjId, Type
     let usual = vm.typed_classes[t.elem as usize];
     let c = vm.species(o, usual)?;
     if c == usual {
-        if let [Value::Num(l)] = args {
-            let o = vm.new_typed(t.elem, *l as usize)?;
+        if let [Some(l)] = args.iter().map(Value::num).collect::<Vec<_>>()[..] {
+            let o = vm.new_typed(t.elem, l as usize)?;
             let t = vm.typed(&Value::Obj(o)).expect("a typed array");
             return Ok((o, t));
         }
@@ -1182,14 +1184,14 @@ fn sorted(vm: &mut Vm, t: &Typed, len: usize, f: &Value) -> Res<Vec<Value>> {
         let cmp = f.clone();
         return super::array::sorted(vm, all, &cmp, true);
     }
-    all.sort_by(|a, b| match (a, b) {
-        (Value::Num(a), Value::Num(b)) => {
+    all.sort_by(|a, b| match (a.get(), b.get()) {
+        (V::Num(a), V::Num(b)) => {
             if a.is_nan() || b.is_nan() {
                 return a.is_nan().cmp(&b.is_nan());
             }
-            a.total_cmp(b)
+            a.total_cmp(&b)
         }
-        (Value::Big(a), Value::Big(b)) => a.compare(b),
+        (V::Big(a), V::Big(b)) => a.compare(&b),
         _ => std::cmp::Ordering::Equal,
     });
     Ok(all)
@@ -1263,17 +1265,17 @@ fn this_bytes(vm: &mut Vm, a: Args, name: &str) -> Res<(ObjId, Typed)> {
 
 /// Text options such as `alphabet`, which must be one of a few.
 fn choice(vm: &mut Vm, o: &Value, name: &str, all: &[&str]) -> Res<usize> {
-    let Value::Obj(o) = o else {
+    let V::Obj(o) = o.get() else {
         if o.is_undefined() {
             return Ok(0);
         }
         return vm.type_error("options must be an object");
     };
-    let v = vm.get_str(*o, name)?;
+    let v = vm.get_str(o, name)?;
     if v.is_undefined() {
         return Ok(0);
     }
-    if let Value::Str(s) = &v {
+    if let V::Str(s) = v.get() {
         if let Some(i) = all.iter().position(|x| s.eq_str(x)) {
             return Ok(i);
         }
@@ -1282,8 +1284,8 @@ fn choice(vm: &mut Vm, o: &Value, name: &str, all: &[&str]) -> Res<usize> {
 }
 
 fn text_arg(vm: &mut Vm, a: Args) -> Res<JsStr> {
-    match vm.arg(a, 0) {
-        Value::Str(s) => Ok(s),
+    match (vm.arg(a, 0)).get() {
+        V::Str(s) => Ok((*s).clone()),
         _ => vm.type_error("The input must be a string"),
     }
 }
@@ -1498,8 +1500,8 @@ fn to_base64(vm: &mut Vm, a: Args) -> Res<Value> {
     let (_, t) = this_bytes(vm, a, "toBase64")?;
     let o = vm.arg(a, 0);
     let url = choice(vm, &o, "alphabet", &["base64", "base64url"])? == 1;
-    let bare = match o {
-        Value::Obj(o) => vm.get_str(o, "omitPadding")?.truthy(),
+    let bare = match o.get() {
+        V::Obj(o) => vm.get_str(o, "omitPadding")?.truthy(),
         _ => false,
     };
     if vm.typed_len(&t).is_none() {
@@ -1583,8 +1585,8 @@ fn new_view(vm: &mut Vm, a: Args) -> Res<Value> {
     if a.target.is_none() {
         return vm.needs_new("DataView");
     }
-    let buffer = match vm.arg(a, 0) {
-        Value::Obj(o) if vm.buffer(o).is_some() => o,
+    let buffer = match (vm.arg(a, 0)).get() {
+        V::Obj(o) if vm.buffer(o).is_some() => o,
         _ => return vm.type_error("First argument to DataView constructor must be an ArrayBuffer"),
     };
     let (x, y) = (vm.arg(a, 1), vm.arg(a, 2));
@@ -1629,7 +1631,7 @@ fn new_view(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn this_view(vm: &mut Vm, a: Args, name: &str) -> Res<Typed> {
-    if let Value::Obj(o) = vm.this(a) {
+    if let V::Obj(o) = vm.this(a).get() {
         if let Kind::View(t) = &vm.heap.obj(o).kind {
             return Ok(**t);
         }
@@ -1774,9 +1776,9 @@ fn atomics(vm: &mut Vm) {
                 }
                 Ok(0.into())
             }),
-            ("pause", 0, |vm, a| match vm.arg(a, 0) {
-                Value::Undefined => Ok(Value::Undefined),
-                Value::Num(x) if x.is_finite() && x.fract() == 0.0 => Ok(Value::Undefined),
+            ("pause", 0, |vm, a| match (vm.arg(a, 0)).get() {
+                V::Undefined => Ok(Value::Undefined),
+                V::Num(x) if x.is_finite() && x.fract() == 0.0 => Ok(Value::Undefined),
                 _ => vm.type_error("Atomics.pause: the argument must be a whole number"),
             }),
             ("store", 3, |vm, a| {

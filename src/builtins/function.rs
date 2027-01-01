@@ -174,10 +174,10 @@ impl Vm {
 
     /// Arguments from an array or something like one.
     pub fn list_from_like(&mut self, v: &Value) -> Res<Vec<Value>> {
-        let Value::Obj(o) = v else {
+        let V::Obj(o) = v.get() else {
             return self.type_error("CreateListFromArrayLike called on non-object");
         };
-        let x = self.heap.obj(*o);
+        let x = self.heap.obj(o);
         if x.flags & flag::ARRAY != 0
             && x.flags & flag::SPARSE == 0
             && !x.elems.iter().any(Value::is_empty)
@@ -185,20 +185,20 @@ impl Vm {
             return Ok(x.elems.clone());
         }
         if matches!(x.kind, Kind::Arguments) && !x.elems.iter().any(Value::is_empty) {
-            let at = self.heap.find(*o, Key::Str(n::LENGTH));
-            let x = self.heap.obj(*o);
+            let at = self.heap.find(o, Key::Str(n::LENGTH));
+            let x = self.heap.obj(o);
             let len = at.and_then(|(slot, _)| x.slots[slot as usize].num());
             if len == Some(x.elems.len() as f64) {
                 return Ok(x.elems.clone());
             }
         }
-        let len = self.length_of(*o)?;
+        let len = self.length_of(o)?;
         if len > 4_000_000 {
             return self.range_error("Maximum call stack size exceeded");
         }
         let mut out = Vec::with_capacity(len);
         for i in 0..len {
-            let v = self.get(*o, i as u32)?;
+            let v = self.get(o, i as u32)?;
             self.keep(&v);
             out.push(v);
         }
@@ -228,7 +228,7 @@ fn constructor(vm: &mut Vm, a: Args) -> Res<Value> {
 
 fn thrower(vm: &mut Vm, a: Args) -> Res<Value> {
     // Old functions used to tell who called them; now they say nobody.
-    if let Value::Obj(f) = vm.this(a) {
+    if let V::Obj(f) = vm.this(a).get() {
         if let Kind::Function(c) = &vm.heap.obj(f).kind {
             let p = &c.proto;
             let old = p.kind == crate::ast::FnKind::Normal;
@@ -263,7 +263,7 @@ fn call(vm: &mut Vm, a: Args) -> Res<Value> {
 fn bind(vm: &mut Vm, a: Args) -> Res<Value> {
     let f = vm.this(a);
     vm.need_fn(&f)?;
-    let Value::Obj(target) = f else {
+    let V::Obj(target) = f.get() else {
         unreachable!()
     };
     let args = vm.args_from(a, 1);
@@ -280,7 +280,7 @@ fn bind(vm: &mut Vm, a: Args) -> Res<Value> {
     vm.heap.obj_mut(o).flags |= flags;
     let mut length = 0.0;
     if vm.has_own(target, Key::Str(n::LENGTH))? {
-        if let Value::Num(l) = vm.get(target, n::LENGTH)? {
+        if let V::Num(l) = (vm.get(target, n::LENGTH)?).get() {
             length = match crate::conv::to_integer(l) {
                 l if l.is_infinite() => l.max(0.0),
                 l => (l - count).max(0.0),
@@ -288,8 +288,8 @@ fn bind(vm: &mut Vm, a: Args) -> Res<Value> {
         }
     }
     vm.def(o, n::LENGTH, length, C);
-    let name = match vm.get(target, n::NAME)? {
-        Value::Str(s) => s,
+    let name = match (vm.get(target, n::NAME)?).get() {
+        V::Str(s) => (*s).clone(),
         _ => JsStr::empty(),
     };
     let name = JsStr::concat(&"bound ".into(), &name);
@@ -298,7 +298,7 @@ fn bind(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn to_string(vm: &mut Vm, a: Args) -> Res<Value> {
-    if let Value::Obj(f) = vm.this(a) {
+    if let V::Obj(f) = vm.this(a).get() {
         if let Some(s) = vm.function_text(f) {
             return Ok(Value::Str(s));
         }

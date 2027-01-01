@@ -117,9 +117,9 @@ fn symbol(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn this_symbol(vm: &mut Vm, a: Args) -> Res<SymId> {
-    match vm.this(a) {
-        Value::Sym(s) => return Ok(s),
-        Value::Obj(o) => {
+    match vm.this(a).get() {
+        V::Sym(s) => return Ok(s),
+        V::Obj(o) => {
             if let Kind::Sym(s) = vm.heap.obj(o).kind {
                 return Ok(s);
             }
@@ -141,7 +141,7 @@ fn symbol_for(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn key_for(vm: &mut Vm, a: Args) -> Res<Value> {
-    let Value::Sym(s) = vm.arg(a, 0) else {
+    let V::Sym(s) = (vm.arg(a, 0)).get() else {
         let v = vm.arg(a, 0);
         let v = vm.show(&v);
         return vm.type_error(&format!("{v} is not a symbol"));
@@ -153,11 +153,9 @@ fn key_for(vm: &mut Vm, a: Args) -> Res<Value> {
 impl Vm {
     /// Symbols from `Symbol.for` can't be held weakly.
     pub fn weak_key(&self, v: &Value) -> Option<WeakKey> {
-        match v {
-            Value::Obj(o) => Some(WeakKey::Obj(*o)),
-            Value::Sym(s) if !self.symbol_registry.values().any(|x| x == s) => {
-                Some(WeakKey::Sym(*s))
-            }
+        match v.get() {
+            V::Obj(o) => Some(WeakKey::Obj(o)),
+            V::Sym(s) if !self.symbol_registry.values().any(|x| *x == s) => Some(WeakKey::Sym(s)),
             _ => None,
         }
     }
@@ -171,9 +169,9 @@ fn fill(vm: &mut Vm, o: ObjId, message: &Value, options: &Value) -> Res<()> {
         let m = vm.to_str(message)?;
         vm.def(o, n::MESSAGE, m, WC);
     }
-    if let Value::Obj(x) = options {
-        if vm.has(*x, n::CAUSE)? {
-            let c = vm.get(*x, n::CAUSE)?;
+    if let V::Obj(x) = options.get() {
+        if vm.has(x, n::CAUSE)? {
+            let c = vm.get(x, n::CAUSE)?;
             vm.def(o, n::CAUSE, c, WC);
         }
     }
@@ -217,7 +215,7 @@ fn suppressed(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn error_to_string(vm: &mut Vm, a: Args) -> Res<Value> {
-    let Value::Obj(o) = vm.this(a) else {
+    let V::Obj(o) = vm.this(a).get() else {
         return vm.type_error("Error.prototype.toString requires that 'this' be an Object");
     };
     let v = vm.get(o, n::NAME)?;
@@ -251,7 +249,7 @@ fn is_error(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn capture(vm: &mut Vm, a: Args) -> Res<Value> {
-    let Value::Obj(o) = vm.arg(a, 0) else {
+    let V::Obj(o) = (vm.arg(a, 0)).get() else {
         return vm.type_error("Invalid object passed to captureStackTrace");
     };
     vm.add_stack(o);
@@ -285,7 +283,7 @@ fn state(vm: &mut Vm, o: ObjId) -> &mut Disposables {
 }
 
 fn this_stack<const A: bool>(vm: &mut Vm, a: Args, live: Option<&str>) -> Res<ObjId> {
-    if let Value::Obj(o) = vm.this(a) {
+    if let V::Obj(o) = vm.this(a).get() {
         if let Kind::Stack(s) = &vm.heap.obj(o).kind {
             if s.is_async == A {
                 if let (Some(what), true) = (live, s.disposed) {
@@ -430,7 +428,7 @@ const DISPOSE_ASYNC: &str = "(function (next, suppress) {
 
 fn dispose_async(vm: &mut Vm, a: Args) -> Res<Value> {
     fn next(vm: &mut Vm, a: Args) -> Res<Value> {
-        let Value::Obj(o) = vm.arg(a, 0) else {
+        let V::Obj(o) = (vm.arg(a, 0)).get() else {
             return Ok(Value::Undefined);
         };
         let Some(x) = state(vm, o).list.pop() else {

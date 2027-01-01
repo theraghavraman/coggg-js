@@ -134,7 +134,7 @@ fn eval_script(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn detach(vm: &mut Vm, a: Args) -> Res<Value> {
-    if let Value::Obj(o) = vm.arg(a, 0) {
+    if let Some(o) = vm.arg(a, 0).obj() {
         vm.detach(o);
     }
     Ok(Value::Null)
@@ -250,7 +250,7 @@ fn run(s: &Suite, path: &str, text: &str, m: &Meta, strict: bool) -> Result<(), 
         (Some((phase, kind)), Ok(())) => Err(format!("no {kind} in phase {phase}")),
         (Some((phase, kind)), Err((at, h))) => {
             let name = match &h {
-                Halt::Throw(Value::Obj(o)) => vm.class_name(*o),
+                Halt::Throw(v) if v.is_obj() => vm.class_name(v.obj().expect("an object")),
                 _ => describe(&mut vm, &h),
             };
             // Errors of modules it imports count as "resolution".

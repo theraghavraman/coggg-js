@@ -160,7 +160,7 @@ impl WasmObj {
                 WasmObj::Struct(_, f) => f.len() * 8,
                 WasmObj::Array(_, a) => a.len() * a.size(),
                 WasmObj::Module(m) => m.bytes.len() + m.code.len() * 8,
-                WasmObj::Outside(Value::Str(s)) => s.len(),
+                WasmObj::Outside(v) => v.as_str().map_or(0, |s| s.len()),
                 _ => 0,
             }
     }

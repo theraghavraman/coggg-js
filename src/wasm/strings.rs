@@ -62,7 +62,10 @@ pub fn run(vm: &mut Vm, which: u8, regs: &mut [u64]) -> Res<()> {
     let text = |vm: &mut Vm, i: usize| -> Res<JsStr> {
         let v = refs::as_object(args[i]).and_then(|o| vm.wasm(o));
         match v {
-            Some(WasmObj::Outside(Value::Str(s))) => Ok(s.clone()),
+            Some(WasmObj::Outside(v)) if v.is_str() => Ok(v
+                .as_str()
+                .map(|s| (*s).clone())
+                .unwrap_or_else(JsStr::empty)),
             _ => vm.wasm_trap(Trap::Text),
         }
     };

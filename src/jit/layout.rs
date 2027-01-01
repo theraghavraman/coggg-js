@@ -13,22 +13,6 @@ use std::mem::{offset_of, size_of, transmute_copy, MaybeUninit};
 use std::rc::Rc;
 use std::sync::OnceLock;
 
-/// What the first word of a [`Value`] says.
-pub mod tag {
-    pub const UNDEFINED: i32 = 0;
-    pub const NULL: i32 = 1;
-    pub const BOOL: i32 = 2;
-    pub const NUM: i32 = 3;
-    pub const OBJ: i32 = 4;
-    pub const SYM: i32 = 5;
-    pub const EMPTY: i32 = 6;
-    pub const ENV: i32 = 7;
-    /// From here on, values point to something that counts its users.
-    pub const STR: i32 = 8;
-    /// A getter and setter, in a property's place.
-    pub const ACCESSOR: i32 = 10;
-}
-
 /// The three words of a list.
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct List {
@@ -39,6 +23,9 @@ struct List {
 
 /// What is counted begins with the count; the thing itself is behind it.
 pub const COUNTED: usize = 16;
+/// Where the count is, from the address that a value holds (that of the
+/// thing itself).
+pub const COUNT_AT: i32 = -(COUNTED as i32);
 
 static LIST: OnceLock<Option<List>> = OnceLock::new();
 
@@ -97,37 +84,31 @@ fn find_out() -> Option<List> {
     let sizes = size_of::<Obj>() == OBJ_SIZE
         && size_of::<Kind>() == 16
         && size_of::<Env>() == 32
-        && size_of::<Value>() == 16
+        && size_of::<Value>() == 8
         // These are written together.
         && offset_of!(Obj, flags) == offset_of!(Obj, shape) + 4
         && offset_of!(Obj, flags) + 4 == OBJ_SIZE
         && offset_of!(Frame, flags) == offset_of!(Frame, ret) + 1
         && offset_of!(Frame, ret) + 4 == size_of::<Frame>();
-    // Values, word by word.
-    let first = |v: &Value| words::<_, 2>(v).map(|w| w[0] as i32);
+    // Values: their 8 bytes are as `value.rs` says, and a string's address
+    // is that of the thing behind `Rc`'s counts.
     let s = JsStr::from("text");
     let (text, held) = (Value::Str(s.clone()), Rc::new(5u64));
+    let hi = |v: &Value| (words::<_, 1>(v).map_or(0, |w| w[0]) >> 32) as u32;
     let tags = [
-        (Value::Undefined, tag::UNDEFINED),
-        (Value::Null, tag::NULL),
-        (Value::Empty, tag::EMPTY),
         (Value::Obj(ObjId(0x1234_5678)), tag::OBJ),
-        (Value::Num(1.5), tag::NUM),
         (Value::Env(EnvId(5)), tag::ENV),
-        (Value::Bool(true), tag::BOOL),
         (Value::Sym(SymId(1)), tag::SYM),
+        (Value::Undefined, tag::OTHER),
     ]
     .iter()
-    .all(|(v, t)| tag_of(v) == *t)
-        && first(&text)? == tag::STR
-        && tag_of(&Value::Big(Rc::default())) > tag::STR
-        && tag_of(&Value::Accessor(Rc::new(Accessor {
-            get: None,
-            set: None,
-        }))) == tag::ACCESSOR
-        && words::<_, 2>(&Value::Num(1.5))?[1] == 1.5f64.to_bits() as usize
+    .all(|(v, t)| hi(v) == (*t as u32) << 16)
+        && words::<_, 1>(&Value::Num(1.5))? == [1.5f64.to_bits() as usize]
+        && words::<_, 1>(&Value::Undefined)? == [bits::UNDEFINED as usize]
+        && words::<_, 1>(&Value::Bool(true))? == [bits::TRUE as usize]
         && half(&Value::Obj(ObjId(0x1234_5678))) == 0x1234_5678
-        && words::<_, 2>(&text)?[1] == words::<_, 1>(&s)?[0];
+        && text.tag() == tag::STR
+        && (text.to_bits() & bits::PAYLOAD) as usize == words::<_, 1>(&s)?[0] + COUNTED;
     // Counted things.
     let at = words::<_, 1>(&held)?[0];
     let other = held.clone();
@@ -203,13 +184,9 @@ fn wasm() -> Option<bool> {
     )
 }
 
-fn tag_of(v: &Value) -> i32 {
-    // SAFETY: a value begins with a word that says what it is.
-    unsafe { *(v as *const Value).cast::<u64>() as i32 }
-}
 fn half(v: &Value) -> u32 {
-    // SAFETY: only asked of an object, whose number is there.
-    unsafe { *(v as *const Value).cast::<u32>().add(2) }
+    // SAFETY: a value is 8 bytes; an object's number is in the low half.
+    unsafe { *(v as *const Value).cast::<u32>() }
 }
 fn kind(k: &Kind) -> u8 {
     // SAFETY: `Kind` is declared to begin with a byte that says which it is.
@@ -282,7 +259,7 @@ places! {
     buffer_gone = offset_of!(Buffer, detached);
     buffer_len = offset_of!(Buffer, data) as i32 + list().len;
     buffer_data = offset_of!(Buffer, data) as i32 + list().ptr;
-    text_length = COUNTED + JsStr::LENGTH_AT;
+    text_length = JsStr::LENGTH_AT;
     closure_proto = offset_of!(Closure, proto);
     closure_env = offset_of!(Closure, env);
     closure_fields = offset_of!(Closure, fields);
@@ -331,4 +308,10 @@ places! {
 pub fn text_address(s: &JsStr) -> u64 {
     // SAFETY: a string is one word, as `known` has seen.
     unsafe { transmute_copy::<JsStr, u64>(s) }
+}
+
+/// The 8 bytes of a value with this string, without a count of its own: for
+/// strings that stay as long as the code does.
+pub fn text_value(s: &JsStr) -> u64 {
+    ((tag::STR as u64) << 48) | (text_address(s) + COUNTED as u64)
 }

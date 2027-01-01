@@ -589,8 +589,8 @@ impl Vm {
                 let k = Key::Str(self.atom(k));
                 at = at.and_then(|o| {
                     let (slot, _) = self.heap.find(o, k)?;
-                    match self.heap.obj(o).slots[slot as usize] {
-                        Value::Obj(id) => Some(id),
+                    match (self.heap.obj(o).slots[slot as usize]).get() {
+                        V::Obj(id) => Some(id),
                         _ => None,
                     }
                 });
@@ -833,7 +833,7 @@ impl Vm {
                 LANDED => {
                     let mut v = self.landed();
                     let f = self.frames.top();
-                    if f.flags & CONSTRUCT != 0 && !matches!(v, Value::Obj(_)) {
+                    if f.flags & CONSTRUCT != 0 && !matches!(v.get(), V::Obj(_)) {
                         v = self.stack[f.base as usize].clone();
                     }
                     f.more = None;
@@ -854,20 +854,12 @@ impl Vm {
         }
     }
 
-    /// What a function gave that is done. Its two words were just written one
-    /// by one, and a processor is slow to read them as one thing.
+    /// What a function gave that is done.
     #[inline]
     fn landed(&self) -> Value {
-        let [kind, bits] = self.jit.spare;
-        match kind as i32 {
-            tag::UNDEFINED => Value::Undefined,
-            tag::NUM => Value::Num(f64::from_bits(bits)),
-            tag::OBJ => Value::Obj(ObjId(bits as u32)),
-            tag::BOOL => Value::Bool(bits as u8 != 0),
-            // SAFETY: machine code has put the two words of a value there,
-            // which nobody else has.
-            _ => unsafe { std::ptr::read(self.jit.spare.as_ptr().cast::<Value>()) },
-        }
+        // SAFETY: machine code has put the 8 bytes of a value there, with
+        // whatever count it owns, which nobody else has.
+        unsafe { std::ptr::read(self.jit.spare.as_ptr().cast::<Value>()) }
     }
 
     /// Where the function that Rust has just entered begins in machine code,
@@ -962,7 +954,7 @@ impl Vm {
         };
         let mut l = from.jit.learned.borrow_mut();
         let l = l.get_or_insert_default();
-        let num = |v: &Value| matches!(v, Value::Num(_));
+        let num = |v: &Value| matches!(v.get(), V::Num(_));
         match what {
             What::Head(t, x) | What::Enter(t, x) => {
                 let at = (t, x);
@@ -979,7 +971,7 @@ impl Vm {
                     What::Guess => GENERAL,
                     What::Text => match code.ops[pc] {
                         Op::Get { o, .. } | Op::Length { o, .. }
-                            if matches!(self.stack[base + o as usize], Value::Obj(_)) =>
+                            if matches!((self.stack[base + o as usize]).get(), V::Obj(_)) =>
                         {
                             THINGS
                         }
@@ -1115,7 +1107,7 @@ impl Vm {
         }
         let now = self.heap.epoch;
         all.retain(|c| c.holder == OWN || c.epoch == now);
-        if let Value::Obj(id) = self.stack[base + o as usize] {
+        if let V::Obj(id) = (self.stack[base + o as usize]).get() {
             let shape = self.heap.obj(id).shape;
             // It was known, and yet it left: the property isn't usual.
             if all.iter().filter(|c| c.shape == shape).count() > 0 && c.shape != shape {
@@ -1133,11 +1125,11 @@ impl Vm {
     fn op_hint(&self, op: Op, base: usize) -> u16 {
         use Op::*;
         let r = |r: u8| &self.stack[base + r as usize];
-        let text = |v: &Value| matches!(v, Value::Str(_));
+        let text = |v: &Value| matches!(v.get(), V::Str(_));
         let simple = |v: &Value| {
             matches!(
-                v,
-                Value::Num(_) | Value::Str(_) | Value::Undefined | Value::Null | Value::Bool(_)
+                v.get(),
+                V::Num(_) | V::Str(_) | V::Undefined | V::Null | V::Bool(_)
             )
         };
         let pair = |a, b| {
@@ -1174,19 +1166,19 @@ impl Vm {
             | UShrI { a, .. } => one(a),
             Get { o, .. } | Length { o, .. } if text(r(o)) => TEXT,
             // No list: the cache knows by now where else a length can be.
-            Length { o, .. } if matches!(r(o), Value::Obj(_)) => 0,
-            GetAt { o, k, .. } => match (r(o), r(k)) {
-                (Value::Str(_), Value::Num(_)) => TEXT,
-                (Value::Obj(o), Value::Num(_)) => match &self.heap.obj(*o).kind {
+            Length { o, .. } if matches!(r(o).get(), V::Obj(_)) => 0,
+            GetAt { o, k, .. } => match (r(o).get(), r(k).get()) {
+                (V::Str(_), V::Num(_)) => TEXT,
+                (V::Obj(o), V::Num(_)) => match &self.heap.obj(o).kind {
                     Kind::Typed(t) => (t.elem as u16 + 1) << ELEM_SHIFT,
-                    _ if self.heap.has_flag(*o, flag::EXOTIC) => LONG,
+                    _ if self.heap.has_flag(o, flag::EXOTIC) => LONG,
                     _ => TEXT,
                 },
-                (Value::Obj(_), Value::Str(_)) => TEXT,
+                (V::Obj(_), V::Str(_)) => TEXT,
                 _ => LONG,
             },
-            SetAt { o, k, .. } => match (r(o), r(k)) {
-                (Value::Obj(o), Value::Num(_)) => match &self.heap.obj(*o).kind {
+            SetAt { o, k, .. } => match (r(o).get(), r(k).get()) {
+                (V::Obj(o), V::Num(_)) => match &self.heap.obj(o).kind {
                     Kind::Typed(t) => (t.elem as u16 + 1) << ELEM_SHIFT,
                     Kind::Array => APPEND,
                     _ => LONG,
@@ -1272,7 +1264,7 @@ impl Vm {
     /// is: put everything where it is for calling `f` itself. `None`, with
     /// nothing changed, if that isn't a function of the program's.
     fn pass_on(&mut self, at: usize, n: usize, list: bool) -> Option<(ObjId, usize)> {
-        let Value::Obj(f) = self.stack[at] else {
+        let V::Obj(f) = self.stack[at].get() else {
             return None;
         };
         let x = self.heap.obj(f);
@@ -1287,21 +1279,21 @@ impl Vm {
             self.stack[at..=at + n].rotate_left(1);
             return Some((f, n - 1));
         }
-        let argc = match &self.stack[at + 2] {
+        let argc = match (self.stack[at + 2]).get() {
             _ if n == 1 => 0,
-            Value::Undefined | Value::Null => 0,
-            Value::Obj(o) => {
-                let x = self.heap.obj(*o);
+            V::Undefined | V::Null => 0,
+            V::Obj(o) => {
+                let x = self.heap.obj(o);
                 // An array, or `arguments` nobody has changed.
                 let fine = match x.kind {
-                    Kind::Array => self.simple(*o),
+                    Kind::Array => self.simple(o),
                     Kind::Arguments => {
                         let shapes = &self.arguments_shapes;
                         let usual =
                             |s: &Option<(u32, Value)>| s.as_ref().is_some_and(|s| s.0 == x.shape);
                         x.flags & (flag::SPARSE | flag::EXOTIC) == 0
                             && shapes.iter().any(usual)
-                            && matches!(x.slots.first(), Some(Value::Num(n)) if *n == x.elems.len() as f64)
+                            && matches!(x.slots.first().map(|v| v.get()), Some(V::Num(n)) if n == x.elems.len() as f64)
                     }
                     _ => false,
                 };
@@ -1342,7 +1334,7 @@ impl Vm {
         let fine = code.plain
             && code.realm == self.realm
             && (target.is_some() || x.flags & flag::CLASS == 0)
-            && (!code.old_this || matches!(self.stack[at], Value::Obj(_)))
+            && (!code.old_this || matches!(self.stack[at].get(), V::Obj(_)))
             && at + argc + 2 * WINDOW < self.stack.len()
             && self.frames.len() < self.limits.frames;
         if !fine {
@@ -1406,11 +1398,11 @@ impl Vm {
     /// A property's value, or its getter. Nothing if it isn't as simple as
     /// that.
     fn getter(&mut self, v: &Value, k: Key) -> Result<Value, Option<ObjId>> {
-        let start = match v {
-            Value::Undefined | Value::Null => return Err(None),
-            v => self.proto_for(v).ok_or(None)?,
+        let start = match v.get() {
+            V::Undefined | V::Null => return Err(None),
+            _ => self.proto_for(v).ok_or(None)?,
         };
-        if !matches!(v, Value::Obj(_)) && k == Key::Str(crate::names::LENGTH) {
+        if !matches!(v.get(), V::Obj(_)) && k == Key::Str(crate::names::LENGTH) {
             return Err(None);
         }
         match self.look_up(start, k) {
@@ -1425,8 +1417,8 @@ impl Vm {
     fn accessor_of(&mut self, start: ObjId, k: Key) -> Option<Accessor> {
         if let Key::Str(name) = k {
             if let Some(p) = self.heap.place_of(start, name) {
-                return match self.heap.at_place(start, p) {
-                    Value::Accessor(a) => Some(**a),
+                return match (self.heap.at_place(start, p)).get() {
+                    V::Accessor(a) => Some(**a),
                     _ => None,
                 };
             }
@@ -1438,8 +1430,8 @@ impl Vm {
                 return None;
             }
             if let Some((slot, _)) = self.heap.find(at, k) {
-                return match &self.heap.obj(at).slots[slot as usize] {
-                    Value::Accessor(a) => Some(**a),
+                return match (self.heap.obj(at).slots[slot as usize]).get() {
+                    V::Accessor(a) => Some(**a),
                     _ => None,
                 };
             }
@@ -1463,14 +1455,12 @@ impl Vm {
         // The arguments are after `this`.
         let at = base + b as usize + 1;
         let this = &self.stack[at];
-        let index = |s: &crate::string::JsStr, v: &Value| match v {
-            Value::Num(i) if (*i as usize) as f64 == *i && (*i as usize) < s.len() => {
-                Some(*i as usize)
-            }
+        let index = |s: &crate::string::JsStr, v: &Value| match v.get() {
+            V::Num(i) if (i as usize) as f64 == i && (i as usize) < s.len() => Some(i as usize),
             _ => None,
         };
-        let v = match (k, this) {
-            (Known::Push, Value::Obj(o)) if n == 1 => {
+        let v = match (k, this.get()) {
+            (Known::Push, V::Obj(o)) if n == 1 => {
                 let odd = flag::ARRAY
                     | flag::EXOTIC
                     | flag::SPARSE
@@ -1478,20 +1468,19 @@ impl Vm {
                     | flag::FIXED
                     | flag::LENGTH_FIXED
                     | flag::PROTO;
-                let x = self.heap.obj(*o);
-                if x.flags & odd != flag::ARRAY || !self.simple(*o) {
+                let x = self.heap.obj(o);
+                if x.flags & odd != flag::ARRAY || !self.simple(o) {
                     return None;
                 }
-                let (o, v) = (*o, self.stack[at + 1].clone());
+                let (o, v) = (o, self.stack[at + 1].clone());
                 let x = &mut self.heap.obj_mut(o).elems;
                 let before = x.capacity();
                 x.push(v);
                 let (n, more) = (x.len(), x.capacity() - before);
-                self.heap.bytes += more * 16;
+                self.heap.bytes += more * crate::heap::VALUE_BYTES;
                 Value::Num(n as f64)
             }
-            (Known::Pop, Value::Obj(o)) => {
-                let o = *o;
+            (Known::Pop, V::Obj(o)) => {
                 let odd = flag::ARRAY
                     | flag::EXOTIC
                     | flag::SPARSE
@@ -1504,47 +1493,48 @@ impl Vm {
                 if x.flags & odd != flag::ARRAY || !self.simple(o) {
                     return None;
                 }
-                match x.elems.last() {
-                    Some(Value::Empty) => return None,
+                match x.elems.last().map(|v| v.get()) {
+                    Some(V::Empty) => return None,
                     None => Value::Undefined,
                     _ => self.heap.obj_mut(o).elems.pop()?,
                 }
             }
-            (Known::CharCodeAt, Value::Str(s)) => {
-                Value::Num(s.at(index(s, &self.stack[at + 1])?) as f64)
+            (Known::CharCodeAt, V::Str(s)) => {
+                Value::Num(s.at(index(&s, &self.stack[at + 1])?) as f64)
             }
-            (Known::CodePointAt, Value::Str(s)) => {
-                let i = index(s, &self.stack[at + 1])?;
+            (Known::CodePointAt, V::Str(s)) => {
+                let i = index(&s, &self.stack[at + 1])?;
                 Value::Num(s.code_point_at(i).0 as f64)
             }
-            (Known::ViewGet, Value::Obj(o)) => {
-                let (Value::Obj(f), Value::Num(i)) = (&self.stack[at - 1], &self.stack[at + 1])
+            (Known::ViewGet, V::Obj(o)) => {
+                let (V::Obj(f), V::Num(i)) =
+                    ((self.stack[at - 1]).get(), (self.stack[at + 1]).get())
                 else {
                     return None;
                 };
                 let little = n > 1 && self.stack[at + 2].truthy();
-                self.view_read(*f, *o, *i, little)?
+                self.view_read(f, o, i, little)?
             }
-            (Known::ViewSet, Value::Obj(o)) => {
-                let (Value::Obj(f), Value::Num(i), Value::Num(v)) = (
-                    &self.stack[at - 1],
-                    &self.stack[at + 1],
-                    &self.stack[at + 2],
+            (Known::ViewSet, V::Obj(o)) => {
+                let (V::Obj(f), V::Num(i), V::Num(v)) = (
+                    (self.stack[at - 1]).get(),
+                    (self.stack[at + 1]).get(),
+                    (self.stack[at + 2]).get(),
                 ) else {
                     return None;
                 };
-                let (f, o, i, v) = (*f, *o, *i, *v);
+                let (f, o, i, v) = (f, o, i, v);
                 let little = n > 2 && self.stack[at + 3].truthy();
                 self.view_write(f, o, i, v, little)?;
                 Value::Undefined
             }
-            (Known::CharAt, Value::Str(s)) => {
-                let i = index(s, &self.stack[at + 1])?;
+            (Known::CharAt, V::Str(s)) => {
+                let i = index(&s, &self.stack[at + 1])?;
                 let s = s.clone();
                 self.char_at(&s, i)
             }
             (Known::FromCharCode, _) => {
-                let Value::Num(c) = self.stack[at + 1] else {
+                let V::Num(c) = (self.stack[at + 1]).get() else {
                     return None;
                 };
                 if !(0.0..256.0).contains(&c) {
@@ -1649,7 +1639,7 @@ impl Vm {
         crate::stats::asked("light", code, pc);
         match op {
             Call { base: b, .. } => {
-                let Value::Obj(f) = r!(b) else {
+                let V::Obj(f) = r!(b).get() else {
                     return None;
                 };
                 let k = *self.jit.known.get(&f.0)?;
@@ -1657,7 +1647,7 @@ impl Vm {
             }
             // The object for a constructor that is done in place.
             New { d, base: b, .. } => {
-                let Value::Obj(f) = r!(b) else {
+                let V::Obj(f) = r!(b).get() else {
                     return None;
                 };
                 if self.jit.known.get(&f.0) == Some(&Known::Array) {
@@ -1676,7 +1666,7 @@ impl Vm {
                 r!(d) = Value::Obj(self.heap.alloc_empty_array(room as usize));
             }
             Push { a, s } => {
-                if let Value::Obj(o) = r!(a) {
+                if let V::Obj(o) = r!(a).get() {
                     let v = r!(s).clone();
                     self.heap.obj_mut(o).elems.push(v);
                 }
@@ -1708,12 +1698,12 @@ impl Vm {
             }
             SaveEnv { d } => r!(d) = Value::Env(EnvId(env)),
             RestoreEnv { s } => {
-                if let Value::Env(e) = r!(s) {
+                if let V::Env(e) = r!(s).get() {
                     self.frames.top().env = e.0;
                 }
             }
             GetFields { d, class } => {
-                let Value::Obj(c) = r!(class) else {
+                let V::Obj(c) = r!(class).get() else {
                     return None;
                 };
                 let Kind::Function(x) = &self.heap.obj(c).kind else {
@@ -1726,10 +1716,10 @@ impl Vm {
                 r!(d) = Value::Str(self.heap.atoms.str(a).clone());
             }
             ToKey { d, s } => {
-                let v @ (Value::Str(_) | Value::Num(_) | Value::Sym(_)) = &r!(s) else {
+                let (V::Str(_) | V::Num(_) | V::Sym(_)) = r!(s).get() else {
                     return None;
                 };
-                r!(d) = v.clone();
+                r!(d) = r!(s).clone();
             }
             Text { d, from, n } => {
                 let mut all = crate::string::JsStr::empty();
@@ -1749,25 +1739,25 @@ impl Vm {
                 r!(d) = Value::Str(self.simple_text(&v)?);
             }
             InstanceOf { d, a, b } => {
-                let Value::Obj(class) = r!(b) else {
+                let V::Obj(class) = r!(b).get() else {
                     return None;
                 };
-                let o = match r!(a) {
-                    Value::Obj(o) => Some(o),
+                let o = match r!(a).get() {
+                    V::Obj(o) => Some(o),
                     _ => None,
                 };
                 r!(d) = Value::Bool(self.quick_instance(o, class)?);
             }
             Get { d, o, ic } => {
-                let start = match &r!(o) {
-                    Value::Obj(o) => *o,
-                    Value::Str(_) => self.heap.protos.0[P::String as usize],
+                let start = match r!(o).get() {
+                    V::Obj(o) => o,
+                    V::Str(_) => self.heap.protos.0[P::String as usize],
                     _ => return None,
                 };
                 r!(d) = self.look_up(start, Key::Str(code.names[ic as usize]))?;
             }
             Set { o, s, ic } => {
-                let Value::Obj(id) = r!(o) else {
+                let V::Obj(id) = r!(o).get() else {
                     return None;
                 };
                 let (name, v) = (code.names[ic as usize], r!(s).clone());
@@ -1794,22 +1784,22 @@ impl Vm {
                 self.set_slow(code, &o, v, ic).ok()?;
             }
             GetPrivate { d, o, k } => {
-                let (Value::Obj(id), Value::Sym(s)) = (&r!(o), &r!(k)) else {
+                let (V::Obj(id), V::Sym(s)) = ((r!(o)).get(), (r!(k)).get()) else {
                     return None;
                 };
-                let (id, s) = (*id, *s);
+                let (id, s) = (id, s);
                 let slot = self.heap.private_place(id, s)?;
                 let v = self.heap.obj(id).slots[slot as usize].clone();
-                if matches!(v, Value::Accessor(_)) {
+                if matches!(v.get(), V::Accessor(_)) {
                     return None;
                 }
                 r!(d) = v;
             }
             SetPrivate { o, k, s } => {
-                let (Value::Obj(id), Value::Sym(k)) = (&r!(o), &r!(k)) else {
+                let (V::Obj(id), V::Sym(k)) = ((r!(o)).get(), (r!(k)).get()) else {
                     return None;
                 };
-                let (id, k, v) = (*id, *k, r!(s).clone());
+                let (id, k, v) = (id, k, r!(s).clone());
                 self.heap.set_private(id, k, v).ok()?;
             }
             AddPrivate { o, k, s }
@@ -1819,10 +1809,10 @@ impl Vm {
                 f: s,
                 kind: 0,
             } => {
-                let (Value::Obj(id), Value::Sym(k)) = (&r!(o), &r!(k)) else {
+                let (V::Obj(id), V::Sym(k)) = ((r!(o)).get(), (r!(k)).get()) else {
                     return None;
                 };
-                let (id, k, v) = (*id, *k, r!(s).clone());
+                let (id, k, v) = (id, k, r!(s).clone());
                 let odd = self.heap.obj(id).flags & flag::FIXED != 0;
                 if odd || self.heap.find(id, Key::Sym(k)).is_some() {
                     return None;
@@ -1833,10 +1823,10 @@ impl Vm {
                 };
                 self.heap.add_private(id, k, v, attrs);
             }
-            GetAt { d, o, k } => match (&r!(o), &r!(k)) {
-                (Value::Str(s), Value::Num(i)) => {
-                    let at = *i as usize;
-                    if at as f64 != *i {
+            GetAt { d, o, k } => match ((r!(o)).get(), (r!(k)).get()) {
+                (V::Str(s), V::Num(i)) => {
+                    let at = i as usize;
+                    if at as f64 != i {
                         return None;
                     }
                     if at >= s.len() {
@@ -1854,22 +1844,22 @@ impl Vm {
                     let s = s.clone();
                     r!(d) = self.char_at(&s, at);
                 }
-                (Value::Obj(o), Value::Num(i)) => {
-                    let at = *i as u32;
-                    let x = self.heap.obj(*o);
-                    if at as f64 != *i || x.flags & (flag::EXOTIC | flag::SPARSE) != 0 {
+                (V::Obj(o), V::Num(i)) => {
+                    let at = i as u32;
+                    let x = self.heap.obj(o);
+                    if at as f64 != i || x.flags & (flag::EXOTIC | flag::SPARSE) != 0 {
                         return None;
                     }
                     let v = match x.elems.get(at as usize) {
                         Some(v) if !v.is_empty() => v.clone(),
                         // Not there; nor in what it inherits from?
-                        _ if x.flags & flag::ARRAY != 0 && self.usual_array(*o) => Value::Undefined,
+                        _ if x.flags & flag::ARRAY != 0 && self.usual_array(o) => Value::Undefined,
                         _ => return None,
                     };
                     r!(d) = v;
                 }
-                (Value::Obj(o), Value::Str(s)) => {
-                    let (o, s) = (*o, s.clone());
+                (V::Obj(o), V::Str(s)) => {
+                    let (o, s) = (o, s.clone());
                     let k = self.key_of(&s);
                     if !matches!(k, Key::Str(_)) {
                         return None;
@@ -1879,13 +1869,13 @@ impl Vm {
                 _ => return None,
             },
             SetAt { o, k, s } => {
-                let (Value::Obj(id), Value::Num(i)) = (&r!(o), &r!(k)) else {
+                let (V::Obj(id), V::Num(i)) = ((r!(o)).get(), (r!(k)).get()) else {
                     return None;
                 };
-                let (id, at) = (*id, *i as u32 as usize);
+                let (id, at) = (id, i as u32 as usize);
                 let there = |v: &Value| !v.is_empty();
                 let there = self.heap.obj(id).elems.get(at).is_some_and(there);
-                let fine = at as f64 == *i && (there || self.usual_array(id));
+                let fine = at as f64 == i && (there || self.usual_array(id));
                 let v = r!(s).clone();
                 let x = self.heap.obj_mut(id);
                 if !fine || x.flags & (flag::SPARSE | flag::EXOTIC | flag::FROZEN) != 0 {
@@ -1971,7 +1961,7 @@ impl Vm {
         if let Key::Str(name) = k {
             if let Some(p) = self.heap.place_of(start, name) {
                 let v = self.heap.at_place(start, p);
-                return (!matches!(v, Value::Accessor(_))).then(|| v.clone());
+                return (!matches!(v.get(), V::Accessor(_))).then(|| v.clone());
             }
         }
         let mut at = start;
@@ -1984,7 +1974,7 @@ impl Vm {
             }
             if let Some((slot, _)) = self.heap.find(at, k) {
                 let v = &self.heap.obj(at).slots[slot as usize];
-                return (!matches!(v, Value::Accessor(_))).then(|| v.clone());
+                return (!matches!(v.get(), V::Accessor(_))).then(|| v.clone());
             }
             match self.heap.proto_of(at) {
                 Some(p) => at = p,
@@ -1994,16 +1984,16 @@ impl Vm {
     }
 
     fn add_simple(&mut self, a: &Value, b: &Value) -> Option<Value> {
-        if matches!(a, Value::Str(_)) || matches!(b, Value::Str(_)) {
+        if matches!(a.get(), V::Str(_)) || matches!(b.get(), V::Str(_)) {
             let (a, b) = (self.simple_text(a)?, self.simple_text(b)?);
             return self.concat(&a, &b).ok().map(Value::Str);
         }
         Some(Value::Num(simple_number(a)? + simple_number(b)?))
     }
     fn simple_text(&mut self, v: &Value) -> Option<crate::string::JsStr> {
-        match v {
-            Value::Str(s) => Some(s.clone()),
-            Value::Num(_) | Value::Undefined | Value::Null | Value::Bool(_) => self.to_str(v).ok(),
+        match v.get() {
+            V::Str(s) => Some(s.clone()),
+            V::Num(_) | V::Undefined | V::Null | V::Bool(_) => self.to_str(v).ok(),
             _ => None,
         }
     }
@@ -2014,19 +2004,19 @@ fn simple_math(op: Math, a: &Value, b: &Value) -> Option<Value> {
 }
 
 fn simple_number(v: &Value) -> Option<f64> {
-    Some(match v {
-        Value::Num(x) => *x,
-        Value::Undefined => f64::NAN,
-        Value::Null => 0.0,
-        Value::Bool(b) => *b as u8 as f64,
-        Value::Str(s) => crate::conv::string_to_number(s),
+    Some(match v.get() {
+        V::Num(x) => x,
+        V::Undefined => f64::NAN,
+        V::Null => 0.0,
+        V::Bool(b) => b as u8 as f64,
+        V::Str(s) => crate::conv::string_to_number(&s),
         _ => return None,
     })
 }
 
 fn simple_order(a: &Value, b: &Value) -> Option<Option<std::cmp::Ordering>> {
-    if let (Value::Str(a), Value::Str(b)) = (a, b) {
-        return Some(Some(a.cmp(b)));
+    if let (V::Str(a), V::Str(b)) = (a.get(), b.get()) {
+        return Some(Some(a.cmp(&b)));
     }
     Some(simple_number(a)?.partial_cmp(&simple_number(b)?))
 }
@@ -2044,7 +2034,7 @@ native! {
             let base = f.base as usize;
             if let Op::Call { d, base: b, n } = f.code.ops[pc] {
                 let at = base + b as usize + 1;
-                if let Value::Obj(id) = vm.stack[at - 1] {
+                if let V::Obj(id) = (vm.stack[at - 1]).get() {
                     if let Kind::Native(x) = &vm.heap.objs[id.0 as usize].kind {
                         let x = (x.f, x.realm);
                         let known = vm.jit.known.get(&id.0).copied();
@@ -2125,7 +2115,7 @@ native! {
             let k = Key::Str(code.names[ic as usize]);
             let registers = code.registers as u8;
             let at = base + registers as usize + 1;
-            let Value::Obj(id) = vm.stack[base + o as usize] else {
+            let V::Obj(id) = (vm.stack[base + o as usize]).get() else {
                 return vm.long(pc, back);
             };
             match vm.setter(id, k) {
@@ -2149,7 +2139,7 @@ native! {
                 return vm.long(pc, back);
             };
             let at = base + b as usize + 1;
-            let Value::Obj(id) = vm.stack[at - 1] else {
+            let V::Obj(id) = (vm.stack[at - 1]).get() else {
                 return vm.long(pc, back);
             };
             let x = &vm.heap.objs[id.0 as usize];
@@ -2188,11 +2178,11 @@ native! {
                 return vm.long(pc, back);
             };
             let at = base + b as usize + 1;
-            let (Value::Obj(f), Value::Obj(t)) = (&vm.stack[at - 1], &vm.stack[base + nt as usize])
+            let (V::Obj(f), V::Obj(t)) = ((vm.stack[at - 1]).get(), (vm.stack[base + nt as usize]).get())
             else {
                 return vm.long(pc, back);
             };
-            let (f, t) = (*f, *t);
+            let (f, t) = (f, t);
             let Some(m) = vm.heap.made(t) else {
                 return vm.long(pc, back);
             };

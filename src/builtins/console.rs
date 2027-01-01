@@ -42,7 +42,7 @@ impl Vm {
     pub fn log_text(&mut self, args: &[Value]) -> String {
         let mut rest = args;
         let mut out = String::new();
-        if let (Some(Value::Str(f)), true) = (args.first(), args.len() > 1) {
+        if let (Some(V::Str(f)), true) = (args.first().map(|v| v.get()), args.len() > 1) {
             let f = f.to_rust();
             if f.contains('%') {
                 rest = &args[1..];
@@ -68,9 +68,9 @@ impl Vm {
                     let v = rest[0].clone();
                     rest = &rest[1..];
                     match kind {
-                        's' => out.push_str(&match &v {
-                            Value::Str(s) => s.to_rust(),
-                            v => self.inspect(v),
+                        's' => out.push_str(&match v.get() {
+                            V::Str(s) => s.to_rust(),
+                            _ => self.inspect(&v),
                         }),
                         'd' | 'i' | 'f' => {
                             let x = self.to_number(&v).unwrap_or(f64::NAN);
@@ -88,9 +88,9 @@ impl Vm {
         }
         let all: Vec<String> = rest
             .iter()
-            .map(|v| match v {
-                Value::Str(s) => s.to_rust(),
-                v => self.inspect(v),
+            .map(|v| match v.get() {
+                V::Str(s) => s.to_rust(),
+                _ => self.inspect(v),
             })
             .collect();
         out + &all.join(" ")
@@ -102,16 +102,15 @@ impl Vm {
     }
 
     fn look(&mut self, v: &Value, depth: usize, seen: &mut Vec<ObjId>) -> String {
-        let Value::Obj(o) = v else {
-            return match v {
-                Value::Str(s) => text_quoted(s),
-                Value::Num(x) if *x == 0.0 && x.is_sign_negative() => "-0".into(),
-                Value::Sym(s) => self.key_text(Key::Sym(*s)),
-                Value::Big(_) => self.show(v) + "n",
-                v => self.show(v),
+        let V::Obj(o) = v.get() else {
+            return match v.get() {
+                V::Str(s) => text_quoted(&s),
+                V::Num(x) if x == 0.0 && x.is_sign_negative() => "-0".into(),
+                V::Sym(s) => self.key_text(Key::Sym(s)),
+                V::Big(_) => self.show(v) + "n",
+                _ => self.show(v),
             };
         };
-        let o = *o;
         if seen.contains(&o) {
             return "[Circular]".into();
         }
@@ -152,8 +151,8 @@ impl Vm {
                     }
                     _ => Value::Undefined,
                 };
-                let s = match stack {
-                    Value::Str(s) => s.to_rust(),
+                let s = match stack.get() {
+                    V::Str(s) => s.to_rust(),
                     _ => self.error_text(v),
                 };
                 return if depth > 0 {
@@ -296,13 +295,14 @@ impl Vm {
                     }
                 }
             };
-            let v = match self.heap.obj(o).slots[slot as usize].clone() {
-                Value::Accessor(x) => match (x.get, x.set) {
+            let there = self.heap.obj(o).slots[slot as usize].clone();
+            let v = match there.get() {
+                V::Accessor(x) => match (x.get, x.set) {
                     (Some(_), Some(_)) => "[Getter/Setter]".into(),
                     (Some(_), None) => "[Getter]".into(),
                     _ => "[Setter]".to_string(),
                 },
-                v => self.look(&v, depth + 1, seen),
+                _ => self.look(&there, depth + 1, seen),
             };
             parts.push(format!("{name}: {v}"));
         }

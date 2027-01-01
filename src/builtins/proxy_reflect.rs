@@ -81,9 +81,9 @@ pub fn setup(vm: &mut Vm) {
             }),
             ("setPrototypeOf", 2, |vm, a| {
                 let o = target(vm, a, "setPrototypeOf")?;
-                let p = match vm.arg(a, 1) {
-                    Value::Obj(p) => Some(p),
-                    Value::Null => None,
+                let p = match (vm.arg(a, 1)).get() {
+                    V::Obj(p) => Some(p),
+                    V::Null => None,
                     _ => return vm.type_error("Object prototype may only be an Object or null"),
                 };
                 Ok(vm.set_proto(o, p)?.into())
@@ -93,8 +93,8 @@ pub fn setup(vm: &mut Vm) {
 }
 
 fn target(vm: &mut Vm, a: Args, name: &str) -> Res<ObjId> {
-    match vm.arg(a, 0) {
-        Value::Obj(o) => Ok(o),
+    match (vm.arg(a, 0)).get() {
+        V::Obj(o) => Ok(o),
         _ => vm.type_error(&format!("Reflect.{name} called on non-object")),
     }
 }
@@ -115,14 +115,14 @@ fn construct(vm: &mut Vm, a: Args) -> Res<Value> {
     }
     let list = vm.arg(a, 1);
     let args = vm.list_from_like(&list)?;
-    let (Value::Obj(f), Value::Obj(t)) = (f, t) else {
+    let (V::Obj(f), V::Obj(t)) = (f.get(), t.get()) else {
         unreachable!()
     };
     vm.construct(f, &args, t)
 }
 
 fn make(vm: &mut Vm, a: Args) -> Res<ObjId> {
-    let (Value::Obj(t), Value::Obj(h)) = (vm.arg(a, 0), vm.arg(a, 1)) else {
+    let (V::Obj(t), V::Obj(h)) = ((vm.arg(a, 0)).get(), (vm.arg(a, 1)).get()) else {
         return vm.type_error("Cannot create proxy with a non-object as target or handler");
     };
     let p = vm.alloc(None, Kind::Proxy(Box::new(Proxy { both: Some((t, h)) })));
@@ -140,7 +140,7 @@ fn constructor(vm: &mut Vm, a: Args) -> Res<Value> {
 
 fn revocable(vm: &mut Vm, a: Args) -> Res<Value> {
     fn revoke(vm: &mut Vm, a: Args) -> Res<Value> {
-        if let Value::Obj(p) = vm.data(a, 0) {
+        if let V::Obj(p) = (vm.data(a, 0)).get() {
             vm.set_data(a, 0, Value::Null);
             if let Kind::Proxy(p) = &mut vm.heap.obj_mut(p).kind {
                 p.both = None;

@@ -83,10 +83,10 @@ fn assign(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn proto_arg(vm: &mut Vm, v: &Value) -> Res<Option<ObjId>> {
-    match v {
-        Value::Obj(p) => Ok(Some(*p)),
-        Value::Null => Ok(None),
-        v => {
+    match v.get() {
+        V::Obj(p) => Ok(Some(p)),
+        V::Null => Ok(None),
+        _ => {
             let s = vm.show(v);
             vm.type_error(&format!(
                 "Object prototype may only be an Object or null: {s}"
@@ -123,8 +123,8 @@ fn define_all(vm: &mut Vm, o: ObjId, d: &Value) -> Res<()> {
 }
 
 fn need_object(vm: &mut Vm, a: Args, who: &str) -> Res<ObjId> {
-    match vm.arg(a, 0) {
-        Value::Obj(o) => Ok(o),
+    match (vm.arg(a, 0)).get() {
+        V::Obj(o) => Ok(o),
         _ => vm.type_error(&format!("{who} called on non-object")),
     }
 }
@@ -164,7 +164,7 @@ fn entries(vm: &mut Vm, a: Args) -> Res<Value> {
 
 fn harden(vm: &mut Vm, a: Args, freeze: bool) -> Res<Value> {
     let v = vm.arg(a, 0);
-    if let Value::Obj(o) = v {
+    if let V::Obj(o) = v.get() {
         if freeze {
             if let Kind::Typed(t) = &vm.heap.obj(o).kind {
                 if vm.typed_len(t).unwrap_or(0) > 0 {
@@ -187,7 +187,7 @@ fn seal(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 fn prevent(vm: &mut Vm, a: Args) -> Res<Value> {
     let v = vm.arg(a, 0);
-    if let Value::Obj(o) = v {
+    if let V::Obj(o) = v.get() {
         if !vm.prevent_extensions(o)? {
             return vm.type_error("Cannot prevent extensions");
         }
@@ -196,8 +196,8 @@ fn prevent(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn test(vm: &mut Vm, a: Args, frozen: bool) -> Res<Value> {
-    match vm.arg(a, 0) {
-        Value::Obj(o) => Ok(vm.test_integrity(o, frozen)?.into()),
+    match (vm.arg(a, 0)).get() {
+        V::Obj(o) => Ok(vm.test_integrity(o, frozen)?.into()),
         _ => Ok(true.into()),
     }
 }
@@ -208,8 +208,8 @@ fn is_sealed(vm: &mut Vm, a: Args) -> Res<Value> {
     test(vm, a, false)
 }
 fn is_extensible(vm: &mut Vm, a: Args) -> Res<Value> {
-    match vm.arg(a, 0) {
-        Value::Obj(o) => Ok(vm.is_extensible(o)?.into()),
+    match (vm.arg(a, 0)).get() {
+        V::Obj(o) => Ok(vm.is_extensible(o)?.into()),
         _ => Ok(false.into()),
     }
 }
@@ -218,7 +218,7 @@ fn from_entries(vm: &mut Vm, a: Args) -> Res<Value> {
     let v = vm.arg(a, 0);
     let o = vm.new_object();
     vm.iterate(&v, |vm, e| {
-        let Value::Obj(e) = e else {
+        let V::Obj(e) = e.get() else {
             let e = vm.show(&e);
             return vm.type_error(&format!("Iterator value {e} is not an entry object"));
         };
@@ -286,7 +286,7 @@ fn set_prototype(vm: &mut Vm, a: Args) -> Res<Value> {
     }
     let p = vm.arg(a, 1);
     let p = proto_arg(vm, &p)?;
-    if let Value::Obj(o) = v {
+    if let V::Obj(o) = v.get() {
         change_proto(vm, o, p)?;
     }
     Ok(v)
@@ -342,7 +342,7 @@ fn has_own_property(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn is_prototype_of(vm: &mut Vm, a: Args) -> Res<Value> {
-    let Value::Obj(v) = vm.arg(a, 0) else {
+    let V::Obj(v) = (vm.arg(a, 0)).get() else {
         return Ok(false.into());
     };
     let t = vm.this(a);
@@ -377,8 +377,8 @@ fn to_locale_string(vm: &mut Vm, a: Args) -> Res<Value> {
 impl Vm {
     /// Whether it is an array, also through a proxy.
     pub fn is_array(&mut self, v: &Value) -> Res<bool> {
-        let Value::Obj(o) = v else { return Ok(false) };
-        let mut o = *o;
+        let V::Obj(o) = v.get() else { return Ok(false) };
+        let mut o = o;
         loop {
             match &self.heap.obj(o).kind {
                 Kind::Proxy(p) => match p.both {
@@ -419,7 +419,7 @@ pub fn to_string(vm: &mut Vm, a: Args) -> Res<Value> {
             _ => "Object",
         }
     };
-    if let Value::Str(t) = vm.get(o, sym::TO_STRING_TAG)? {
+    if let V::Str(t) = (vm.get(o, sym::TO_STRING_TAG)?).get() {
         return Ok(format!("[object {t}]").into());
     }
     Ok(format!("[object {usual}]").into())
@@ -441,12 +441,12 @@ fn proto_set(vm: &mut Vm, a: Args) -> Res<Value> {
     if v.is_nullish() {
         return vm.type_error("Object.prototype.__proto__ called on null or undefined");
     }
-    let p = match vm.arg(a, 0) {
-        Value::Obj(p) => Some(p),
-        Value::Null => None,
+    let p = match (vm.arg(a, 0)).get() {
+        V::Obj(p) => Some(p),
+        V::Null => None,
         _ => return Ok(Value::Undefined),
     };
-    if let Value::Obj(o) = v {
+    if let V::Obj(o) = v.get() {
         change_proto(vm, o, p)?;
     }
     Ok(Value::Undefined)
@@ -486,8 +486,8 @@ fn lookup(vm: &mut Vm, a: Args, getter: bool) -> Res<Value> {
     let k = vm.to_key(&k)?;
     while let Some(o) = at {
         if let Some(p) = vm.get_own(o, k)? {
-            return Ok(match &p.value {
-                Value::Accessor(x) => {
+            return Ok(match p.value.get() {
+                V::Accessor(x) => {
                     let f = if getter { x.get } else { x.set };
                     f.map_or(Value::Undefined, Value::Obj)
                 }

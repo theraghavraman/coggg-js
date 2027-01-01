@@ -46,15 +46,15 @@ pub fn power(a: f64, b: f64) -> f64 {
 
 impl Vm {
     pub fn callable(&self, v: &Value) -> bool {
-        matches!(v, Value::Obj(o) if self.heap.has_flag(*o, flag::CALLABLE))
+        matches!(v.get(), V::Obj(o) if self.heap.has_flag(o, flag::CALLABLE))
     }
 
     pub fn is_constructor(&self, v: &Value) -> bool {
-        matches!(v, Value::Obj(o) if self.heap.has_flag(*o, flag::CONSTRUCTOR))
+        matches!(v.get(), V::Obj(o) if self.heap.has_flag(o, flag::CONSTRUCTOR))
     }
 
     pub fn to_primitive(&mut self, v: &Value, hint: Hint) -> Res<Value> {
-        let Value::Obj(o) = v else {
+        let V::Obj(o) = v.get() else {
             return Ok(v.clone());
         };
         if let Some(f) = self.method(v, sym::TO_PRIMITIVE)? {
@@ -75,7 +75,7 @@ impl Vm {
             [n::VALUE_OF, n::TO_STRING]
         };
         for a in order {
-            let f = self.get(*o, a)?;
+            let f = self.get(o, a)?;
             if self.callable(&f) {
                 let r = self.call(&f, v, &[])?;
                 if r.obj().is_none() {
@@ -87,15 +87,15 @@ impl Vm {
     }
 
     pub fn to_number(&mut self, v: &Value) -> Res<f64> {
-        Ok(match v {
-            Value::Num(n) => *n,
-            Value::Undefined => f64::NAN,
-            Value::Null => 0.0,
-            Value::Bool(b) => *b as u8 as f64,
-            Value::Str(s) => conv::string_to_number(s),
-            Value::Sym(_) => return self.type_error("Cannot convert a Symbol value to a number"),
-            Value::Big(_) => return self.type_error("Cannot convert a BigInt value to a number"),
-            Value::Obj(_) => {
+        Ok(match v.get() {
+            V::Num(n) => n,
+            V::Undefined => f64::NAN,
+            V::Null => 0.0,
+            V::Bool(b) => b as u8 as f64,
+            V::Str(s) => conv::string_to_number(&s),
+            V::Sym(_) => return self.type_error("Cannot convert a Symbol value to a number"),
+            V::Big(_) => return self.type_error("Cannot convert a BigInt value to a number"),
+            V::Obj(_) => {
                 let p = self.to_primitive(v, Hint::Number)?;
                 return self.to_number(&p);
             }
@@ -106,7 +106,7 @@ impl Vm {
     /// A number or big integer.
     pub fn to_numeric(&mut self, v: &Value) -> Res<Value> {
         let p = self.to_primitive(v, Hint::Number)?;
-        if let Value::Big(_) = p {
+        if let V::Big(_) = p.get() {
             return Ok(p);
         }
         Ok(Value::Num(self.to_number(&p)?))
@@ -140,10 +140,10 @@ impl Vm {
 
     pub fn to_bigint(&mut self, v: &Value) -> Res<Rc<BigInt>> {
         let p = self.to_primitive(v, Hint::Number)?;
-        match &p {
-            Value::Big(b) => Ok(b.clone()),
-            Value::Bool(b) => Ok(Rc::new(BigInt::from_i64(*b as i64))),
-            Value::Str(s) => match string_to_bigint(s) {
+        match p.get() {
+            V::Big(b) => Ok(b.clone()),
+            V::Bool(b) => Ok(Rc::new(BigInt::from_i64(b as i64))),
+            V::Str(s) => match string_to_bigint(&s) {
                 Some(b) => Ok(Rc::new(b)),
                 None => {
                     let m = format!("Cannot convert {} to a BigInt", s.to_rust());
@@ -158,18 +158,18 @@ impl Vm {
     }
 
     pub fn to_str(&mut self, v: &Value) -> Res<JsStr> {
-        Ok(match v {
-            Value::Str(s) => s.clone(),
-            Value::Num(n) => self.num_str(*n),
-            Value::Undefined => self.heap.atoms.str(n::N_UNDEFINED).clone(),
-            Value::Null => self.heap.atoms.str(n::NULL).clone(),
-            Value::Bool(b) => {
-                let a = if *b { n::TRUE } else { n::FALSE };
+        Ok(match v.get() {
+            V::Str(s) => s.clone(),
+            V::Num(n) => self.num_str(n),
+            V::Undefined => self.heap.atoms.str(n::N_UNDEFINED).clone(),
+            V::Null => self.heap.atoms.str(n::NULL).clone(),
+            V::Bool(b) => {
+                let a = if b { n::TRUE } else { n::FALSE };
                 self.heap.atoms.str(a).clone()
             }
-            Value::Big(b) => b.to_radix(10).into(),
-            Value::Sym(_) => return self.type_error("Cannot convert a Symbol value to a string"),
-            Value::Obj(_) => {
+            V::Big(b) => b.to_radix(10).into(),
+            V::Sym(_) => return self.type_error("Cannot convert a Symbol value to a string"),
+            V::Obj(_) => {
                 let p = self.to_primitive(v, Hint::String)?;
                 return self.to_str(&p);
             }
@@ -214,11 +214,11 @@ impl Vm {
     }
 
     pub fn to_key(&mut self, v: &Value) -> Res<Key> {
-        Ok(match v {
-            Value::Str(s) => self.key_of(s),
-            Value::Num(n) => self.key_num(*n),
-            Value::Sym(s) => Key::Sym(*s),
-            Value::Obj(_) => {
+        Ok(match v.get() {
+            V::Str(s) => self.key_of(&s),
+            V::Num(n) => self.key_num(n),
+            V::Sym(s) => Key::Sym(s),
+            V::Obj(_) => {
                 let p = self.to_primitive(v, Hint::String)?;
                 return self.to_key(&p);
             }
@@ -230,13 +230,13 @@ impl Vm {
     }
 
     pub fn to_object(&mut self, v: &Value) -> Res<ObjId> {
-        let kind = match v {
-            Value::Obj(o) => return Ok(*o),
-            Value::Str(s) => Kind::Str(s.clone()),
-            Value::Num(n) => Kind::Num(*n),
-            Value::Bool(b) => Kind::Bool(*b),
-            Value::Sym(s) => Kind::Sym(*s),
-            Value::Big(b) => Kind::Big(b.clone()),
+        let kind = match v.get() {
+            V::Obj(o) => return Ok(o),
+            V::Str(s) => Kind::Str(s.clone()),
+            V::Num(n) => Kind::Num(n),
+            V::Bool(b) => Kind::Bool(b),
+            V::Sym(s) => Kind::Sym(s),
+            V::Big(b) => Kind::Big(b.clone()),
             _ => return self.type_error("Cannot convert undefined or null to object"),
         };
         let exotic = matches!(kind, Kind::Str(_));
@@ -257,29 +257,28 @@ impl Vm {
     }
 
     pub fn type_of(&self, v: &Value) -> crate::string::Atom {
-        match v {
-            Value::Null => n::OBJECT,
-            Value::Bool(_) => n::BOOLEAN,
-            Value::Num(_) => n::NUMBER,
-            Value::Str(_) => n::STRING,
-            Value::Sym(_) => n::SYMBOL,
-            Value::Big(_) => n::BIGINT,
-            Value::Obj(o) if self.heap.has_flag(*o, flag::CALLABLE) => n::FUNCTION,
-            Value::Obj(_) => n::OBJECT,
+        match v.get() {
+            V::Null => n::OBJECT,
+            V::Bool(_) => n::BOOLEAN,
+            V::Num(_) => n::NUMBER,
+            V::Str(_) => n::STRING,
+            V::Sym(_) => n::SYMBOL,
+            V::Big(_) => n::BIGINT,
+            V::Obj(o) if self.heap.has_flag(o, flag::CALLABLE) => n::FUNCTION,
+            V::Obj(_) => n::OBJECT,
             _ => n::N_UNDEFINED,
         }
     }
 
     /// A value as messages show it.
     pub fn show(&mut self, v: &Value) -> String {
-        match v {
-            Value::Str(s) => {
+        match v.get() {
+            V::Str(s) => {
                 let t = s.slice(0, s.len().min(60)).to_rust();
                 format!("\"{t}\"")
             }
-            Value::Sym(s) => self.key_text(Key::Sym(*s)),
-            Value::Obj(o) => {
-                let o = *o;
+            V::Sym(s) => self.key_text(Key::Sym(s)),
+            V::Obj(o) => {
                 if self.heap.has_flag(o, flag::CALLABLE) {
                     let name = self.function_name(o);
                     let word = if self.heap.has_flag(o, flag::CLASS) {
@@ -295,7 +294,7 @@ impl Vm {
                 let name = self.class_name(o);
                 format!("#<{name}>")
             }
-            v => self.to_text(v).unwrap_or_default(),
+            _ => self.to_text(v).unwrap_or_default(),
         }
     }
 
@@ -308,7 +307,7 @@ impl Vm {
             }
             if let Some((slot, a)) = self.heap.find(x, Key::Str(n::CONSTRUCTOR)) {
                 if a & ACC == 0 {
-                    if let Value::Obj(c) = self.heap.obj(x).slots[slot as usize] {
+                    if let V::Obj(c) = (self.heap.obj(x).slots[slot as usize]).get() {
                         let name = self.function_name(c);
                         if !name.is_empty() {
                             return name;
@@ -327,10 +326,12 @@ impl Vm {
             return String::new();
         }
         match self.heap.find(f, Key::Str(n::NAME)) {
-            Some((slot, a)) if a & ACC == 0 => match &self.heap.obj(f).slots[slot as usize] {
-                Value::Str(s) => s.to_rust(),
-                _ => String::new(),
-            },
+            Some((slot, a)) if a & ACC == 0 => {
+                match (self.heap.obj(f).slots[slot as usize]).get() {
+                    V::Str(s) => s.to_rust(),
+                    _ => String::new(),
+                }
+            }
             _ => String::new(),
         }
     }
@@ -347,19 +348,19 @@ impl Vm {
     }
 
     pub fn add(&mut self, a: &Value, b: &Value) -> Res<Value> {
-        if let (Value::Num(x), Value::Num(y)) = (a, b) {
+        if let (V::Num(x), V::Num(y)) = (a.get(), b.get()) {
             return Ok(Value::Num(x + y));
         }
         let a = self.to_primitive(a, Hint::Default)?;
         let b = self.to_primitive(b, Hint::Default)?;
-        if matches!(a, Value::Str(_)) || matches!(b, Value::Str(_)) {
+        if matches!(a.get(), V::Str(_)) || matches!(b.get(), V::Str(_)) {
             let (x, y) = (self.to_str(&a)?, self.to_str(&b)?);
             return Ok(Value::Str(self.concat(&x, &y)?));
         }
         let (a, b) = (self.to_numeric(&a)?, self.to_numeric(&b)?);
-        match (&a, &b) {
-            (Value::Num(x), Value::Num(y)) => Ok(Value::Num(x + y)),
-            (Value::Big(x), Value::Big(y)) => Ok(Value::Big(Rc::new(x.add(y)))),
+        match (a.get(), b.get()) {
+            (V::Num(x), V::Num(y)) => Ok(Value::Num(x + y)),
+            (V::Big(x), V::Big(y)) => Ok(Value::Big(Rc::new(x.add(&y)))),
             _ => self.mixed(),
         }
     }
@@ -371,9 +372,9 @@ impl Vm {
     pub fn arith(&mut self, op: Math, a: &Value, b: &Value) -> Res<Value> {
         let a = self.to_numeric(a)?;
         let b = self.to_numeric(b)?;
-        match (&a, &b) {
-            (Value::Num(x), Value::Num(y)) => Ok(Value::Num(num_op(op, *x, *y))),
-            (Value::Big(x), Value::Big(y)) => self.big_op(op, x, y),
+        match (a.get(), b.get()) {
+            (V::Num(x), V::Num(y)) => Ok(Value::Num(num_op(op, x, y))),
+            (V::Big(x), V::Big(y)) => self.big_op(op, &x, &y),
             _ => self.mixed(),
         }
     }
@@ -465,56 +466,53 @@ impl Vm {
     }
 
     fn compare_primitives(&mut self, a: &Value, b: &Value) -> Res<Option<Ordering>> {
-        match (a, b) {
-            (Value::Str(x), Value::Str(y)) => return Ok(Some(x.cmp(y))),
-            (Value::Big(x), Value::Str(y)) => {
-                return Ok(string_to_bigint(y).map(|y| x.compare(&y)));
+        match (a.get(), b.get()) {
+            (V::Str(x), V::Str(y)) => return Ok(Some(x.cmp(&y))),
+            (V::Big(x), V::Str(y)) => {
+                return Ok(string_to_bigint(&y).map(|y| x.compare(&y)));
             }
-            (Value::Str(x), Value::Big(y)) => {
-                return Ok(string_to_bigint(x).map(|x| x.compare(y)));
+            (V::Str(x), V::Big(y)) => {
+                return Ok(string_to_bigint(&x).map(|x| x.compare(&y)));
             }
             _ => {}
         }
         let (x, y) = (self.to_numeric(a)?, self.to_numeric(b)?);
-        Ok(match (&x, &y) {
-            (Value::Num(x), Value::Num(y)) => x.partial_cmp(y),
-            (Value::Big(x), Value::Big(y)) => Some(x.compare(y)),
-            (Value::Big(x), Value::Num(y)) => x.compare_f64(*y),
-            (Value::Num(x), Value::Big(y)) => y.compare_f64(*x).map(Ordering::reverse),
+        Ok(match (x.get(), y.get()) {
+            (V::Num(x), V::Num(y)) => x.partial_cmp(&y),
+            (V::Big(x), V::Big(y)) => Some(x.compare(&y)),
+            (V::Big(x), V::Num(y)) => x.compare_f64(y),
+            (V::Num(x), V::Big(y)) => y.compare_f64(x).map(Ordering::reverse),
             _ => None,
         })
     }
 
     /// `a == b`
     pub fn loose_eq(&mut self, a: &Value, b: &Value) -> Res<bool> {
-        Ok(match (a, b) {
-            (Value::Undefined | Value::Null, Value::Undefined | Value::Null) => true,
-            (Value::Undefined | Value::Null, _) | (_, Value::Undefined | Value::Null) => false,
-            (Value::Num(_), Value::Num(_))
-            | (Value::Str(_), Value::Str(_))
-            | (Value::Bool(_), Value::Bool(_))
-            | (Value::Obj(_), Value::Obj(_))
-            | (Value::Sym(_), Value::Sym(_))
-            | (Value::Big(_), Value::Big(_)) => a.same(b),
-            (Value::Num(x), Value::Str(s)) | (Value::Str(s), Value::Num(x)) => {
-                *x == conv::string_to_number(s)
+        Ok(match (a.get(), b.get()) {
+            (V::Undefined | V::Null, V::Undefined | V::Null) => true,
+            (V::Undefined | V::Null, _) | (_, V::Undefined | V::Null) => false,
+            (V::Num(_), V::Num(_))
+            | (V::Str(_), V::Str(_))
+            | (V::Bool(_), V::Bool(_))
+            | (V::Obj(_), V::Obj(_))
+            | (V::Sym(_), V::Sym(_))
+            | (V::Big(_), V::Big(_)) => a.same(b),
+            (V::Num(x), V::Str(s)) | (V::Str(s), V::Num(x)) => x == conv::string_to_number(&s),
+            (V::Big(x), V::Str(s)) | (V::Str(s), V::Big(x)) => {
+                string_to_bigint(&s).is_some_and(|s| **x == s)
             }
-            (Value::Big(x), Value::Str(s)) | (Value::Str(s), Value::Big(x)) => {
-                string_to_bigint(s).is_some_and(|s| **x == s)
-            }
-            (Value::Bool(x), o) | (o, Value::Bool(x)) => {
-                return self.loose_eq(&Value::Num(*x as u8 as f64), &o.clone());
-            }
-            (Value::Obj(_), _) => {
+            (V::Bool(x), _) => return self.loose_eq(&Value::Num(x as u8 as f64), b),
+            (_, V::Bool(x)) => return self.loose_eq(a, &Value::Num(x as u8 as f64)),
+            (V::Obj(_), _) => {
                 let p = self.to_primitive(a, Hint::Default)?;
                 return self.loose_eq(&p, b);
             }
-            (_, Value::Obj(_)) => {
+            (_, V::Obj(_)) => {
                 let p = self.to_primitive(b, Hint::Default)?;
                 return self.loose_eq(a, &p);
             }
-            (Value::Big(x), Value::Num(y)) | (Value::Num(y), Value::Big(x)) => {
-                x.compare_f64(*y) == Some(Ordering::Equal)
+            (V::Big(x), V::Num(y)) | (V::Num(y), V::Big(x)) => {
+                x.compare_f64(y) == Some(Ordering::Equal)
             }
             _ => false,
         })
@@ -545,7 +543,8 @@ impl Vm {
         if m.of != x.shape || !m.direct {
             return None;
         }
-        if !matches!(x.slots.get(m.slot as usize), Some(Value::Obj(p)) if p.0 == m.proto) {
+        if !matches!((x.slots.get(m.slot as usize)).map(|v| v.get()), Some(V::Obj(p)) if p.0 == m.proto)
+        {
             return None;
         }
         let Some(mut at) = o else {
@@ -565,25 +564,25 @@ impl Vm {
     }
 
     pub fn has_instance(&mut self, class: &Value, v: &Value) -> Res<bool> {
-        let Value::Obj(c) = class else {
+        let V::Obj(c) = class.get() else {
             return Ok(false);
         };
         if !self.callable(class) {
             return Ok(false);
         }
-        if let Kind::Bound(b) = &self.heap.obj(*c).kind {
+        if let Kind::Bound(b) = &self.heap.obj(c).kind {
             let t = Value::Obj(b.target);
             return self.instance_of(v, &t);
         }
-        let Value::Obj(o) = v else { return Ok(false) };
-        let p = self.get(*c, n::PROTOTYPE)?;
-        let Value::Obj(p) = p else {
+        let V::Obj(o) = v.get() else { return Ok(false) };
+        let p = self.get(c, n::PROTOTYPE)?;
+        let V::Obj(p) = p.get() else {
             let p = self.show(&p);
             return self.type_error(&format!(
                 "Function has non-object prototype '{p}' in instanceof check"
             ));
         };
-        let mut at = self.get_proto(*o)?;
+        let mut at = self.get_proto(o)?;
         while let Some(x) = at {
             if x == p {
                 return Ok(true);
@@ -596,14 +595,14 @@ impl Vm {
 
     /// `k in o`
     pub fn is_in(&mut self, k: &Value, o: &Value) -> Res<bool> {
-        let Value::Obj(o) = o else {
+        let V::Obj(o) = o.get() else {
             let (k, o) = (self.show(k), self.show(o));
             return self.type_error(&format!(
                 "Cannot use 'in' operator to search for {k} in {o}"
             ));
         };
         let k = self.to_key(k)?;
-        self.has(*o, k)
+        self.has(o, k)
     }
 }
 

@@ -47,9 +47,9 @@ pub fn setup(vm: &mut Vm) {
                 let (k, f) = (vm.arg(a, 0), vm.arg(a, 1));
                 table(vm, a, false, "getOrInsertComputed")?;
                 vm.need_fn(&f)?;
-                let k = match k {
-                    Value::Num(x) => Value::Num(x + 0.0),
-                    k => k,
+                let k = match k.get() {
+                    V::Num(x) => Value::Num(x + 0.0),
+                    _ => k,
                 };
                 if let Some(v) = table(vm, a, false, "")?.get(&k) {
                     return Ok(v.clone());
@@ -215,7 +215,7 @@ pub fn setup(vm: &mut Vm) {
     vm.add_class("WeakRef", 1, weak_ref, P::WeakRef);
     let p = vm.heap.proto(P::WeakRef);
     vm.add_fn(p, "deref", 0, |vm, a| {
-        if let Value::Obj(o) = vm.this(a) {
+        if let V::Obj(o) = vm.this(a).get() {
             if let Kind::WeakRef(k) = vm.heap.obj(o).kind {
                 return Ok(match k {
                     Some(WeakKey::Obj(o)) => Value::Obj(o),
@@ -242,8 +242,8 @@ pub fn setup(vm: &mut Vm) {
 }
 
 fn table<'a>(vm: &'a mut Vm, a: Args, of_set: bool, name: &str) -> Res<&'a mut Table> {
-    let there = match vm.this(a) {
-        Value::Obj(o) => match &vm.heap.obj(o).kind {
+    let there = match vm.this(a).get() {
+        V::Obj(o) => match &vm.heap.obj(o).kind {
             Kind::Map(_) if !of_set => Some(o),
             Kind::Set(_) if of_set => Some(o),
             _ => None,
@@ -322,7 +322,7 @@ fn filled(vm: &mut Vm, a: Args, o: ObjId, pairs: bool) -> Res<Value> {
             vm.call(&f, &me, &[v])?;
             return Ok(());
         }
-        let Value::Obj(e) = v else {
+        let V::Obj(e) = v.get() else {
             let e = vm.show(&v);
             return vm.type_error(&format!("Iterator value {e} is not an entry object"));
         };
@@ -379,9 +379,9 @@ pub fn group_by(vm: &mut Vm, a: Args, by_key: bool) -> Res<Vec<(Value, Vec<Value
             let k = vm.to_key(&k)?;
             vm.key_value(k)
         } else {
-            match k {
-                Value::Num(x) => Value::Num(x + 0.0),
-                k => k,
+            match k.get() {
+                V::Num(x) => Value::Num(x + 0.0),
+                _ => k,
             }
         };
         match places.get(&k).and_then(Value::num) {
@@ -408,7 +408,7 @@ struct Other {
 fn other(vm: &mut Vm, a: Args, name: &str) -> Res<Other> {
     table(vm, a, true, name)?;
     let me = vm.arg(a, 0);
-    let Value::Obj(o) = me else {
+    let V::Obj(o) = me.get() else {
         let s = vm.show(&me);
         return vm.type_error(&format!("{s} is not a set"));
     };
@@ -443,7 +443,7 @@ impl Other {
     /// Run `f` on each key; it says whether to go on.
     fn each(&self, vm: &mut Vm, mut f: impl FnMut(&mut Vm, Value) -> Res<bool>) -> Res<()> {
         let i = vm.call(&self.keys, &self.me, &[])?;
-        let Value::Obj(o) = i else {
+        let V::Obj(o) = i.get() else {
             return vm.type_error("The result of 'keys' is not an object");
         };
         let next = vm.get(o, n::NEXT)?;
@@ -492,7 +492,7 @@ fn finish(vm: &mut Vm, t: Table) -> Res<Value> {
 fn union(vm: &mut Vm, a: Args) -> Res<Value> {
     let o = other(vm, a, "union")?;
     let i = vm.call(&o.keys, &o.me, &[])?;
-    let Value::Obj(it) = i else {
+    let V::Obj(it) = i.get() else {
         return vm.type_error("The result of 'keys' is not an object");
     };
     let next = vm.get(it, n::NEXT)?;
@@ -548,7 +548,7 @@ fn difference(vm: &mut Vm, a: Args) -> Res<Value> {
 fn symmetric_difference(vm: &mut Vm, a: Args) -> Res<Value> {
     let o = other(vm, a, "symmetricDifference")?;
     let i = vm.call(&o.keys, &o.me, &[])?;
-    let Value::Obj(it) = i else {
+    let V::Obj(it) = i.get() else {
         return vm.type_error("The result of 'keys' is not an object");
     };
     let next = vm.get(it, n::NEXT)?;
@@ -623,8 +623,8 @@ fn bad_key<T>(vm: &mut Vm, a: Args) -> Res<T> {
 }
 
 fn weak(vm: &mut Vm, a: Args) -> Res<&mut crate::string::QuickMap<WeakKey, Value>> {
-    let o = match vm.this(a) {
-        Value::Obj(o) if matches!(vm.heap.obj(o).kind, Kind::WeakMap(_)) => o,
+    let o = match vm.this(a).get() {
+        V::Obj(o) if matches!(vm.heap.obj(o).kind, Kind::WeakMap(_)) => o,
         _ => return vm.wrong_this(a, "of WeakMap.prototype"),
     };
     match &mut vm.heap.obj_mut(o).kind {
@@ -634,8 +634,8 @@ fn weak(vm: &mut Vm, a: Args) -> Res<&mut crate::string::QuickMap<WeakKey, Value
 }
 
 fn weak_keys(vm: &mut Vm, a: Args) -> Res<&mut crate::string::QuickSet<WeakKey>> {
-    let o = match vm.this(a) {
-        Value::Obj(o) if matches!(vm.heap.obj(o).kind, Kind::WeakSet(_)) => o,
+    let o = match vm.this(a).get() {
+        V::Obj(o) if matches!(vm.heap.obj(o).kind, Kind::WeakSet(_)) => o,
         _ => return vm.wrong_this(a, "of WeakSet.prototype"),
     };
     match &mut vm.heap.obj_mut(o).kind {
@@ -690,8 +690,8 @@ fn registry(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn this_registry(vm: &mut Vm, a: Args) -> Res<ObjId> {
-    match vm.this(a) {
-        Value::Obj(o) if matches!(vm.heap.obj(o).kind, Kind::Registry(_)) => Ok(o),
+    match vm.this(a).get() {
+        V::Obj(o) if matches!(vm.heap.obj(o).kind, Kind::Registry(_)) => Ok(o),
         _ => vm.wrong_this(a, "of FinalizationRegistry.prototype"),
     }
 }

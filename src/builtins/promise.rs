@@ -73,7 +73,7 @@ impl Vm {
 
     /// What a promise's `resolve` function does.
     pub fn resolve_promise(&mut self, p: ObjId, v: Value) {
-        let Value::Obj(o) = v else {
+        let V::Obj(o) = v.get() else {
             return self.settle(p, State::Fulfilled, v);
         };
         if o == p {
@@ -99,11 +99,11 @@ impl Vm {
 
     /// A promise for any value: itself if it is one.
     pub fn promise_of(&mut self, v: &Value) -> Res<ObjId> {
-        if let Value::Obj(o) = v {
-            if self.as_promise(*o).is_some() {
-                let c = self.get(*o, n::CONSTRUCTOR)?;
+        if let V::Obj(o) = v.get() {
+            if self.as_promise(o).is_some() {
+                let c = self.get(o, n::CONSTRUCTOR)?;
                 if c.obj() == Some(self.intr.promise) {
-                    return Ok(*o);
+                    return Ok(o);
                 }
             }
         }
@@ -142,14 +142,14 @@ impl Vm {
     /// either counts.
     pub fn resolving_functions(&mut self, p: ObjId) -> (Value, Value) {
         fn go(vm: &mut Vm, a: Args) -> Res<Value> {
-            if let Value::Env(e) = vm.data(a, 1) {
+            if let V::Env(e) = (vm.data(a, 1)).get() {
                 let done = &mut vm.heap.env_mut(e).vals[0];
                 if std::mem::replace(done, Value::Bool(true)).truthy() {
                     return Ok(Value::Undefined);
                 }
             }
             let v = vm.arg(a, 0);
-            if let Value::Obj(p) = vm.data(a, 0) {
+            if let V::Obj(p) = (vm.data(a, 0)).get() {
                 if vm.data(a, 2).truthy() {
                     vm.resolve_promise(p, v);
                 } else {
@@ -195,7 +195,7 @@ impl Vm {
             let s = self.show(c);
             return self.type_error(&format!("{s} is not a constructor"));
         }
-        let Value::Obj(c) = *c else { unreachable!() };
+        let V::Obj(c) = c.get() else { unreachable!() };
         let data = vec![Value::Undefined, Value::Undefined];
         let e = self.native(n::EMPTY, 2, executor, data);
         let promise = self.construct(c, &[Value::Obj(e)], c)?;
@@ -228,17 +228,17 @@ impl Vm {
     }
 
     pub fn cap_resolve(&mut self, c: &Capability, v: Value) -> Res<()> {
-        match (&c.resolve, &c.promise) {
-            (Value::Undefined, Value::Obj(p)) => self.resolve_promise(*p, v),
-            (f, _) => drop(self.call(f, &Value::Undefined, &[v])?),
+        match (c.resolve.get(), c.promise.get()) {
+            (V::Undefined, V::Obj(p)) => self.resolve_promise(p, v),
+            _ => drop(self.call(&c.resolve, &Value::Undefined, &[v])?),
         }
         Ok(())
     }
 
     pub fn cap_reject(&mut self, c: &Capability, v: Value) -> Res<()> {
-        match (&c.reject, &c.promise) {
-            (Value::Undefined, Value::Obj(p)) => self.reject_promise(*p, v),
-            (f, _) => drop(self.call(f, &Value::Undefined, &[v])?),
+        match (c.reject.get(), c.promise.get()) {
+            (V::Undefined, V::Obj(p)) => self.reject_promise(p, v),
+            _ => drop(self.call(&c.reject, &Value::Undefined, &[v])?),
         }
         Ok(())
     }
@@ -269,8 +269,8 @@ impl Vm {
                 self.guard(p);
                 self.keep(&v);
                 self.keep(&then);
-                if let (Value::Obj(o), true) = (&v, then.obj() == Some(self.intr.promise_then)) {
-                    if self.plain_promise(*o) {
+                if let (V::Obj(o), true) = (v.get(), then.obj() == Some(self.intr.promise_then)) {
+                    if self.plain_promise(o) {
                         // One promise follows another: no functions needed.
                         let next = Capability {
                             promise: Value::Obj(p),
@@ -282,7 +282,7 @@ impl Vm {
                             err: Value::Undefined,
                             next: Some(next),
                         };
-                        self.on_settled(*o, r);
+                        self.on_settled(o, r);
                         return Ok(());
                     }
                 }
@@ -473,7 +473,7 @@ impl Vm {
 
 fn after_return(vm: &mut Vm, a: Args, ok: bool) -> Res<Value> {
     let v = vm.arg(a, 0);
-    if let Value::Obj(g) = vm.data(a, 0) {
+    if let V::Obj(g) = (vm.data(a, 0)).get() {
         if let Some(x) = vm.gen_state(g) {
             x.draining = false;
         }
@@ -496,9 +496,10 @@ fn return_failed(vm: &mut Vm, a: Args) -> Res<Value> {
 
 fn gen_call(vm: &mut Vm, a: Args, how: u8) -> Res<Value> {
     let p = vm.new_promise();
-    let g = match vm.this(a) {
-        Value::Obj(g) if vm.gen_state(g).is_some() => g,
-        v => {
+    let v = vm.this(a);
+    let g = match v.get() {
+        V::Obj(g) if vm.gen_state(g).is_some() => g,
+        _ => {
             let v = vm.show(&v);
             let e = format!("next method called on incompatible receiver {v}");
             let e = vm.make_error(P::TypeError, &e);
@@ -552,14 +553,14 @@ fn constructor(vm: &mut Vm, a: Args) -> Res<Value> {
 
 /// `this` must be a class of promises.
 fn class(vm: &mut Vm, a: Args, name: &str) -> Res<ObjId> {
-    match vm.this(a) {
-        Value::Obj(c) => Ok(c),
+    match vm.this(a).get() {
+        V::Obj(c) => Ok(c),
         _ => vm.type_error(&format!("Promise.{name} called on non-object")),
     }
 }
 
 fn resolve_with(vm: &mut Vm, c: ObjId, v: Value) -> Res<Value> {
-    if let Value::Obj(o) = v {
+    if let V::Obj(o) = v.get() {
         if vm.as_promise(o).is_some() && vm.get(o, n::CONSTRUCTOR)?.obj() == Some(c) {
             return Ok(v);
         }
@@ -611,8 +612,8 @@ fn promise_try(vm: &mut Vm, a: Args) -> Res<Value> {
 
 fn then(vm: &mut Vm, a: Args) -> Res<Value> {
     let this = vm.this(a);
-    let p = match this {
-        Value::Obj(p) if vm.as_promise(p).is_some() => p,
+    let p = match this.get() {
+        V::Obj(p) if vm.as_promise(p).is_some() => p,
         _ => return vm.wrong_this(a, "Promise.prototype.then"),
     };
     let usual = vm.intr.promise;
@@ -650,7 +651,7 @@ fn finally(vm: &mut Vm, a: Args) -> Res<Value> {
     fn after(vm: &mut Vm, a: Args) -> Res<Value> {
         let (f, c, ok) = (vm.data(a, 0), vm.data(a, 1), vm.data(a, 2));
         let r = vm.call(&f, &Value::Undefined, &[])?;
-        let Value::Obj(c) = c else { unreachable!() };
+        let V::Obj(c) = c.get() else { unreachable!() };
         let p = resolve_with(vm, c, r)?;
         vm.keep(&p);
         let v = vm.arg(a, 0);
@@ -666,7 +667,7 @@ fn finally(vm: &mut Vm, a: Args) -> Res<Value> {
         }
     }
     let this = vm.this(a);
-    let Value::Obj(p) = this else {
+    let V::Obj(p) = this.get() else {
         return vm.type_error("Promise.prototype.finally called on a non-object");
     };
     let usual = vm.intr.promise;
@@ -767,7 +768,7 @@ fn one_less(vm: &mut Vm, env: EnvId, any: bool) -> Res<()> {
     let (results, end) = (vals[1].clone(), vals[2].clone());
     let v = if any {
         let e = vm.make_error(P::AggregateError, "All promises were rejected");
-        if let Value::Obj(o) = e {
+        if let V::Obj(o) = e.get() {
             vm.def(o, n::ERRORS, results, WC);
         }
         e
@@ -779,7 +780,7 @@ fn one_less(vm: &mut Vm, env: EnvId, any: bool) -> Res<()> {
 }
 
 fn one_done(vm: &mut Vm, a: Args) -> Res<Value> {
-    let (Value::Env(done), Value::Env(env)) = (vm.data(a, 0), vm.data(a, 1)) else {
+    let (V::Env(done), V::Env(env)) = ((vm.data(a, 0)).get(), (vm.data(a, 1)).get()) else {
         return Ok(Value::Undefined);
     };
     let done = &mut vm.heap.env_mut(done).vals[0];

@@ -45,18 +45,31 @@ impl Ty {
     fn numeric(self) -> bool {
         matches!(self, Ty::Num | Ty::Int)
     }
-    fn tag(self) -> i32 {
-        match self {
-            Ty::Undef => tag::UNDEFINED,
-            Ty::Null => tag::NULL,
-            Ty::Bool => tag::BOOL,
-            Ty::Num | Ty::Int => tag::NUM,
-            Ty::Obj => tag::OBJ,
-            Ty::Str => tag::STR,
-            Ty::Any => -1,
-        }
-    }
 }
+
+// A value is 8 bytes (see `value.rs`). Its high half says what it is for all
+// but numbers, which are below `HI_OTHER`; those whose payload is a number of
+// 32 bits have their high half exactly as here, and counted ones begin at
+// `HI_STR`. So most checks are one comparison of 32 bits in memory at +4.
+
+/// The size of a value.
+const VS: i32 = 8;
+const fn hi(t: u16) -> i32 {
+    ((t as u32) << 16) as i32
+}
+const HI_OTHER: i32 = hi(tag::OTHER);
+const HI_OBJ: i32 = hi(tag::OBJ);
+const HI_SYM: i32 = hi(tag::SYM);
+const HI_ENV: i32 = hi(tag::ENV);
+const HI_STR: i32 = hi(tag::STR);
+const HI_BIG: i32 = hi(tag::BIG);
+const HI_ACCESSOR: i32 = hi(tag::ACCESSOR);
+/// The low half of those with nothing to hold, whose high half is `HI_OTHER`.
+const LO_UNDEFINED: i32 = bits::UNDEFINED as u32 as i32;
+const LO_NULL: i32 = bits::NULL as u32 as i32;
+const LO_FALSE: i32 = bits::FALSE as u32 as i32;
+const LO_TRUE: i32 = bits::TRUE as u32 as i32;
+const LO_EMPTY: i32 = bits::EMPTY as u32 as i32;
 
 const NO_SHAPE: u32 = u32::MAX;
 const NONE: u8 = u8::MAX;
@@ -82,8 +95,6 @@ struct Rs {
     m: bool,
     /// What is on the stack, current or not, isn't counted (a string).
     clean: bool,
-    /// What is on the stack is marked as a number.
-    tagged: bool,
     /// The home for whole numbers has the address of the object.
     addr: bool,
     plain: u8,
@@ -98,7 +109,6 @@ const ANY: Rs = Rs {
     hg: false,
     m: true,
     clean: false,
-    tagged: false,
     addr: false,
     plain: 0,
     room: 0,
@@ -110,7 +120,6 @@ impl Rs {
     fn idle(self) -> Rs {
         Rs {
             clean: self.clean,
-            tagged: self.tagged,
             ..ANY
         }
     }
@@ -212,7 +221,6 @@ struct Dirty {
     fp: bool,
     home: u8,
     clean: bool,
-    tagged: bool,
 }
 
 /// Functions called from machine code that leave the homes alone.
@@ -299,7 +307,7 @@ const MOST_OPS: usize = 20_000;
 const MOST_NEAR: usize = 4_000;
 
 fn slot(r: R) -> i32 {
-    r as i32 * 16
+    r as i32 * VS
 }
 
 impl<'a> Comp<'a> {
@@ -575,12 +583,12 @@ impl<'a> Comp<'a> {
     pub(super) fn guess(&self, r: R) -> Option<&Value> {
         self.guesses
             .get(r as usize)
-            .filter(|v| !matches!(v, Value::Undefined | Value::Empty))
+            .filter(|v| !matches!(v.get(), V::Undefined | V::Empty))
     }
 
     fn guess_object(&self, r: R) -> Option<&Obj> {
-        match self.guess(r)? {
-            Value::Obj(id) => self.vm.heap.objs.get(id.0 as usize),
+        match (self.guess(r)?).get() {
+            V::Obj(id) => self.vm.heap.objs.get(id.0 as usize),
             _ => None,
         }
     }
@@ -591,10 +599,8 @@ impl<'a> Comp<'a> {
         let v = match op {
             Op::Move { s, .. } => self.guess(s)?,
             Op::Get { o, ic, .. } => {
-                let x = match self.guess(o) {
-                    Some(Value::Str(_)) => {
-                        heap.objs.get(heap.protos.0[P::String as usize].0 as usize)
-                    }
+                let x = match self.guess(o).map(|v| v.get()) {
+                    Some(V::Str(_)) => heap.objs.get(heap.protos.0[P::String as usize].0 as usize),
                     _ => self.guess_object(o),
                 };
                 let shape = self.shapes[o as usize];
@@ -642,16 +648,16 @@ impl<'a> Comp<'a> {
             }
             Op::GetPrivate { o, k, .. } => {
                 let x = self.guess_object(o)?;
-                let Some(Value::Sym(s)) = self.guess(k) else {
+                let Some(V::Sym(s)) = self.guess(k).map(|v| v.get()) else {
                     return None;
                 };
                 x.slots
-                    .get(heap.own_value_place(x.shape, Key::Sym(*s))? as usize)?
+                    .get(heap.own_value_place(x.shape, Key::Sym(s))? as usize)?
             }
             Op::GetAt { o, k, .. } => {
                 let x = self.guess_object(o)?;
-                let i = match self.guess(k) {
-                    Some(Value::Num(i)) => *i as usize,
+                let i = match self.guess(k).map(|v| v.get()) {
+                    Some(V::Num(i)) => i as usize,
                     _ => 0,
                 };
                 x.elems.get(i).or(x.elems.first())?
@@ -819,7 +825,6 @@ impl<'a> Comp<'a> {
                 hg: p.hg && q.hg && ty == Ty::Int,
                 m: p.m && q.m,
                 clean: p.clean && q.clean,
-                tagged: p.tagged && q.tagged,
                 addr: p.addr && q.addr && ty == Ty::Obj,
                 plain: if ty == Ty::Obj { p.plain & q.plain } else { 0 },
                 room: if ty == Ty::Obj { p.room.min(q.room) } else { 0 },
@@ -1054,16 +1059,13 @@ impl<'a> Comp<'a> {
             if want.clean && !has.clean && has.m {
                 // The value itself must be none that is counted.
                 let l = self.leave_at(t, why.at(self.mark(t), r));
-                self.a.cmp_mem_imm(REGS, slot(r), tag::STR);
+                self.a.cmp_mem_imm(REGS, slot(r) + 4, HI_STR);
                 self.a.jump_if(Cond::AboveEq, l);
                 self.st.regs[r as usize].clean = true;
             } else if want.clean && !has.clean {
                 // Nothing may be left that looks as if it were counted.
                 self.scrub(r);
-                self.a.store_imm(tag::UNDEFINED, REGS, slot(r));
-            }
-            if want.tagged && !self.st.regs[r as usize].tagged {
-                self.a.store_imm(tag::NUM, REGS, slot(r));
+                self.store_other(LO_UNDEFINED, REGS, slot(r));
             }
         }
         // Those nobody wants can still be expected to be clean.
@@ -1074,13 +1076,7 @@ impl<'a> Comp<'a> {
             let (want, has) = (to.regs[r], self.st.regs[r]);
             if want.clean && !has.clean {
                 self.scrub(r as R);
-                self.a.store_imm(tag::UNDEFINED, REGS, slot(r as R));
-            }
-            if want.tagged && !has.tagged {
-                if !has.clean && !want.clean {
-                    self.scrub(r as R);
-                }
-                self.a.store_imm(tag::NUM, REGS, slot(r as R));
+                self.store_other(LO_UNDEFINED, REGS, slot(r as R));
             }
         }
         if to.epoch && !self.st.epoch {
@@ -1157,7 +1153,6 @@ impl<'a> Comp<'a> {
             fp: s.hf,
             home: if s.hf { self.fh[i] } else { self.gh[i] },
             clean: s.clean,
-            tagged: s.tagged,
         })
     }
 
@@ -1166,14 +1161,11 @@ impl<'a> Comp<'a> {
         if !d.clean {
             self.drop_at(REGS, slot(d.r));
         }
-        if !d.tagged {
-            self.a.store_imm(tag::NUM, REGS, slot(d.r));
-        }
         if d.fp {
-            self.a.fstore(d.home, REGS, slot(d.r) + 8);
+            self.a.fstore(d.home, REGS, slot(d.r));
         } else {
             self.a.from_int(X1, d.home);
-            self.a.fstore(X1, REGS, slot(d.r) + 8);
+            self.a.fstore(X1, REGS, slot(d.r));
         }
     }
 
@@ -1183,7 +1175,7 @@ impl<'a> Comp<'a> {
         };
         self.put_back(&d);
         let s = &mut self.st.regs[r as usize];
-        (s.m, s.clean, s.tagged) = (true, true, true);
+        (s.m, s.clean) = (true, true);
     }
 
     /// Everything still wanted goes to the stack.
@@ -1213,7 +1205,9 @@ impl<'a> Comp<'a> {
             }
             Stub::Count { at, back, g } => {
                 self.a.bind(at);
-                self.a.count(g, 0, true);
+                self.a.mov(S4, g);
+                self.untag(S4);
+                self.a.count(S4, COUNT_AT, true);
                 self.a.jump(back);
             }
             Stub::Leave { at, info, dirty } => {
@@ -1265,10 +1259,10 @@ impl<'a> Comp<'a> {
                 for (r, was) in st.regs.iter().enumerate() {
                     let r = r as R;
                     if was.hf {
-                        self.a.fload(self.fh[r as usize], REGS, slot(r) + 8);
+                        self.a.fload(self.fh[r as usize], REGS, slot(r));
                     }
                     if was.hg {
-                        self.a.fload(X0, REGS, slot(r) + 8);
+                        self.a.fload(X0, REGS, slot(r));
                         let l = self.out_label;
                         self.a.to_int32(self.gh[r as usize], X0, l);
                     }
@@ -1287,7 +1281,7 @@ impl<'a> Comp<'a> {
             }
             Stub::Grow { at, back, g } => {
                 self.a.bind(at);
-                self.a.add_mem(VM, vm_bytes(), MORE_ROOM as i32 * 16);
+                self.a.add_mem(VM, vm_bytes(), MORE_ROOM as i32 * VS);
                 self.a.mov(S3, g);
                 self.aid(Aid::Grow);
                 self.a.jump(back);
@@ -1366,12 +1360,13 @@ impl<'a> Comp<'a> {
                     if w == Aid::Drop {
                         // Most are used elsewhere too.
                         let last = self.a.label();
-                        self.a.load(Width::W64, S4, S3, 8);
-                        self.a.count(S4, 0, false);
+                        self.a.load(Width::W64, S4, S3, 0);
+                        self.untag(S4);
+                        self.a.count(S4, COUNT_AT, false);
                         self.a.jump_if(Cond::Eq, last);
                         self.a.ret();
                         self.a.bind(last);
-                        self.a.count(S4, 0, true);
+                        self.a.count(S4, COUNT_AT, true);
                     }
                     gs.extend([S0, S1, S2]);
                     fs.extend([X0, X1]);
@@ -1508,7 +1503,7 @@ impl<'a> Comp<'a> {
             self.a.add_mem(VM, vm_frames_len(), -depth);
             self.a.add64_imm(FRAME, FRAME, -depth * FRAME_SIZE);
             if regs {
-                self.a.add64_imm(REGS, REGS, -at * 16);
+                self.a.add64_imm(REGS, REGS, -at * VS);
             }
         }
     }
@@ -1591,12 +1586,74 @@ impl<'a> Comp<'a> {
 
     /// Leave unless the value on the stack is of this kind.
     fn guard(&mut self, r: R, ty: Ty, leave: Label) {
-        self.a.cmp_mem_imm(REGS, slot(r), ty.tag());
-        self.a.jump_if(Cond::Ne, leave);
+        self.jump_unless(REGS, slot(r), ty, leave);
         let s = &mut self.st.regs[r as usize];
         s.ty = ty;
         s.clean = ty != Ty::Str;
-        s.tagged = ty == Ty::Num;
+    }
+
+    /// Jump unless the value at an address is of this kind. Changes no
+    /// register.
+    fn jump_unless(&mut self, b: G, off: i32, ty: Ty, l: Label) {
+        let hi = off + 4;
+        match ty {
+            Ty::Num | Ty::Int => {
+                self.a.cmp_mem_imm(b, hi, HI_OTHER);
+                self.a.jump_if(Cond::AboveEq, l);
+            }
+            Ty::Obj => {
+                self.a.cmp_mem_imm(b, hi, HI_OBJ);
+                self.a.jump_if(Cond::Ne, l);
+            }
+            Ty::Str => {
+                self.a.cmp_mem_imm(b, hi, HI_STR);
+                self.a.jump_if(Cond::Below, l);
+                self.a.cmp_mem_imm(b, hi, HI_BIG);
+                self.a.jump_if(Cond::AboveEq, l);
+            }
+            Ty::Undef | Ty::Null => {
+                self.a.cmp_mem_imm(b, hi, HI_OTHER);
+                self.a.jump_if(Cond::Ne, l);
+                let lo = if ty == Ty::Undef {
+                    LO_UNDEFINED
+                } else {
+                    LO_NULL
+                };
+                self.a.cmp_mem_imm(b, off, lo);
+                self.a.jump_if(Cond::Ne, l);
+            }
+            Ty::Bool => {
+                self.a.cmp_mem_imm(b, hi, HI_OTHER);
+                self.a.jump_if(Cond::Ne, l);
+                self.a.cmp_mem_imm(b, off, LO_FALSE);
+                self.a.jump_if(Cond::Below, l);
+                self.a.cmp_mem_imm(b, off, LO_TRUE);
+                self.a.jump_if(Cond::Above, l);
+            }
+            Ty::Any => {}
+        }
+    }
+
+    /// Jump if the value at an address is the empty one. Changes no register.
+    fn jump_if_empty(&mut self, b: G, off: i32, l: Label) {
+        let not = self.a.label();
+        self.a.cmp_mem_imm(b, off, LO_EMPTY);
+        self.a.jump_if(Cond::Ne, not);
+        self.a.cmp_mem_imm(b, off + 4, HI_OTHER);
+        self.a.jump_if(Cond::Eq, l);
+        self.a.bind(not);
+    }
+
+    /// Write one of those with nothing to hold.
+    fn store_other(&mut self, lo: i32, b: G, off: i32) {
+        self.a.store32_imm(lo, b, off);
+        self.a.store32_imm(HI_OTHER, b, off + 4);
+    }
+
+    /// Only the address in a counted value in `g`.
+    fn untag(&mut self, g: G) {
+        self.a.shl64(g, 16);
+        self.a.shr64(g, 16);
     }
 
     /// Let go of a counted value on the stack, if there is one.
@@ -1607,7 +1664,7 @@ impl<'a> Comp<'a> {
 
     fn drop_at(&mut self, b: G, off: i32) {
         let (at, back) = (self.a.label(), self.a.label());
-        self.a.cmp_mem_imm(b, off, tag::STR);
+        self.a.cmp_mem_imm(b, off + 4, HI_STR);
         self.a.jump_if(Cond::AboveEq, at);
         self.a.bind(back);
         self.stubs.push(Stub::Drop { at, back, b, off });
@@ -1631,7 +1688,7 @@ impl<'a> Comp<'a> {
         if s.hg {
             self.a.from_int(d, self.gh[i]);
         } else {
-            self.a.fload(d, REGS, slot(r) + 8);
+            self.a.fload(d, REGS, slot(r));
         }
         self.st.regs[i].hf = home != NONE;
         d
@@ -1650,7 +1707,7 @@ impl<'a> Comp<'a> {
         if s.hg {
             self.a.from_int(x, self.gh[i]);
         } else {
-            self.a.fload(x, REGS, slot(r) + 8);
+            self.a.fload(x, REGS, slot(r));
         }
         x
     }
@@ -1669,7 +1726,7 @@ impl<'a> Comp<'a> {
         let f = if s.hf {
             self.fh[i]
         } else {
-            self.a.fload(X1, REGS, slot(r) + 8);
+            self.a.fload(X1, REGS, slot(r));
             X1
         };
         let l = self.out_label;
@@ -1686,7 +1743,7 @@ impl<'a> Comp<'a> {
         let f = if self.st.regs[i].hf {
             self.fh[i]
         } else {
-            self.a.fload(X0, REGS, slot(r) + 8);
+            self.a.fload(X0, REGS, slot(r));
             X0
         };
         self.a.to_int_exact(d, f, leave);
@@ -1761,11 +1818,8 @@ impl<'a> Comp<'a> {
             if !old.clean {
                 self.scrub(d);
             }
-            if !old.tagged {
-                self.a.store_imm(tag::NUM, REGS, slot(d));
-            }
-            self.a.fstore(f, REGS, slot(d) + 8);
-            (s.hf, s.m, s.clean, s.tagged) = (false, true, true, true);
+            self.a.fstore(f, REGS, slot(d));
+            (s.hf, s.m, s.clean) = (false, true, true);
         }
         self.st.regs[i] = s;
     }
@@ -1807,53 +1861,75 @@ impl<'a> Comp<'a> {
         self.st.regs[d as usize] = Rs {
             ty,
             clean: !matches!(ty, Ty::Any | Ty::Str),
-            tagged: ty.numeric(),
             ..ANY
         };
     }
 
-    /// `d` is a value with nothing to it but its kind.
+    /// `d` is `undefined` or `null`.
     fn have_tag(&mut self, d: R, ty: Ty) {
         if !self.st.regs[d as usize].clean {
             self.scrub(d);
         }
-        self.a.store_imm(ty.tag(), REGS, slot(d));
+        let lo = match ty {
+            Ty::Null => LO_NULL,
+            _ => LO_UNDEFINED,
+        };
+        self.store_other(lo, REGS, slot(d));
         self.have(d, ty);
     }
 
     /// `d` is this very object.
     fn have_object(&mut self, d: R, id: u32) {
-        self.have_tag(d, Ty::Obj);
-        self.a.imm(S0, id as u64);
-        self.a.store(Width::W64, S0, REGS, slot(d) + 8);
+        if !self.st.regs[d as usize].clean {
+            self.scrub(d);
+        }
+        self.a.store32_imm(id as i32, REGS, slot(d));
+        self.a.store32_imm(HI_OBJ, REGS, slot(d) + 4);
+        self.have(d, Ty::Obj);
     }
 
-    /// `d` is the truth value in `g` (all 64 bits), which isn't S3 or S4.
+    /// `d` is the object whose number is in `g` (the low 32 bits).
+    fn have_object_in(&mut self, d: R, g: G) {
+        if !self.st.regs[d as usize].clean {
+            self.scrub(d);
+        }
+        self.a.store(Width::W32, g, REGS, slot(d));
+        self.a.store32_imm(HI_OBJ, REGS, slot(d) + 4);
+        self.have(d, Ty::Obj);
+    }
+
+    /// `d` is the truth value in `g` (0 or 1, all 64 bits), which isn't S3
+    /// or S4. Uses S3.
     fn have_bool(&mut self, d: R, g: G) {
-        self.have_tag(d, Ty::Bool);
-        self.a.store(Width::W64, g, REGS, slot(d) + 8);
+        if !self.st.regs[d as usize].clean {
+            self.scrub(d);
+        }
+        self.a.op32_imm(Alu::Or, S3, g, LO_FALSE);
+        self.a.store(Width::W32, S3, REGS, slot(d));
+        self.a.store32_imm(HI_OTHER, REGS, slot(d) + 4);
+        self.have(d, Ty::Bool);
     }
 
     /// Copy the value at an address to `d`. `b` isn't S0, S1, S3 or S4.
     fn copy_to(&mut self, d: R, b: G, off: i32) {
         self.a.load(Width::W64, S0, b, off);
-        self.a.load(Width::W64, S1, b, off + 8);
         self.count_up();
         if !self.st.regs[d as usize].clean {
             self.scrub(d);
         }
         self.a.store(Width::W64, S0, REGS, slot(d));
-        self.a.store(Width::W64, S1, REGS, slot(d) + 8);
         self.have(d, Ty::Any);
     }
 
-    /// The value in S0 and S1 is used once more.
+    /// The value in S0 is used once more. Uses S1.
     fn count_up(&mut self) {
         let (at, back) = (self.a.label(), self.a.label());
-        self.a.cmp32_imm(S0, tag::STR);
+        self.a.mov(S1, S0);
+        self.a.shr64(S1, 48);
+        self.a.cmp32_imm(S1, tag::STR as i32);
         self.a.jump_if(Cond::AboveEq, at);
         self.a.bind(back);
-        self.stubs.push(Stub::Count { at, back, g: S1 });
+        self.stubs.push(Stub::Count { at, back, g: S0 });
     }
 
     /// The value at an address goes to `d`, straight to its home if it will
@@ -1864,20 +1940,24 @@ impl<'a> Comp<'a> {
             return self.copy_to(d, b, off);
         }
         let l = self.leave(What::Guess);
-        self.a.cmp_mem_imm(b, off, ty.tag());
-        self.a.jump_if(Cond::Ne, l);
+        self.jump_unless(b, off, ty, l);
         if ty == Ty::Num {
             let f = self.float_for(d);
-            self.a.fload(f, b, off + 8);
+            self.a.fload(f, b, off);
             self.have_float(d, f);
             return;
         }
-        self.a.load(Width::W64, S1, b, off + 8);
+        self.a.load(Width::W64, S1, b, off);
         if ty == Ty::Str {
-            self.a.count(S1, 0, true);
+            self.a.mov(S0, S1);
+            self.untag(S0);
+            self.a.count(S0, COUNT_AT, true);
         }
-        self.have_tag(d, ty);
-        self.a.store(Width::W64, S1, REGS, slot(d) + 8);
+        if !self.st.regs[d as usize].clean {
+            self.scrub(d);
+        }
+        self.a.store(Width::W64, S1, REGS, slot(d));
+        self.have(d, ty);
     }
 
     /// The kind of value that `d` is about to get, if there is one to expect.
@@ -1885,11 +1965,11 @@ impl<'a> Comp<'a> {
         if self.hint(pc, GENERAL) {
             return Ty::Any;
         }
-        match self.expected {
-            Some(Value::Num(_)) => Ty::Num,
-            Some(Value::Obj(_)) => Ty::Obj,
-            Some(Value::Str(_)) => Ty::Str,
-            None | Some(Value::Undefined | Value::Empty) if self.used_as_number(pc, d) => Ty::Num,
+        match self.expected.as_ref().map(|v| v.get()) {
+            Some(V::Num(_)) => Ty::Num,
+            Some(V::Obj(_)) => Ty::Obj,
+            Some(V::Str(_)) => Ty::Str,
+            None | Some(V::Undefined | V::Empty) if self.used_as_number(pc, d) => Ty::Num,
             _ => Ty::Any,
         }
     }
@@ -1944,32 +2024,32 @@ impl<'a> Comp<'a> {
                 if old {
                     self.drop_at(b, off);
                 }
-                self.a.store_imm(tag::NUM, b, off);
-                self.a.fstore(f, b, off + 8);
+                self.a.fstore(f, b, off);
             }
             Ty::Undef | Ty::Null => {
                 if old {
                     self.drop_at(b, off);
                 }
-                self.a.store_imm(ty.tag(), b, off);
+                let lo = if ty == Ty::Undef {
+                    LO_UNDEFINED
+                } else {
+                    LO_NULL
+                };
+                self.store_other(lo, b, off);
             }
             _ => {
-                self.a.load(Width::W64, S1, REGS, slot(s) + 8);
+                self.a.load(Width::W64, S0, REGS, slot(s));
                 if ty == Ty::Any {
-                    self.a.load(Width::W64, S0, REGS, slot(s));
                     self.count_up();
                 } else if ty == Ty::Str {
-                    self.a.count(S1, 0, true);
+                    self.a.mov(S1, S0);
+                    self.untag(S1);
+                    self.a.count(S1, COUNT_AT, true);
                 }
                 if old {
                     self.drop_at(b, off);
                 }
-                if ty == Ty::Any {
-                    self.a.store(Width::W64, S0, b, off);
-                } else {
-                    self.a.store_imm(ty.tag(), b, off);
-                }
-                self.a.store(Width::W64, S1, b, off + 8);
+                self.a.store(Width::W64, S0, b, off);
             }
         }
     }
@@ -2035,7 +2115,7 @@ impl<'a> Comp<'a> {
         if array {
             self.a.store32_imm(KIND_ARRAY as i32, S2, OBJ_KIND);
         }
-        let weight = OBJ_WEIGHT + room as usize * 16;
+        let weight = OBJ_WEIGHT + room as usize * VS as usize;
         self.a.add_mem(VM, vm_bytes(), weight as i32);
     }
 
@@ -2079,10 +2159,10 @@ impl<'a> Comp<'a> {
             self.a.load(Width::W64, S2, S2, env_vals());
         }
         for i in 0..total {
-            let tag = if i < vars { tag::UNDEFINED } else { tag::EMPTY };
-            self.a.store_imm(tag, S2, i * 16);
+            let lo = if i < vars { LO_UNDEFINED } else { LO_EMPTY };
+            self.store_other(lo, S2, i * VS);
         }
-        let weight = std::mem::size_of::<Env>() as i32 + total * 16;
+        let weight = std::mem::size_of::<Env>() as i32 + total * VS;
         self.a.add_mem(VM, vm_bytes(), weight);
         self.a.bind(back);
         self.aside(none, back, pc, &[]);
@@ -2093,7 +2173,7 @@ impl<'a> Comp<'a> {
     fn vacate(&mut self, d: R) {
         if !self.st.regs[d as usize].clean {
             self.scrub(d);
-            self.a.store_imm(tag::UNDEFINED, REGS, slot(d));
+            self.store_other(LO_UNDEFINED, REGS, slot(d));
         }
     }
 
@@ -2119,8 +2199,8 @@ impl<'a> Comp<'a> {
         }
         let (none, back) = (self.a.label(), self.a.label());
         self.take(shape, room, array, none);
-        self.a.store_imm(tag::OBJ, REGS, slot(d));
-        self.a.store(Width::W64, S1, REGS, slot(d) + 8);
+        self.a.store(Width::W32, S1, REGS, slot(d));
+        self.a.store32_imm(HI_OBJ, REGS, slot(d) + 4);
         self.a.bind(back);
         self.aside(none, back, pc, &[]);
         for s in &mut self.st.regs {
@@ -2149,7 +2229,7 @@ impl<'a> Comp<'a> {
         self.a.add64_imm(S1, S0, 1);
         self.a.store(Width::W64, S1, g, obj_elems_len());
         self.a.load(Width::W64, S1, g, obj_elems());
-        self.a.index(S2, S1, S0, 4);
+        self.a.index(S2, S1, S0, 3);
         self.store_to(s, S2, 0, false);
         self.a.bind(back);
         self.aside(full, back, pc, &[s]);
@@ -2165,13 +2245,13 @@ impl<'a> Comp<'a> {
         let (none, done) = (self.a.label(), self.a.label());
         self.a.cmp32_imm(S2, 0);
         self.a.jump_if(Cond::Eq, none);
-        self.a.store_imm(tag::OBJ, REGS, slot(d));
         // The upper half is the number.
         self.a.shr64(S2, 32);
-        self.a.store(Width::W64, S2, REGS, slot(d) + 8);
+        self.a.store(Width::W32, S2, REGS, slot(d));
+        self.a.store32_imm(HI_OBJ, REGS, slot(d) + 4);
         self.a.jump(done);
         self.a.bind(none);
-        self.a.store_imm(tag::UNDEFINED, REGS, slot(d));
+        self.store_other(LO_UNDEFINED, REGS, slot(d));
         self.a.bind(done);
         self.have(d, Ty::Any);
         self.st.regs[d as usize].clean = true;
@@ -2197,7 +2277,7 @@ impl<'a> Comp<'a> {
     }
 
     fn address(&mut self, r: R, d: G) {
-        self.a.load(Width::W32, d, REGS, slot(r) + 8);
+        self.a.load(Width::W32, d, REGS, slot(r));
         self.a.load(Width::W64, S3, VM, vm_objs());
         self.a.object(d, S3, d);
     }
@@ -2347,7 +2427,7 @@ impl<'a> Comp<'a> {
             self.a.label(),
         );
         let g = if self.is_mixed(pc, o) {
-            self.a.cmp_mem_imm(REGS, slot(o), tag::OBJ);
+            self.a.cmp_mem_imm(REGS, slot(o) + 4, HI_OBJ);
             self.a.jump_if(Cond::Ne, other);
             self.address(o, S2);
             S2
@@ -2378,9 +2458,9 @@ impl<'a> Comp<'a> {
         self.a.bind(own);
         self.a.load(Width::W64, S3, g, obj_slots());
         self.a.bind(found);
-        self.a.index(S2, S3, S1, 4);
-        self.a.cmp_mem_imm(S2, 0, tag::ACCESSOR);
-        self.a.jump_if(Cond::Eq, other);
+        self.a.index(S2, S3, S1, 3);
+        self.a.cmp_mem_imm(S2, 4, HI_ACCESSOR);
+        self.a.jump_if(Cond::AboveEq, other);
         self.aside(other, back, pc, &[]);
         self.copy_to(d, S2, 0);
         self.a.bind(back);
@@ -2400,9 +2480,9 @@ impl<'a> Comp<'a> {
     /// shape that the one at `g` has: in S3. If nothing is, to `other`.
     /// Uses S0, S1 and S4.
     fn private_memo(&mut self, g: G, k: R, list: i32, other: Label) {
-        self.a.cmp_mem_imm(REGS, slot(k), tag::SYM);
+        self.a.cmp_mem_imm(REGS, slot(k) + 4, HI_SYM);
         self.a.jump_if(Cond::Ne, other);
-        self.a.load(Width::W32, S1, REGS, slot(k) + 8);
+        self.a.load(Width::W32, S1, REGS, slot(k));
         self.a.op32_imm(Alu::Or, S1, S1, PRIVATE as i32);
         self.a.load(Width::W32, S0, g, OBJ_SHAPE);
         self.a.op32_imm(Alu::Mul, S4, S1, MEMO_KEY as i32);
@@ -2426,7 +2506,7 @@ impl<'a> Comp<'a> {
         if self.hint(pc, MANY) {
             return None;
         }
-        let Some(Value::Sym(s)) = self.guess(k) else {
+        let Some(V::Sym(s)) = self.guess(k).map(|v| v.get()) else {
             return None;
         };
         let known = self.st.regs[o as usize].shape;
@@ -2434,7 +2514,7 @@ impl<'a> Comp<'a> {
             NO_SHAPE => self.guess_object(o)?.shape,
             _ => known,
         };
-        let slot = self.vm.heap.own_value_place(shape, Key::Sym(*s))?;
+        let slot = self.vm.heap.own_value_place(shape, Key::Sym(s))?;
         Some((s.0, shape, slot))
     }
 
@@ -2442,9 +2522,9 @@ impl<'a> Comp<'a> {
     /// object is in `S2` then.
     fn private_guard(&mut self, o: R, k: R, sym: u32, shape: u32) -> G {
         let l = self.leave(What::Shape);
-        self.a.cmp_mem_imm(REGS, slot(k), tag::SYM);
+        self.a.cmp_mem_imm(REGS, slot(k) + 4, HI_SYM);
         self.a.jump_if(Cond::Ne, l);
-        self.a.cmp_mem_imm(REGS, slot(k) + 8, sym as i32);
+        self.a.cmp_mem_imm(REGS, slot(k), sym as i32);
         self.a.jump_if(Cond::Ne, l);
         let g = self.object_of(o, S2);
         if self.st.regs[o as usize].shape != shape {
@@ -2478,9 +2558,9 @@ impl<'a> Comp<'a> {
         self.a
             .load(Width::W32, S1, S3, offset_of!(Memo, slot) as i32);
         self.a.load(Width::W64, S3, g, obj_slots());
-        self.a.index(S2, S3, S1, 4);
-        self.a.cmp_mem_imm(S2, 0, tag::ACCESSOR);
-        self.a.jump_if(Cond::Eq, other);
+        self.a.index(S2, S3, S1, 3);
+        self.a.cmp_mem_imm(S2, 4, HI_ACCESSOR);
+        self.a.jump_if(Cond::AboveEq, other);
         self.aside(other, back, pc, &[]);
         self.copy_to(d, S2, 0);
         self.a.bind(back);
@@ -2504,7 +2584,7 @@ impl<'a> Comp<'a> {
             let g = self.private_guard(o, k, sym, shape);
             self.note(g, Some(o), s);
             self.a.load(Width::W64, S3, g, obj_slots());
-            self.a.add64_imm(S2, S3, at as i32 * 16);
+            self.a.add64_imm(S2, S3, at as i32 * VS);
             self.store_to(s, S2, 0, true);
             return;
         }
@@ -2531,11 +2611,11 @@ impl<'a> Comp<'a> {
             self.a.load(Width::W64, S4, g, obj_slots());
             self.a.add64_imm(S0, S3, 1);
             self.a.store(Width::W64, S0, g, obj_slots_len());
-            self.a.index(S2, S4, S3, 4);
+            self.a.index(S2, S4, S3, 3);
             self.store_to(s, S2, 0, false);
         } else {
             self.a.load(Width::W64, S3, g, obj_slots());
-            self.a.index(S2, S3, S1, 4);
+            self.a.index(S2, S3, S1, 3);
             self.store_to(s, S2, 0, true);
         }
         self.aside(other, back, pc, &[o, k, s]);
@@ -2552,7 +2632,7 @@ impl<'a> Comp<'a> {
     /// The name of the kind of value it is.
     fn type_of(&mut self, d: R, s: R) {
         use crate::names as n;
-        let name = |c: &Self, a: crate::string::Atom| text_address(c.vm.heap.atoms.str(a));
+        let name = |c: &Self, a: crate::string::Atom| text_value(c.vm.heap.atoms.str(a));
         let done = self.a.label();
         let one = match self.ty(s) {
             Ty::Undef => Some(n::N_UNDEFINED),
@@ -2568,29 +2648,41 @@ impl<'a> Comp<'a> {
         } else {
             let object = self.a.label();
             if self.ty(s) == Ty::Any {
-                self.a.load(Width::W32, S0, REGS, slot(s));
-                self.a.cmp32_imm(S0, tag::OBJ);
+                self.a.load(Width::U16, S0, REGS, slot(s) + 6);
+                self.a.cmp32_imm(S0, tag::OBJ as i32);
                 self.a.jump_if(Cond::Eq, object);
+                let v = name(self, n::NUMBER);
+                self.a.imm(S1, v);
+                self.a.cmp32_imm(S0, tag::OTHER as i32);
+                self.a.jump_if(Cond::Below, done);
                 for (t, a) in [
                     (tag::STR, n::STRING),
-                    (tag::NUM, n::NUMBER),
-                    (tag::UNDEFINED, n::N_UNDEFINED),
-                    (tag::EMPTY, n::N_UNDEFINED),
-                    (tag::BOOL, n::BOOLEAN),
-                    (tag::NULL, n::OBJECT),
                     (tag::SYM, n::SYMBOL),
+                    (tag::BIG, n::BIGINT),
                 ] {
                     let v = name(self, a);
                     self.a.imm(S1, v);
-                    self.a.cmp32_imm(S0, t);
+                    self.a.cmp32_imm(S0, t as i32);
                     self.a.jump_if(Cond::Eq, done);
                 }
-                let v = name(self, n::BIGINT);
+                // The others: by the low half.
+                self.a.load(Width::W32, S0, REGS, slot(s));
+                for (lo, a) in [
+                    (LO_UNDEFINED, n::N_UNDEFINED),
+                    (LO_EMPTY, n::N_UNDEFINED),
+                    (LO_NULL, n::OBJECT),
+                ] {
+                    let v = name(self, a);
+                    self.a.imm(S1, v);
+                    self.a.cmp32_imm(S0, lo);
+                    self.a.jump_if(Cond::Eq, done);
+                }
+                let v = name(self, n::BOOLEAN);
                 self.a.imm(S1, v);
                 self.a.jump(done);
             }
             self.a.bind(object);
-            self.a.load(Width::W32, S2, REGS, slot(s) + 8);
+            self.a.load(Width::W32, S2, REGS, slot(s));
             self.a.load(Width::W64, S3, VM, vm_objs());
             self.a.object(S2, S3, S2);
             self.a.load(Width::U16, S0, S2, OBJ_FLAGS);
@@ -2603,14 +2695,19 @@ impl<'a> Comp<'a> {
         }
         self.a.bind(done);
         // The names stay as long as the engine does.
-        self.a.count(S1, 0, true);
-        self.have_tag(d, Ty::Str);
-        self.a.store(Width::W64, S1, REGS, slot(d) + 8);
+        self.a.mov(S0, S1);
+        self.untag(S0);
+        self.a.count(S0, COUNT_AT, true);
+        if !self.st.regs[d as usize].clean {
+            self.scrub(d);
+        }
+        self.a.store(Width::W64, S1, REGS, slot(d));
+        self.have(d, Ty::Str);
     }
 
     /// `new Array()`, if that is what is called.
     fn new_list(&mut self, pc: usize, d: R, b: R, n: u8) -> bool {
-        let Some(Value::Obj(id)) = self.guess(b) else {
+        let Some(V::Obj(id)) = self.guess(b).map(|v| v.get()) else {
             return false;
         };
         let id = id.0;
@@ -2629,10 +2726,9 @@ impl<'a> Comp<'a> {
     /// Whether an object is one of those that a function makes, if that is
     /// known.
     fn instance(&mut self, pc: usize, d: R, a: R, b: R) -> bool {
-        let Some(Value::Obj(f)) = self.guess(b) else {
+        let Some(V::Obj(f)) = self.guess(b).map(|v| v.get()) else {
             return false;
         };
-        let f = *f;
         let x = self.vm.heap.obj(f);
         let m = match &x.kind {
             Kind::Function(c) if c.made.of == x.shape && c.made.direct => c.made,
@@ -2653,10 +2749,10 @@ impl<'a> Comp<'a> {
             self.a.label(),
         );
         if self.ty(a) != Ty::Obj {
-            self.a.cmp_mem_imm(REGS, slot(a), tag::OBJ);
+            self.a.cmp_mem_imm(REGS, slot(a) + 4, HI_OBJ);
             self.a.jump_if(Cond::Ne, no);
         }
-        self.a.load(Width::W32, S0, REGS, slot(a) + 8);
+        self.a.load(Width::W32, S0, REGS, slot(a));
         self.a.load(Width::W64, S3, VM, vm_objs());
         self.a.load(Width::W64, S4, VM, vm_shape_protos());
         self.a.bind(up);
@@ -2709,7 +2805,7 @@ impl<'a> Comp<'a> {
         self.a.load(Width::W64, S1, g, obj_elems());
         // The new length, for later.
         self.a.store(Width::W64, S0, VM, jit_spare());
-        self.a.index(S2, S1, S0, 4);
+        self.a.index(S2, S1, S0, 3);
         self.aside(other, back, pc, &[r + 1]);
         self.store_to(r + 1, S2, 0, false);
         self.a.load(Width::W32, S0, VM, jit_spare());
@@ -2737,19 +2833,16 @@ impl<'a> Comp<'a> {
         self.a.jump_if(Cond::Eq, other);
         self.a.add64_imm(S0, S0, -1);
         self.a.load(Width::W64, S3, g, obj_elems());
-        self.a.index(S1, S3, S0, 4);
-        self.a.cmp_mem_imm(S1, 0, tag::EMPTY);
-        self.a.jump_if(Cond::Eq, other);
+        self.a.index(S1, S3, S0, 3);
+        self.jump_if_empty(S1, 0, other);
         self.a.store(Width::W64, S0, g, obj_elems_len());
         self.aside(other, back, pc, &[]);
         // It moves, so nobody has to count.
         self.a.load(Width::W64, S0, S1, 0);
-        self.a.load(Width::W64, S1, S1, 8);
         if !self.st.regs[d as usize].clean {
             self.scrub(d);
         }
         self.a.store(Width::W64, S0, REGS, slot(d));
-        self.a.store(Width::W64, S1, REGS, slot(d) + 8);
         self.a.bind(back);
         self.settled(d, Ty::Any);
     }
@@ -2784,8 +2877,7 @@ impl<'a> Comp<'a> {
         if !self.st.regs[d as usize].clean {
             self.scrub(d);
         }
-        self.a.store_imm(tag::NUM, REGS, slot(d));
-        self.a.fstore(f, REGS, slot(d) + 8);
+        self.a.fstore(f, REGS, slot(d));
     }
 
     /// Put the address of the property that `c` tells of in S2. `g` is the
@@ -2802,7 +2894,7 @@ impl<'a> Comp<'a> {
             self.a.load(Width::W64, S2, S2, obj_slots());
         }
         if c.slot > 0 {
-            self.a.add64_imm(S2, S2, c.slot as i32 * 16);
+            self.a.add64_imm(S2, S2, c.slot as i32 * VS);
         }
     }
 
@@ -2843,7 +2935,7 @@ impl<'a> Comp<'a> {
             if c.holder == OWN {
                 self.st.regs[o as usize].shape = c.shape;
                 self.a.load(Width::W64, S2, g, obj_slots());
-                self.store_to(s, S2, c.slot as i32 * 16, true);
+                self.store_to(s, S2, c.slot as i32 * VS, true);
             } else {
                 self.add_property(g, o, s, &c, true);
                 self.st.regs[o as usize].shape = c.slot;
@@ -2868,7 +2960,7 @@ impl<'a> Comp<'a> {
             let epoch = self.st.epoch;
             if c.holder == OWN {
                 self.a.load(Width::W64, S2, g, obj_slots());
-                self.store_to(s, S2, c.slot as i32 * 16, true);
+                self.store_to(s, S2, c.slot as i32 * VS, true);
             } else {
                 self.add_property(g, o, s, c, true);
                 added = true;
@@ -2904,7 +2996,7 @@ impl<'a> Comp<'a> {
         self.a.cmp32_imm(S0, OWN as i32);
         self.a.jump_if(Cond::Ne, add);
         self.a.load(Width::W64, S3, g, obj_slots());
-        self.a.index(S2, S3, S1, 4);
+        self.a.index(S2, S3, S1, 3);
         self.store_to(s, S2, 0, true);
         self.a.jump(back);
         self.a.bind(add);
@@ -2923,7 +3015,7 @@ impl<'a> Comp<'a> {
         self.a.load(Width::W64, S4, g, obj_slots());
         self.a.add64_imm(S0, S3, 1);
         self.a.store(Width::W64, S0, g, obj_slots_len());
-        self.a.index(S2, S4, S3, 4);
+        self.a.index(S2, S4, S3, 3);
         self.store_to(s, S2, 0, false);
         self.aside(other, back, pc, &[o, s]);
         self.a.bind(back);
@@ -2988,7 +3080,7 @@ impl<'a> Comp<'a> {
         self.a.store_imm(n + 1, g, obj_slots_len());
         self.a.store32_imm(c.slot as i32, g, OBJ_SHAPE);
         self.a.load(Width::W64, S2, g, obj_slots());
-        self.store_to(s, S2, n * 16, false);
+        self.store_to(s, S2, n * VS, false);
         self.forget_shapes();
     }
 
@@ -3014,10 +3106,9 @@ impl<'a> Comp<'a> {
         self.a.cmp32(i, S0);
         self.a.jump_if(Cond::AboveEq, l);
         self.a.load(Width::W64, S3, g, obj_elems());
-        self.a.index(S2, S3, i, 4);
+        self.a.index(S2, S3, i, 3);
         if other.is_some() || write {
-            self.a.cmp_mem_imm(S2, 0, tag::EMPTY);
-            self.a.jump_if(Cond::Eq, l);
+            self.jump_if_empty(S2, 0, l);
         }
     }
 
@@ -3085,7 +3176,7 @@ impl<'a> Comp<'a> {
             let there = self
                 .guess(o)
                 .or(self.peek.get(o as usize).filter(|_| first));
-            let Some(Value::Obj(id)) = there else {
+            let Some(V::Obj(id)) = there.map(|v| v.get()) else {
                 return None;
             };
             match &self.vm.heap.objs.get(id.0 as usize)?.kind {
@@ -3098,8 +3189,8 @@ impl<'a> Comp<'a> {
 
     fn get_at(&mut self, pc: usize, d: R, o: R, k: R) {
         let array = self.maybe(o, Ty::Obj) && self.maybe(k, Ty::Num);
-        let words = matches!(self.guess(o), Some(Value::Str(_)))
-            || matches!(self.guess(k), Some(Value::Str(_)));
+        let words = matches!(self.guess(o).map(|v| v.get()), Some(V::Str(_)))
+            || matches!(self.guess(k).map(|v| v.get()), Some(V::Str(_)));
         if self.hint(pc, LONG) || !(array || self.hint(pc, TEXT)) {
             return self.heavy(pc);
         }
@@ -3136,8 +3227,19 @@ impl<'a> Comp<'a> {
             }
             let f = self.float_for(d);
             match e {
-                Elem::F32 => self.a.fload32(f, S2, 0),
-                Elem::F64 => self.a.fload(f, S2, 0),
+                Elem::F32 | Elem::F64 => {
+                    if e == Elem::F32 {
+                        self.a.fload32(f, S2, 0);
+                    } else {
+                        self.a.fload(f, S2, 0);
+                    }
+                    // Any bits may be there: a NaN becomes the one, as a value
+                    // can't hold the others (see `value.rs`).
+                    let fine = self.a.label();
+                    self.a.fjump(Rel::Eq, f, f, fine);
+                    self.a.fimm(f, f64::NAN);
+                    self.a.bind(fine);
+                }
                 _ => {
                     self.a.load(Width::W32, S0, S2, 0);
                     self.a.from_uint(f, S0);
@@ -3149,8 +3251,7 @@ impl<'a> Comp<'a> {
         self.element(o, k, None, None);
         if self.probably(pc, d) == Ty::Any {
             let l = self.leave(What::Element);
-            self.a.cmp_mem_imm(S2, 0, tag::EMPTY);
-            self.a.jump_if(Cond::Eq, l);
+            self.jump_if_empty(S2, 0, l);
         }
         self.fetch(pc, d, S2, 0);
     }
@@ -3234,7 +3335,7 @@ impl<'a> Comp<'a> {
                 self.note_scope(S2, s);
             }
             self.a.load(Width::W64, S2, S2, env_vals());
-            return n as i32 * 16;
+            return n as i32 * VS;
         }
         self.a.load(Width::W32, S2, FRAME, frame_env());
         self.a.load(Width::W64, S1, VM, vm_envs());
@@ -3247,7 +3348,7 @@ impl<'a> Comp<'a> {
             self.note_scope(S2, s);
         }
         self.a.load(Width::W64, S2, S2, env_vals());
-        n as i32 * 16
+        n as i32 * VS
     }
 
     /// The address of a global variable in S2, if it is known where it is.
@@ -3277,7 +3378,7 @@ impl<'a> Comp<'a> {
         }
         self.a.load(Width::W64, S2, S2, obj_slots());
         if c.slot > 0 {
-            self.a.add64_imm(S2, S2, c.slot as i32 * 16);
+            self.a.add64_imm(S2, S2, c.slot as i32 * VS);
         }
         true
     }
@@ -3311,7 +3412,7 @@ impl Comp<'_> {
             self.a.jump_if(Cond::AboveEq, done);
             let r = p as R;
             self.drop_at(REGS, slot(r));
-            self.a.store_imm(tag::UNDEFINED, REGS, slot(r));
+            self.store_other(LO_UNDEFINED, REGS, slot(r));
         }
         self.a.bind(done);
         self.a.bind(go);
@@ -3348,8 +3449,11 @@ impl Comp<'_> {
             Undef { d } => self.have_tag(d, Ty::Undef),
             Null { d } => self.have_tag(d, Ty::Null),
             Bool { d, v } => {
-                self.have_tag(d, Ty::Bool);
-                self.a.store_imm(v as i32, REGS, slot(d) + 8);
+                if !self.st.regs[d as usize].clean {
+                    self.scrub(d);
+                }
+                self.store_other(LO_FALSE + v as i32, REGS, slot(d));
+                self.have(d, Ty::Bool);
             }
             Clear { a, b } => {
                 for r in a..b {
@@ -3365,8 +3469,7 @@ impl Comp<'_> {
                 let off = self.variable(depth, slot, None);
                 if !self.used_as_number(pc, d) {
                     let l = self.leave(What::Op);
-                    self.a.cmp_mem_imm(S2, off, tag::EMPTY);
-                    self.a.jump_if(Cond::Eq, l);
+                    self.jump_if_empty(S2, off, l);
                 }
                 self.fetch(pc, d, S2, off);
             }
@@ -3377,8 +3480,7 @@ impl Comp<'_> {
             Check { s, .. } => {
                 if self.ty(s) == Ty::Any {
                     let l = self.leave(What::Op);
-                    self.a.cmp_mem_imm(REGS, slot(s), tag::EMPTY);
-                    self.a.jump_if(Cond::Eq, l);
+                    self.jump_if_empty(REGS, slot(s), l);
                 }
             }
             GetGlobal { d, ic } => {
@@ -3438,16 +3540,16 @@ impl Comp<'_> {
                     self.scrub(d);
                 }
                 self.a.load(Width::W32, S0, FRAME, frame_env());
-                self.a.store_imm(tag::ENV, REGS, slot(d));
-                self.a.store(Width::W64, S0, REGS, slot(d) + 8);
+                self.a.store(Width::W32, S0, REGS, slot(d));
+                self.a.store32_imm(HI_ENV, REGS, slot(d) + 4);
                 self.have(d, Ty::Any);
                 self.st.regs[d as usize].clean = true;
             }
             RestoreEnv { s } => {
                 let l = self.leave(What::Op);
-                self.a.cmp_mem_imm(REGS, slot(s), tag::ENV);
+                self.a.cmp_mem_imm(REGS, slot(s) + 4, HI_ENV);
                 self.a.jump_if(Cond::Ne, l);
-                self.a.load(Width::W32, S0, REGS, slot(s) + 8);
+                self.a.load(Width::W32, S0, REGS, slot(s));
                 self.a.store(Width::W32, S0, FRAME, frame_env());
             }
             Iter { d, s } if !self.hint(pc, LONG) && self.is_list(s) => {
@@ -3479,10 +3581,9 @@ impl Comp<'_> {
                 // With an array there is nothing to close.
                 self.spill_all(pc);
                 let (slow, done) = (self.a.label(), self.a.label());
-                self.a.cmp_mem_imm(REGS, slot(it + 1), tag::NUM);
-                self.a.jump_if(Cond::Ne, slow);
-                self.a.store_imm(tag::BOOL, REGS, slot(it + 2));
-                self.a.store_imm(1, REGS, slot(it + 2) + 8);
+                self.a.cmp_mem_imm(REGS, slot(it + 1) + 4, HI_OTHER);
+                self.a.jump_if(Cond::AboveEq, slow);
+                self.store_other(LO_TRUE, REGS, slot(it + 2));
                 self.a.jump(done);
                 self.a.bind(slow);
                 self.heavy(pc);
@@ -3522,7 +3623,9 @@ impl Comp<'_> {
             }
             CheckUnset { s } => {
                 let l = self.leave(What::Op);
-                self.a.cmp_mem_imm(REGS, slot(s), tag::EMPTY);
+                self.a.cmp_mem_imm(REGS, slot(s), LO_EMPTY);
+                self.a.jump_if(Cond::Ne, l);
+                self.a.cmp_mem_imm(REGS, slot(s) + 4, HI_OTHER);
                 self.a.jump_if(Cond::Ne, l);
             }
             RetThis { s, this } => match self.ty(s) {
@@ -3555,22 +3658,25 @@ impl Comp<'_> {
                 if !self.st.regs[d as usize].clean {
                     self.scrub(d);
                 }
-                self.a.store_imm(tag::EMPTY, REGS, slot(d));
+                self.store_other(LO_EMPTY, REGS, slot(d));
                 self.have(d, Ty::Any);
                 self.st.regs[d as usize].clean = true;
             }
             CheckObject { s } if self.ty(s) == Ty::Obj => {}
             NeedObject { s } | NeedBase { s } => match self.ty(s) {
                 Ty::Any => {
-                    let l = self.leave(What::Op);
-                    self.a.cmp_mem_imm(REGS, slot(s), tag::BOOL);
-                    self.a.jump_if(Cond::Below, l);
+                    let (l, not) = (self.leave(What::Op), self.a.label());
+                    self.a.cmp_mem_imm(REGS, slot(s) + 4, HI_OTHER);
+                    self.a.jump_if(Cond::Ne, not);
+                    self.a.cmp_mem_imm(REGS, slot(s), LO_NULL);
+                    self.a.jump_if(Cond::BelowEq, l);
+                    self.a.bind(not);
                 }
                 Ty::Undef | Ty::Null => self.heavy(pc),
                 _ => {}
             },
             ToKey { d, s } if !self.hint(pc, LONG) => {
-                let number = matches!(self.guess(s), Some(Value::Num(_)) | None);
+                let number = matches!(self.guess(s).map(|v| v.get()), Some(V::Num(_)) | None);
                 if self.maybe(s, Ty::Num) && number && !self.hint(pc, GENERAL) {
                     if !self.ty(s).numeric() {
                         let l = self.leave(What::Guess);
@@ -3608,8 +3714,7 @@ impl Comp<'_> {
                 let l = self.leave(What::Op);
                 self.a.cmp32_imm(S0, -1);
                 self.a.jump_if(Cond::Eq, l);
-                self.have_tag(d, Ty::Obj);
-                self.a.store(Width::W64, S0, REGS, slot(d) + 8);
+                self.have_object_in(d, S0);
             }
 
             Call { d, base, n } => self.call(pc, d, base, n),
@@ -3617,15 +3722,15 @@ impl Comp<'_> {
                 if self.new_list(pc, d, base, n) {
                     return;
                 }
-                let target = match self.guess(base) {
-                    Some(Value::Obj(id)) => Some((*id, base)),
+                let target = match self.guess(base).map(|v| v.get()) {
+                    Some(V::Obj(id)) => Some((id, base)),
                     _ => None,
                 };
                 self.construct(pc, d, base, n, target, new_address());
             }
             Super { d, base, n, nt } => {
-                let target = match self.guess(nt) {
-                    Some(Value::Obj(id)) => Some((*id, nt)),
+                let target = match self.guess(nt).map(|v| v.get()) {
+                    Some(V::Obj(id)) => Some((id, nt)),
                     _ => None,
                 };
                 self.construct(pc, d, base, n, target, above_address());
@@ -3757,12 +3862,12 @@ impl Comp<'_> {
                 self.a.jump(l);
                 self.a.bind(yes);
             }
-            JNullish { s, t } => self.tagged(s, &[Ty::Undef, Ty::Null], Cond::Below, 2, t),
-            JNotNullish { s, t } => self.not_tagged(s, &[Ty::Undef, Ty::Null], Cond::AboveEq, 2, t),
-            JUndef { s, t } => self.tagged(s, &[Ty::Undef], Cond::Eq, tag::UNDEFINED, t),
-            JNotUndef { s, t } => self.not_tagged(s, &[Ty::Undef], Cond::Ne, tag::UNDEFINED, t),
-            JNull { s, t } => self.tagged(s, &[Ty::Null], Cond::Eq, tag::NULL, t),
-            JNotNull { s, t } => self.not_tagged(s, &[Ty::Null], Cond::Ne, tag::NULL, t),
+            JNullish { s, t } => self.tagged(s, &[Ty::Undef, Ty::Null], t),
+            JNotNullish { s, t } => self.not_tagged(s, &[Ty::Undef, Ty::Null], t),
+            JUndef { s, t } => self.tagged(s, &[Ty::Undef], t),
+            JNotUndef { s, t } => self.not_tagged(s, &[Ty::Undef], t),
+            JNull { s, t } => self.tagged(s, &[Ty::Null], t),
+            JNotNull { s, t } => self.not_tagged(s, &[Ty::Null], t),
             JLt { a, b, t } => self.branch(pc, Rel::Lt, a, By::R(b), t),
             JLe { a, b, t } => self.branch(pc, Rel::Le, a, By::R(b), t),
             JGt { a, b, t } => self.branch(pc, Rel::Gt, a, By::R(b), t),
@@ -3863,14 +3968,12 @@ impl Comp<'_> {
             let before = self.st.clone();
             for (r, ty) in [(it, Ty::Obj), (it + 1, Ty::Num), (it + 2, Ty::Bool)] {
                 if self.ty(r) == Ty::Any {
-                    self.a.cmp_mem_imm(REGS, slot(r), ty.tag());
-                    self.a.jump_if(Cond::Ne, slow);
+                    self.jump_unless(REGS, slot(r), ty, slow);
                     let s = &mut self.st.regs[r as usize];
                     (s.ty, s.clean) = (ty, true);
                 }
             }
-            self.a.load(Width::U8, S0, REGS, slot(it + 2) + 8);
-            self.a.cmp32_imm(S0, 0);
+            self.a.cmp_mem_imm(REGS, slot(it + 2), LO_FALSE);
             self.a.jump_if(Cond::Ne, slow);
             let f = self.number_in(it + 1, X0);
             self.a.to_int32(S1, f, slow);
@@ -3879,13 +3982,12 @@ impl Comp<'_> {
             self.a.cmp32(S1, S0);
             self.a.jump_if(Cond::AboveEq, slow);
             self.a.load(Width::W64, S3, S2, obj_elems());
-            self.a.index(S2, S3, S1, 4);
-            self.a.cmp_mem_imm(S2, 0, tag::EMPTY);
-            self.a.jump_if(Cond::Eq, slow);
+            self.a.index(S2, S3, S1, 3);
+            self.jump_if_empty(S2, 0, slow);
             self.a.op32_imm(Alu::Add, S1, S1, 1);
             self.spill(it + 1);
             self.a.from_int(X0, S1);
-            self.a.fstore(X0, REGS, slot(it + 1) + 8);
+            self.a.fstore(X0, REGS, slot(it + 1));
             self.have(it + 1, Ty::Int);
             self.copy_to(d, S2, 0);
             self.side = true;
@@ -3920,12 +4022,17 @@ impl Comp<'_> {
             }
             Ty::Undef | Ty::Null => self.have_tag(d, from.ty),
             Ty::Bool | Ty::Obj | Ty::Str => {
-                self.a.load(Width::W64, S1, REGS, slot(s) + 8);
+                self.a.load(Width::W64, S1, REGS, slot(s));
                 if from.ty == Ty::Str {
-                    self.a.count(S1, 0, true);
+                    self.a.mov(S0, S1);
+                    self.untag(S0);
+                    self.a.count(S0, COUNT_AT, true);
                 }
-                self.have_tag(d, from.ty);
-                self.a.store(Width::W64, S1, REGS, slot(d) + 8);
+                if !self.st.regs[d as usize].clean {
+                    self.scrub(d);
+                }
+                self.a.store(Width::W64, S1, REGS, slot(d));
+                self.have(d, from.ty);
                 let to = &mut self.st.regs[d as usize];
                 (to.shape, to.plain) = (from.shape, from.plain);
                 if from.addr && self.gh[d as usize] != NONE {
@@ -3962,10 +4069,15 @@ impl Comp<'_> {
             _ => return self.heavy(pc),
         };
         // The text belongs to the code or the list of names, so it stays.
-        self.a.imm(S1, text_address(s));
-        self.a.count(S1, 0, true);
-        self.have_tag(d, Ty::Str);
-        self.a.store(Width::W64, S1, REGS, slot(d) + 8);
+        self.a.imm(S1, text_value(s));
+        self.a.mov(S0, S1);
+        self.untag(S0);
+        self.a.count(S0, COUNT_AT, true);
+        if !self.st.regs[d as usize].clean {
+            self.scrub(d);
+        }
+        self.a.store(Width::W64, S1, REGS, slot(d));
+        self.have(d, Ty::Str);
     }
 
     /// Whether it is probably a string that something is asked of.
@@ -3975,7 +4087,7 @@ impl Comp<'_> {
         }
         self.hint(pc, TEXT)
             || self.ty(o) == Ty::Str
-            || (self.ty(o) == Ty::Any && matches!(self.guess(o), Some(Value::Str(_))))
+            || (self.ty(o) == Ty::Any && matches!(self.guess(o).map(|v| v.get()), Some(V::Str(_))))
     }
     /// There were both objects and texts.
     fn is_mixed(&self, pc: usize, o: R) -> bool {
@@ -3985,9 +4097,9 @@ impl Comp<'_> {
     fn length(&mut self, pc: usize, d: R, o: R, ic: u32) {
         if self.is_mixed(pc, o) && self.st.regs[o as usize].m && !self.hint(pc, LONG) {
             let (list, done) = (self.a.label(), self.a.label());
-            self.a.cmp_mem_imm(REGS, slot(o), tag::STR);
-            self.a.jump_if(Cond::Ne, list);
-            self.a.load(Width::W64, S1, REGS, slot(o) + 8);
+            self.jump_unless(REGS, slot(o), Ty::Str, list);
+            self.a.load(Width::W64, S1, REGS, slot(o));
+            self.untag(S1);
             self.a.load(Width::W32, S0, S1, text_length());
             self.a.jump(done);
             self.a.bind(list);
@@ -4008,7 +4120,8 @@ impl Comp<'_> {
                 let l = self.leave(What::Text);
                 self.guard(o, Ty::Str, l);
             }
-            self.a.load(Width::W64, S1, REGS, slot(o) + 8);
+            self.a.load(Width::W64, S1, REGS, slot(o));
+            self.untag(S1);
             self.a.load(Width::W32, S0, S1, text_length());
         } else if self.maybe(o, Ty::Obj) && !self.all_seen(ic).is_empty() {
             let mut typed = self.all_seen(ic);
@@ -4328,36 +4441,62 @@ impl Comp<'_> {
 
     /// On to `yes` if the value is this very number, else to `no`.
     fn is_small(&mut self, a: R, v: i16, yes: Label, no: Label) {
-        self.a.cmp_mem_imm(REGS, slot(a), tag::NUM);
-        self.a.jump_if(Cond::Ne, no);
-        self.a.fload(X0, REGS, slot(a) + 8);
+        self.jump_unless(REGS, slot(a), Ty::Num, no);
+        self.a.fload(X0, REGS, slot(a));
         self.a.fimm(X1, v as f64);
         self.a.fjump(Rel::Eq, X0, X1, yes);
         self.a.jump(no);
     }
 
-    /// Jump if the value is of one of these kinds, which `c` with `v` says.
-    fn tagged(&mut self, s: R, tys: &[Ty], c: Cond, v: i32, t: crate::code::At) {
+    /// Jump if the value is `undefined` or `null`, or one of them as `tys`
+    /// says (`[Undef]`, `[Null]` or both).
+    fn tagged(&mut self, s: R, tys: &[Ty], t: crate::code::At) {
         let ty = self.ty(s);
         if ty == Ty::Any {
             let l = self.edge(t as usize);
-            self.a.cmp_mem_imm(REGS, slot(s), v);
-            self.a.jump_if(c, l);
+            let not = self.a.label();
+            self.a.cmp_mem_imm(REGS, slot(s) + 4, HI_OTHER);
+            self.a.jump_if(Cond::Ne, not);
+            self.jump_if_low(s, tys, l);
+            self.a.bind(not);
         } else if tys.contains(&ty) {
             let l = self.edge(t as usize);
             self.a.jump(l);
         }
     }
 
-    fn not_tagged(&mut self, s: R, tys: &[Ty], c: Cond, v: i32, t: crate::code::At) {
+    fn not_tagged(&mut self, s: R, tys: &[Ty], t: crate::code::At) {
         let ty = self.ty(s);
         if ty == Ty::Any {
             let l = self.edge(t as usize);
-            self.a.cmp_mem_imm(REGS, slot(s), v);
-            self.a.jump_if(c, l);
+            let is = self.a.label();
+            self.a.cmp_mem_imm(REGS, slot(s) + 4, HI_OTHER);
+            self.a.jump_if(Cond::Ne, l);
+            self.jump_if_low(s, tys, is);
+            self.a.jump(l);
+            self.a.bind(is);
         } else if !tys.contains(&ty) {
             let l = self.edge(t as usize);
             self.a.jump(l);
+        }
+    }
+
+    /// Of a value whose high half is `HI_OTHER`: jump if its low half says
+    /// it is of one of these (`Undef`, `Null`).
+    fn jump_if_low(&mut self, s: R, tys: &[Ty], l: Label) {
+        match tys {
+            [Ty::Undef] => {
+                self.a.cmp_mem_imm(REGS, slot(s), LO_UNDEFINED);
+                self.a.jump_if(Cond::Eq, l);
+            }
+            [Ty::Null] => {
+                self.a.cmp_mem_imm(REGS, slot(s), LO_NULL);
+                self.a.jump_if(Cond::Eq, l);
+            }
+            _ => {
+                self.a.cmp_mem_imm(REGS, slot(s), LO_NULL);
+                self.a.jump_if(Cond::BelowEq, l);
+            }
         }
     }
 
@@ -4368,9 +4507,8 @@ impl Comp<'_> {
             Ty::Undef | Ty::Null => {}
             Ty::Obj => self.a.jump(yes),
             Ty::Bool => {
-                self.a.load(Width::U8, S0, REGS, slot(s) + 8);
-                self.a.cmp32_imm(S0, 0);
-                self.a.jump_if(Cond::Ne, yes);
+                self.a.cmp_mem_imm(REGS, slot(s), LO_TRUE);
+                self.a.jump_if(Cond::Eq, yes);
             }
             Ty::Int if self.st.regs[s as usize].hg => {
                 self.a.cmp32_imm(self.gh[s as usize], 0);
@@ -4380,7 +4518,7 @@ impl Comp<'_> {
                 let f = if self.st.regs[s as usize].hf {
                     self.fh[s as usize]
                 } else {
-                    self.a.fload(X0, REGS, slot(s) + 8);
+                    self.a.fload(X0, REGS, slot(s));
                     X0
                 };
                 self.a.fimm(X1, 0.0);
@@ -4390,15 +4528,14 @@ impl Comp<'_> {
             }
             Ty::Any | Ty::Str => {
                 let (no, other) = (self.a.label(), self.a.label());
-                self.a.load(Width::W32, S0, REGS, slot(s));
-                self.a.cmp32_imm(S0, tag::OBJ);
+                self.a.load(Width::U16, S0, REGS, slot(s) + 6);
+                self.a.cmp32_imm(S0, tag::OBJ as i32);
                 self.a.jump_if(Cond::Eq, yes);
-                self.a.cmp32_imm(S0, tag::BOOL);
-                self.a.jump_if(Cond::Below, no);
+                self.a.cmp32_imm(S0, tag::OTHER as i32);
                 self.a.jump_if(Cond::Ne, other);
-                self.a.load(Width::U8, S0, REGS, slot(s) + 8);
-                self.a.cmp32_imm(S0, 0);
-                self.a.jump_if(Cond::Ne, yes);
+                // `true`, or one of those that count as false.
+                self.a.cmp_mem_imm(REGS, slot(s), LO_TRUE);
+                self.a.jump_if(Cond::Eq, yes);
                 self.a.jump(no);
                 self.a.bind(other);
                 self.a.add64_imm(ARGS[0], REGS, slot(s));
@@ -4433,28 +4570,38 @@ impl Comp<'_> {
         }
         let no = self.a.label();
         // Kinds first, unless both are known.
+        let mut objects = None;
         if x == Ty::Any && y == Ty::Any {
+            // Numbers are all below `tag::OTHER`; the others have one tag
+            // each. The engine compares what isn't an object.
+            let (num, other) = (self.a.label(), self.a.label());
+            self.a.load(Width::U16, S0, REGS, slot(a) + 6);
+            self.a.load(Width::U16, S1, REGS, slot(b) + 6);
+            self.a.cmp32_imm(S0, tag::OTHER as i32);
+            self.a.jump_if(Cond::Below, num);
+            self.a.cmp32(S0, S1);
+            self.a.jump_if(Cond::Ne, no);
+            self.a.cmp32_imm(S0, tag::OBJ as i32);
+            self.a.jump_if(Cond::Ne, other);
             self.a.load(Width::W32, S0, REGS, slot(a));
             self.a.load(Width::W32, S1, REGS, slot(b));
             self.a.cmp32(S0, S1);
-            self.a.jump_if(Cond::Ne, no);
+            self.a.jump_if(Cond::Eq, yes);
+            self.a.jump(no);
+            self.a.bind(num);
+            self.a.cmp32_imm(S1, tag::OTHER as i32);
+            self.a.jump_if(Cond::AboveEq, no);
+            objects = Some(other);
         } else if x == Ty::Any || y == Ty::Any {
             let (any, ty) = if x == Ty::Any { (a, y) } else { (b, x) };
-            self.a.cmp_mem_imm(REGS, slot(any), ty.tag());
-            self.a.jump_if(Cond::Ne, no);
+            self.jump_unless(REGS, slot(any), ty, no);
         }
         let ty = if x == Ty::Any { y } else { x };
         match ty {
             Ty::Undef | Ty::Null => self.a.jump(yes),
-            Ty::Obj => {
-                self.a.load(Width::W32, S0, REGS, slot(a) + 8);
-                self.a.load(Width::W32, S1, REGS, slot(b) + 8);
-                self.a.cmp32(S0, S1);
-                self.a.jump_if(Cond::Eq, yes);
-            }
-            Ty::Bool => {
-                self.a.load(Width::U8, S0, REGS, slot(a) + 8);
-                self.a.load(Width::U8, S1, REGS, slot(b) + 8);
+            Ty::Obj | Ty::Bool => {
+                self.a.load(Width::W32, S0, REGS, slot(a));
+                self.a.load(Width::W32, S1, REGS, slot(b));
                 self.a.cmp32(S0, S1);
                 self.a.jump_if(Cond::Eq, yes);
             }
@@ -4464,16 +4611,7 @@ impl Comp<'_> {
                 self.a.fjump(Rel::Eq, f, g, yes);
             }
             Ty::Any | Ty::Str => {
-                // Objects are the most frequent, and quickly done.
-                if ty == Ty::Any {
-                    let other = self.a.label();
-                    self.a.cmp32_imm(S0, tag::OBJ);
-                    self.a.jump_if(Cond::Ne, other);
-                    self.a.load(Width::W32, S0, REGS, slot(a) + 8);
-                    self.a.load(Width::W32, S1, REGS, slot(b) + 8);
-                    self.a.cmp32(S0, S1);
-                    self.a.jump_if(Cond::Eq, yes);
-                    self.a.jump(no);
+                if let Some(other) = objects {
                     self.a.bind(other);
                 }
                 self.a.add64_imm(ARGS[1], REGS, slot(b));
@@ -4490,29 +4628,61 @@ impl Comp<'_> {
     /// converted. Changes nothing that is known.
     fn equal(&mut self, a: R, b: R, yes: Label) {
         let (x, y) = (self.ty(a), self.ty(b));
-        if x != Ty::Any && x.tag() == y.tag() {
+        let kind = |t: Ty| match t {
+            Ty::Int => Ty::Num,
+            Ty::Null => Ty::Undef,
+            t => t,
+        };
+        if x != Ty::Any && kind(x) == kind(y) && !matches!(x, Ty::Undef | Ty::Null) {
             return self.same(a, b, yes);
         }
         let l = self.leave(What::Op);
         let (same, none, no) = (self.a.label(), self.a.label(), self.a.label());
+        // Whether each is `undefined` or `null` (1) or not (0), in S3 and S4.
+        for (r, ty, g) in [(a, x, S3), (b, y, S4)] {
+            match ty {
+                Ty::Undef | Ty::Null => self.a.imm(g, 1),
+                Ty::Any => {
+                    let done = self.a.label();
+                    self.a.imm(g, 0);
+                    self.a.cmp_mem_imm(REGS, slot(r) + 4, HI_OTHER);
+                    self.a.jump_if(Cond::Ne, done);
+                    self.a.cmp_mem_imm(REGS, slot(r), LO_NULL);
+                    self.a.jump_if(Cond::Above, done);
+                    self.a.imm(g, 1);
+                    self.a.bind(done);
+                }
+                _ => self.a.imm(g, 0),
+            }
+        }
+        // `undefined` and `null` are equal to each other and nothing else.
+        self.a.cmp32_imm(S3, 0);
+        self.a.jump_if(Cond::Ne, none);
+        self.a.cmp32_imm(S4, 0);
+        self.a.jump_if(Cond::Ne, no);
+        // Of the same kind, it is `===`; otherwise something is converted.
         for (r, ty, g) in [(a, x, S0), (b, y, S1)] {
-            if ty == Ty::Any {
-                self.a.load(Width::W32, g, REGS, slot(r));
-            } else {
-                self.a.imm(g, ty.tag() as u64);
+            match kind(ty) {
+                Ty::Any => {
+                    let done = self.a.label();
+                    self.a.load(Width::U16, g, REGS, slot(r) + 6);
+                    self.a.cmp32_imm(g, tag::OTHER as i32);
+                    self.a.jump_if(Cond::AboveEq, done);
+                    self.a.imm(g, 0);
+                    self.a.bind(done);
+                }
+                Ty::Num => self.a.imm(g, 0),
+                Ty::Obj => self.a.imm(g, tag::OBJ as u64),
+                Ty::Str => self.a.imm(g, tag::STR as u64),
+                _ => self.a.imm(g, tag::OTHER as u64),
             }
         }
         self.a.cmp32(S0, S1);
         self.a.jump_if(Cond::Eq, same);
-        // `undefined` and `null` are equal to each other and nothing else.
-        self.a.cmp32_imm(S0, tag::BOOL);
-        self.a.jump_if(Cond::Below, none);
-        self.a.cmp32_imm(S1, tag::BOOL);
-        self.a.jump_if(Cond::AboveEq, l);
-        self.a.jump(no);
+        self.a.jump(l);
         self.a.bind(none);
-        self.a.cmp32_imm(S1, tag::BOOL);
-        self.a.jump_if(Cond::Below, yes);
+        self.a.cmp32_imm(S4, 0);
+        self.a.jump_if(Cond::Ne, yes);
         self.a.jump(no);
         self.a.bind(same);
         self.same(a, b, yes);
@@ -4528,7 +4698,7 @@ impl Comp<'_> {
         if s.hg {
             self.a.from_int(x, self.gh[r as usize]);
         } else {
-            self.a.fload(x, REGS, slot(r) + 8);
+            self.a.fload(x, REGS, slot(r));
         }
         x
     }
@@ -4536,8 +4706,8 @@ impl Comp<'_> {
     // ---- functions ----
 
     fn call(&mut self, pc: usize, d: R, base: R, n: u8) {
-        let known = match self.guess(base) {
-            Some(Value::Obj(id)) => Some(*id),
+        let known = match self.guess(base).map(|v| v.get()) {
+            Some(V::Obj(id)) => Some(id),
             _ => None,
         };
         if let (Some(id), false) = (known, self.hint(pc, LONG)) {
@@ -4587,7 +4757,7 @@ impl Comp<'_> {
         } else {
             self.push_frames(pc);
             if self.ty(b) != Ty::Obj {
-                self.a.cmp_mem_imm(REGS, slot(b), tag::OBJ);
+                self.a.cmp_mem_imm(REGS, slot(b) + 4, HI_OBJ);
                 self.a.jump_if(Cond::Ne, long);
             }
             self.address(b, S2);
@@ -4616,12 +4786,12 @@ impl Comp<'_> {
             self.a.cmp32_imm(S0, realm | 2);
             self.a.jump_if(Cond::Ne, long);
             if !this_known {
-                self.a.cmp_mem_imm(REGS, slot(b + 1), tag::OBJ);
+                self.a.cmp_mem_imm(REGS, slot(b + 1) + 4, HI_OBJ);
                 self.a.jump_if(Cond::Ne, long);
             }
             self.a.bind(fine);
         } else if how == 2 && !this_known {
-            self.a.cmp_mem_imm(REGS, slot(b + 1), tag::OBJ);
+            self.a.cmp_mem_imm(REGS, slot(b + 1) + 4, HI_OBJ);
             self.a.jump_if(Cond::Ne, long);
         }
         let from = sure.map(|(_, id, env)| (id, env));
@@ -4685,7 +4855,7 @@ impl Comp<'_> {
             self.a.load(Width::W32, S0, S2, closure_env());
             self.a
                 .store(Width::W32, S0, FRAME, FRAME_SIZE + frame_env());
-            self.a.load(Width::W32, S0, REGS, slot(b) + 8);
+            self.a.load(Width::W32, S0, REGS, slot(b));
             self.a
                 .store(Width::W32, S0, FRAME, FRAME_SIZE + frame_func());
         }
@@ -4730,8 +4900,8 @@ impl Comp<'_> {
     /// `new` and `super()`: `target` is what `new` was used with, and the
     /// register that has it.
     fn construct(&mut self, pc: usize, d: R, b: R, n: u8, target: Option<(ObjId, R)>, how: u64) {
-        let f = match self.guess(b) {
-            Some(Value::Obj(id)) => self.direct(*id, true).zip(Some(*id)),
+        let f = match self.guess(b).map(|v| v.get()) {
+            Some(V::Obj(id)) => self.direct(id, true).zip(Some(id)),
             _ => None,
         };
         let known = f.zip(target).and_then(|((f, id), (t, r))| {
@@ -4754,11 +4924,11 @@ impl Comp<'_> {
         self.have_room(b, long);
         self.vacate(b + 1);
         if derived {
-            self.a.store_imm(tag::EMPTY, REGS, slot(b + 1));
+            self.store_other(LO_EMPTY, REGS, slot(b + 1));
         } else {
             self.take(m.shape, m.room as u8, false, long);
-            self.a.store_imm(tag::OBJ, REGS, slot(b + 1));
-            self.a.store(Width::W64, S1, REGS, slot(b + 1) + 8);
+            self.a.store(Width::W32, S1, REGS, slot(b + 1));
+            self.a.store32_imm(HI_OBJ, REGS, slot(b + 1) + 4);
         }
         self.a.imm(S3, Rc::as_ptr(&code) as u64 - COUNTED as u64);
         self.codes.push(code);
@@ -4774,10 +4944,10 @@ impl Comp<'_> {
         self.a.cmp_mem_imm(S2, OBJ_SHAPE, m.of as i32);
         self.a.jump_if(Cond::Ne, other);
         self.a.load(Width::W64, S2, S2, obj_slots());
-        let at = m.slot as i32 * 16;
-        self.a.cmp_mem_imm(S2, at, tag::OBJ);
+        let at = m.slot as i32 * VS;
+        self.a.cmp_mem_imm(S2, at + 4, HI_OBJ);
         self.a.jump_if(Cond::Ne, other);
-        self.a.cmp_mem_imm(S2, at + 8, m.proto as i32);
+        self.a.cmp_mem_imm(S2, at, m.proto as i32);
         self.a.jump_if(Cond::Ne, other);
     }
 
@@ -4805,8 +4975,8 @@ impl Comp<'_> {
         self.vacate(this);
         let (none, back) = (self.a.label(), self.a.label());
         self.take(m.shape, m.room as u8, false, none);
-        self.a.store_imm(tag::OBJ, REGS, slot(this));
-        self.a.store(Width::W64, S1, REGS, slot(this) + 8);
+        self.a.store(Width::W32, S1, REGS, slot(this));
+        self.a.store32_imm(HI_OBJ, REGS, slot(this) + 4);
         self.a.bind(back);
         self.aside(none, back, pc, &[]);
         for s in &mut self.st.regs {
@@ -4834,10 +5004,10 @@ impl Comp<'_> {
     fn is_function(&mut self, r: R, id: u32) {
         let l = self.leave(What::Guess);
         if self.ty(r) != Ty::Obj {
-            self.a.cmp_mem_imm(REGS, slot(r), tag::OBJ);
+            self.a.cmp_mem_imm(REGS, slot(r) + 4, HI_OBJ);
             self.a.jump_if(Cond::Ne, l);
         }
-        self.a.cmp_mem_imm(REGS, slot(r) + 8, id as i32);
+        self.a.cmp_mem_imm(REGS, slot(r), id as i32);
         self.a.jump_if(Cond::Ne, l);
     }
 
@@ -4857,7 +5027,7 @@ impl Comp<'_> {
     }
 
     /// Where a function that was called comes back to, with what it gives in
-    /// S0 and S1. Coming from the engine, everything is in place already; that
+    /// S0. Coming from the engine, everything is in place already; that
     /// enters `LAND` before the label, which is the jump here.
     fn called(&mut self, pc: usize, d: R, base: R, new: bool, back: Label) {
         let (done, end) = (self.a.label(), self.a.label());
@@ -4866,14 +5036,14 @@ impl Comp<'_> {
         if new {
             // Unless it gives another object, it is the one it was given.
             let other = self.a.label();
-            self.a.cmp32_imm(S0, tag::OBJ);
+            self.a.mov(S1, S0);
+            self.a.shr64(S1, 48);
+            self.a.cmp32_imm(S1, tag::OBJ as i32);
             self.a.jump_if(Cond::Eq, other);
             // What it gives instead may be counted.
             self.a.store(Width::W64, S0, VM, jit_spare());
-            self.a.store(Width::W64, S1, VM, jit_spare() + 8);
             self.drop_at(VM, jit_spare());
             self.a.load(Width::W64, S0, REGS, 0);
-            self.a.load(Width::W64, S1, REGS, 8);
             self.a.bind(other);
         }
         let (at, less) = (self.a.label(), self.a.label());
@@ -4889,7 +5059,6 @@ impl Comp<'_> {
             self.scrub(d);
         }
         self.a.store(Width::W64, S0, REGS, slot(d));
-        self.a.store(Width::W64, S1, REGS, slot(d) + 8);
         self.pop_frames(pc, false);
         if self.unit_at(pc).depth > 0 {
             self.a.jump(end);
@@ -4911,18 +5080,16 @@ impl Comp<'_> {
         match s {
             Some(s) if self.ty(s).numeric() => {
                 let f = self.number_in(s, X0);
-                self.a.bits(S1, f);
-                self.a.imm(S0, tag::NUM as u64);
+                self.a.bits(S0, f);
             }
             Some(s) => {
                 self.a.load(Width::W64, S0, REGS, slot(s));
-                self.a.load(Width::W64, S1, REGS, slot(s) + 8);
                 if !self.st.regs[s as usize].clean {
                     // It moves rather than being copied.
-                    self.a.store_imm(tag::UNDEFINED, REGS, slot(s));
+                    self.store_other(LO_UNDEFINED, REGS, slot(s));
                 }
             }
-            None => self.a.imm(S0, tag::UNDEFINED as u64),
+            None => self.a.imm(S0, bits::UNDEFINED),
         }
         self.a.jump_to(S2);
     }
@@ -4973,7 +5140,6 @@ fn fits(has: &Rs, want: &Rs) -> bool {
         && has.hg >= want.hg
         && has.m >= want.m
         && has.clean >= want.clean
-        && has.tagged >= want.tagged
         && has.addr >= want.addr
         && has.plain & want.plain == want.plain
         && has.room >= want.room

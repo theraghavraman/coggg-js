@@ -210,7 +210,7 @@ impl Vm {
             return self.array_of_length(len);
         }
         let mut c = self.get(o, n::CONSTRUCTOR)?;
-        if let Value::Obj(x) = c {
+        if let V::Obj(x) = c.get() {
             if x == self.intr.array {
                 // The usual getter gives the usual class.
                 let s = self.heap.find(x, Key::Sym(sym::SPECIES));
@@ -231,15 +231,15 @@ impl Vm {
         if c.is_undefined() {
             return self.array_of_length(len);
         }
-        let Value::Obj(f) = c else {
+        let V::Obj(f) = c.get() else {
             return self.type_error("object.constructor[Symbol.species] is not a constructor");
         };
         if !self.is_constructor(&c) {
             return self.type_error("object.constructor[Symbol.species] is not a constructor");
         }
         let r = self.construct(f, &[Value::Num(len)], f)?;
-        match r {
-            Value::Obj(o) => Ok(o),
+        match r.get() {
+            V::Obj(o) => Ok(o),
             _ => self.type_error("Species constructor did not return an object"),
         }
     }
@@ -255,14 +255,15 @@ fn target(vm: &mut Vm, a: Args) -> Res<(ObjId, f64)> {
 fn constructor(vm: &mut Vm, a: Args) -> Res<Value> {
     let proto = vm.new_proto(a, P::Array)?;
     let o = if a.n == 1 {
-        match vm.arg(a, 0) {
-            Value::Num(l) => {
+        let v = vm.arg(a, 0);
+        match v.get() {
+            V::Num(l) => {
                 if l < 0.0 || l.fract() != 0.0 || !(l <= u32::MAX as f64) {
                     return vm.range_error("Invalid array length");
                 }
                 vm.array_of_length(l)?
             }
-            v => vm.new_array(vec![v]),
+            _ => vm.new_array(vec![v]),
         }
     } else {
         let v = vm.args_from(a, 0);
@@ -285,10 +286,10 @@ fn made_by(vm: &mut Vm, a: Args, len: Option<f64>) -> Res<ObjId> {
     if c.obj() == Some(vm.intr.array) || !vm.is_constructor(&c) {
         return vm.array_of_length(len.unwrap_or(0.0));
     }
-    let Value::Obj(c) = c else { unreachable!() };
+    let V::Obj(c) = c.get() else { unreachable!() };
     let args: Vec<Value> = len.into_iter().map(Value::Num).collect();
-    match vm.construct(c, &args, c)? {
-        Value::Obj(o) => Ok(o),
+    match (vm.construct(c, &args, c)?).get() {
+        V::Obj(o) => Ok(o),
         _ => vm.type_error("Constructor did not return an object"),
     }
 }
@@ -397,7 +398,7 @@ fn from_async(vm: &mut Vm, a: Args) -> Res<Value> {
         match vm.arg(a, 4).num() {
             Some(1.0) => {
                 let (o, k, v) = (vm.arg(a, 0), vm.arg(a, 1), vm.arg(a, 2));
-                if let Value::Obj(o) = o {
+                if let V::Obj(o) = o.get() {
                     vm.create_at(o, k.num().unwrap_or(0.0), v)?;
                 }
                 Ok(Value::Undefined)
@@ -453,7 +454,7 @@ fn concat(vm: &mut Vm, a: Args) -> Res<Value> {
     items.extend(vm.args_from(a, 0));
     for v in items {
         let mut spread = false;
-        if let Value::Obj(x) = v {
+        if let V::Obj(x) = v.get() {
             let s = vm.get(x, sym::IS_CONCAT_SPREADABLE)?;
             spread = if s.is_undefined() {
                 vm.is_array(&v)?
@@ -461,7 +462,7 @@ fn concat(vm: &mut Vm, a: Args) -> Res<Value> {
                 s.truthy()
             };
         }
-        let (true, Value::Obj(x)) = (spread, &v) else {
+        let (true, V::Obj(x)) = (spread, v.get()) else {
             if n >= MOST {
                 return vm.type_error(TOO_LONG);
             }
@@ -469,7 +470,6 @@ fn concat(vm: &mut Vm, a: Args) -> Res<Value> {
             n += 1.0;
             continue;
         };
-        let x = *x;
         if vm.dense(x) && vm.simple(out) && vm.heap.array_len(out) as f64 == n {
             let all = vm.heap.obj(x).elems.clone();
             if n + (all.len() as f64) < u32::MAX as f64 {
@@ -693,12 +693,12 @@ fn flatten(
                 v = vm.call(f, this, &[v, Value::Num(i), Value::Obj(from)])?;
             }
             vm.keep(&v);
-            match v {
-                Value::Obj(x) if depth > 0.0 && vm.is_array(&v)? => {
+            match v.get() {
+                V::Obj(x) if depth > 0.0 && vm.is_array(&v)? => {
                     let len = vm.length_of(x)? as f64;
                     n = flatten(vm, to, n, x, len, depth - 1.0, None)?;
                 }
-                v => {
+                _ => {
                     vm.create_at(to, n, v)?;
                     n += 1.0;
                 }
@@ -916,10 +916,10 @@ fn to_locale_string(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn pop(vm: &mut Vm, a: Args) -> Res<Value> {
-    if let Value::Obj(o) = vm.this(a) {
+    if let V::Obj(o) = vm.this(a).get() {
         let shut = flag::FROZEN | flag::SEALED;
         if vm.simple(o) && vm.heap.obj(o).flags & shut == 0 {
-            if let Some(Value::Empty) = vm.heap.obj(o).elems.last() {
+            if let Some(V::Empty) = vm.heap.obj(o).elems.last().map(|v| v.get()) {
             } else {
                 return Ok(vm.heap.obj_mut(o).elems.pop().unwrap_or_default());
             }
@@ -938,7 +938,7 @@ fn pop(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn push(vm: &mut Vm, a: Args) -> Res<Value> {
-    if let Value::Obj(o) = vm.this(a) {
+    if let V::Obj(o) = vm.this(a).get() {
         if vm.simple(o) && vm.heap.obj(o).elems.len() < u32::MAX as usize - a.n {
             let args = a.at + 1..a.at + 1 + a.n;
             let e = &mut vm.heap.obj_mut(o).elems;

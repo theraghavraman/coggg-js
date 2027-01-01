@@ -181,11 +181,7 @@ impl Vm {
         macro_rules! num {
             ($d:expr, $v:expr) => {{
                 let v: f64 = $v;
-                // Most often there was a number before.
-                match &mut r!($d) {
-                    Value::Num(x) => *x = v,
-                    x => *x = Value::Num(v),
-                }
+                r!($d) = Value::Num(v);
                 continue;
             }};
         }
@@ -258,15 +254,14 @@ impl Vm {
             }
             macro_rules! arith {
                 ($d:expr, $a:expr, $b:expr, |$x:ident, $y:ident| $e:expr) => {
-                    if let (Value::Num($x), Value::Num($y)) = (&r!($a), &r!($b)) {
-                        let ($x, $y) = (*$x, *$y);
+                    if let (Some($x), Some($y)) = (r!($a).num(), r!($b).num()) {
                         num!($d, $e)
                     }
                 };
             }
             macro_rules! branch {
                 ($a:expr, $b:expr, $t:expr, |$x:ident, $y:ident| $e:expr) => {
-                    if let (Value::Num($x), Value::Num($y)) = (&r!($a), &r!($b)) {
+                    if let (Some($x), Some($y)) = (r!($a).num(), r!($b).num()) {
                         if $e {
                             go!($t)
                         } else {
@@ -277,7 +272,7 @@ impl Vm {
             }
             macro_rules! compare {
                 ($d:expr, $a:expr, $b:expr, |$x:ident, $y:ident| $e:expr) => {
-                    if let (Value::Num($x), Value::Num($y)) = (&r!($a), &r!($b)) {
+                    if let (Some($x), Some($y)) = (r!($a).num(), r!($b).num()) {
                         let v = $e;
                         r!($d) = Value::Bool(v);
                         continue;
@@ -286,8 +281,8 @@ impl Vm {
             }
             macro_rules! branch_with {
                 ($a:expr, $v:expr, $t:expr, |$x:ident, $y:ident| $e:expr) => {
-                    if let Value::Num($x) = &r!($a) {
-                        let ($x, $y) = (*$x, $v as f64);
+                    if let Some($x) = r!($a).num() {
+                        let $y = $v as f64;
                         if $e {
                             go!($t)
                         } else {
@@ -393,9 +388,9 @@ impl Vm {
                 }
 
                 Op::Get { d, o, ic } => {
-                    let id = match &r!(o) {
-                        Value::Obj(o) => o.0,
-                        Value::Str(_) => self.heap.protos.0[P::String as usize].0,
+                    let id = match r!(o).get() {
+                        V::Obj(o) => o.0,
+                        V::Str(_) => self.heap.protos.0[P::String as usize].0,
                         _ => u32::MAX,
                     };
                     if let Some(x) = self.heap.objs.get(id as usize) {
@@ -413,9 +408,9 @@ impl Vm {
                         }
                     }
                 }
-                Op::Length { d, o, ic } => match &r!(o) {
-                    Value::Str(s) => num!(d, s.len() as f64),
-                    Value::Obj(o) => {
+                Op::Length { d, o, ic } => match r!(o).get() {
+                    V::Str(s) => num!(d, s.len() as f64),
+                    V::Obj(o) => {
                         let x = &self.heap.objs[o.0 as usize];
                         if x.flags & (flag::ARRAY | flag::SPARSE) == flag::ARRAY {
                             num!(d, x.elems.len() as f64)
@@ -436,7 +431,7 @@ impl Vm {
                     _ => {}
                 },
                 Op::Set { o, s, ic } => {
-                    if let Value::Obj(id) = r!(o) {
+                    if let V::Obj(id) = r!(o).get() {
                         let c = code.caches[ic as usize].get();
                         let epoch = self.heap.epoch;
                         let x = self.heap.obj_mut(id);
@@ -456,10 +451,10 @@ impl Vm {
                     }
                 }
                 Op::GetAt { d, o, k } => {
-                    if let (Value::Obj(id), Value::Num(i)) = (&r!(o), &r!(k)) {
-                        let at = *i as i32;
+                    if let (V::Obj(id), V::Num(i)) = ((r!(o)).get(), (r!(k)).get()) {
+                        let at = i as i32;
                         let x = &self.heap.objs[id.0 as usize];
-                        if at as f64 == *i && at >= 0 {
+                        if at as f64 == i && at >= 0 {
                             if x.flags & flag::EXOTIC == 0 {
                                 // Sparse ones have none here.
                                 if let Some(v) = x.elems.get(at as usize) {
@@ -477,9 +472,9 @@ impl Vm {
                     }
                 }
                 Op::SetAt { o, k, s } => {
-                    if let (Value::Obj(id), Value::Num(i)) = (&r!(o), &r!(k)) {
-                        let (id, at) = (*id, *i as i32);
-                        if at as f64 == *i && at >= 0 {
+                    if let (V::Obj(id), V::Num(i)) = ((r!(o)).get(), (r!(k)).get()) {
+                        let (id, at) = (id, i as i32);
+                        if at as f64 == i && at >= 0 {
                             let at = at as usize;
                             let x = self.heap.obj_mut(id);
                             if x.flags & (flag::EXOTIC | flag::FROZEN) == 0 {
@@ -490,7 +485,7 @@ impl Vm {
                                     }
                                 }
                             } else if let Kind::Typed(t) = &x.kind {
-                                if let Value::Num(v) = r!(s) {
+                                if let V::Num(v) = r!(s).get() {
                                     let t = **t;
                                     if self.typed_store(&t, at, v) {
                                         continue;
@@ -512,14 +507,14 @@ impl Vm {
                     continue;
                 }
                 Op::Push { a, s } => {
-                    if let Value::Obj(o) = r!(a) {
+                    if let V::Obj(o) = r!(a).get() {
                         let v = r!(s).clone();
                         self.heap.obj_mut(o).elems.push(v);
                     }
                     continue;
                 }
                 Op::Define { o, s, ic } => {
-                    if let Value::Obj(id) = r!(o) {
+                    if let V::Obj(id) = r!(o).get() {
                         let c = code.caches[ic as usize].get();
                         let x = self.heap.obj_mut(id);
                         if c.shape == x.shape && c.holder == ADD {
@@ -538,7 +533,7 @@ impl Vm {
                     }
                 }
                 Op::GetFields { d, class } => {
-                    if let Value::Obj(c) = r!(class) {
+                    if let V::Obj(c) = r!(class).get() {
                         if let Kind::Function(x) = &self.heap.obj(c).kind {
                             r!(d) = x.fields.map_or(Value::Undefined, Value::Obj);
                             continue;
@@ -554,7 +549,7 @@ impl Vm {
                 }
 
                 Op::Call { d, base: b, n } => {
-                    if let Value::Obj(id) = r!(b) {
+                    if let V::Obj(id) = r!(b).get() {
                         let x = &self.heap.objs[id.0 as usize];
                         let at = base + b as usize + 1;
                         let argc = n as usize;
@@ -565,7 +560,7 @@ impl Vm {
                                 let room = at + argc + 2 * WINDOW < stack.len()
                                     && self.frames.len() < self.limits.frames;
                                 let fits =
-                                    |c: &Code| !c.old_this || matches!(stack[at], Value::Obj(_));
+                                    |c: &Code| !c.old_this || matches!(stack[at].get(), V::Obj(_));
                                 if let (Some(next), true, 0) =
                                     (next.filter(|c| fits(c)), room, x.flags & flag::CLASS)
                                 {
@@ -622,7 +617,7 @@ impl Vm {
                     }
                 }
                 Op::New { d, base: b, n } => {
-                    if let Value::Obj(id) = r!(b) {
+                    if let V::Obj(id) = r!(b).get() {
                         let x = &self.heap.objs[id.0 as usize];
                         let at = base + b as usize + 1;
                         let argc = n as usize;
@@ -634,8 +629,8 @@ impl Vm {
                                 && m.room != Made::NOT_MADE
                                 && (c.proto.code.get())
                                     .is_some_and(|c| c.quick && c.realm == self.realm)
-                                && matches!(x.slots[m.slot as usize],
-                                    Value::Obj(p) if p.0 == m.proto);
+                                && matches!((x.slots[m.slot as usize]).get(),
+                                    V::Obj(p) if p.0 == m.proto);
                             if known && room {
                                 let new = c.env.0;
                                 stack[at] = if m.derived {
@@ -679,7 +674,7 @@ impl Vm {
                 }
                 Op::Ret { s } => {
                     let f = self.frames.top();
-                    let plain = f.flags & CONSTRUCT == 0 || matches!(r!(s), Value::Obj(_));
+                    let plain = f.flags & CONSTRUCT == 0 || r!(s).is_obj();
                     if f.flags & (ENTRY | ASYNC | LEARN) == 0 && plain {
                         let ret = f.ret;
                         to = f.back;
@@ -746,77 +741,75 @@ impl Vm {
                     (conv::to_int32(x) as u32).wrapping_shr(conv::to_int32(y) as u32) as f64
                 }),
                 Op::AddI { d, a, v } => {
-                    if let Value::Num(x) = &r!(a) {
-                        num!(d, *x + v as f64)
+                    if let V::Num(x) = r!(a).get() {
+                        num!(d, x + v as f64)
                     }
                 }
                 Op::BitAndI { d, a, v } => {
-                    if let Value::Num(x) = &r!(a) {
-                        num!(d, (conv::to_int32(*x) & v) as f64)
+                    if let V::Num(x) = r!(a).get() {
+                        num!(d, (conv::to_int32(x) & v) as f64)
                     }
                 }
                 Op::ShrI { d, a, v } => {
-                    if let Value::Num(x) = &r!(a) {
-                        num!(d, (conv::to_int32(*x) >> (v & 31)) as f64)
+                    if let V::Num(x) = r!(a).get() {
+                        num!(d, (conv::to_int32(x) >> (v & 31)) as f64)
                     }
                 }
                 Op::ShlI { d, a, v } => {
-                    if let Value::Num(x) = &r!(a) {
-                        num!(d, (conv::to_int32(*x) << (v & 31)) as f64)
+                    if let V::Num(x) = r!(a).get() {
+                        num!(d, (conv::to_int32(x) << (v & 31)) as f64)
                     }
                 }
                 Op::UShrI { d, a, v } => {
-                    if let Value::Num(x) = &r!(a) {
-                        num!(d, (conv::to_int32(*x) as u32 >> (v & 31)) as f64)
+                    if let V::Num(x) = r!(a).get() {
+                        num!(d, (conv::to_int32(x) as u32 >> (v & 31)) as f64)
                     }
                 }
                 Op::BitOrI { d, a, v } => {
-                    if let Value::Num(x) = &r!(a) {
-                        num!(d, (conv::to_int32(*x) | v) as f64)
+                    if let V::Num(x) = r!(a).get() {
+                        num!(d, (conv::to_int32(x) | v) as f64)
                     }
                 }
                 Op::AddN { d, a, v } => {
-                    if let Value::Num(x) = &r!(a) {
-                        num!(d, *x + v as f64)
+                    if let V::Num(x) = r!(a).get() {
+                        num!(d, x + v as f64)
                     }
                 }
                 Op::MulI { d, a, v } => {
-                    if let Value::Num(x) = &r!(a) {
-                        num!(d, *x * v as f64)
+                    if let V::Num(x) = r!(a).get() {
+                        num!(d, x * v as f64)
                     }
                 }
                 Op::PostInc { d, s } => {
-                    if let Value::Num(x) = &mut r!(s) {
-                        let old = *x;
-                        *x = old + 1.0;
+                    if let Some(old) = r!(s).num() {
+                        r!(s) = Value::Num(old + 1.0);
                         num!(d, old)
                     }
                 }
                 Op::PostDec { d, s } => {
-                    if let Value::Num(x) = &mut r!(s) {
-                        let old = *x;
-                        *x = old - 1.0;
+                    if let Some(old) = r!(s).num() {
+                        r!(s) = Value::Num(old - 1.0);
                         num!(d, old)
                     }
                 }
                 Op::Inc { d, s } => {
-                    if let Value::Num(x) = &r!(s) {
-                        num!(d, *x + 1.0)
+                    if let V::Num(x) = r!(s).get() {
+                        num!(d, x + 1.0)
                     }
                 }
                 Op::Dec { d, s } => {
-                    if let Value::Num(x) = &r!(s) {
-                        num!(d, *x - 1.0)
+                    if let V::Num(x) = r!(s).get() {
+                        num!(d, x - 1.0)
                     }
                 }
                 Op::Neg { d, s } => {
-                    if let Value::Num(x) = &r!(s) {
-                        num!(d, -*x)
+                    if let V::Num(x) = r!(s).get() {
+                        num!(d, -x)
                     }
                 }
                 Op::ToNumeric { d, s } => {
-                    if let Value::Num(x) = &r!(s) {
-                        num!(d, *x)
+                    if let V::Num(x) = r!(s).get() {
+                        num!(d, x)
                     }
                 }
                 Op::Not { d, s } => {
@@ -944,24 +937,23 @@ impl Vm {
                 Op::JEqI { a, v, t } => branch_with!(a, v, t, |x, y| x == y),
                 Op::JNeI { a, v, t } => branch_with!(a, v, t, |x, y| x != y),
                 Op::JSEqI { a, v, t } => {
-                    if matches!(&r!(a), Value::Num(x) if *x == v as f64) {
+                    if matches!(r!(a).get(), V::Num(x) if x == v as f64) {
                         go!(t)
                     } else {
                         continue;
                     }
                 }
                 Op::JSNeI { a, v, t } => {
-                    if matches!(&r!(a), Value::Num(x) if *x == v as f64) {
+                    if matches!(r!(a).get(), V::Num(x) if x == v as f64) {
                         continue;
                     } else {
                         go!(t)
                     }
                 }
                 Op::Step { it, d, .. } => {
-                    if let (Value::Obj(o), Value::Num(i), Value::Bool(false)) =
-                        (&r!(it), &r!(it + 1), &r!(it + 2))
+                    if let (V::Obj(o), V::Num(i), V::Bool(false)) =
+                        ((r!(it)).get(), (r!(it + 1)).get(), (r!(it + 2)).get())
                     {
-                        let i = *i;
                         if let Some(v) = self.heap.objs[o.0 as usize].elems.get(i as usize) {
                             if !v.is_empty() {
                                 r!(d) = v.clone();
@@ -1056,13 +1048,10 @@ impl Vm {
         }
         macro_rules! arith {
             ($d:expr, $a:expr, $b:expr, $op:expr, |$x:ident, $y:ident| $e:expr) => {{
-                let v = match (&r!($a), &r!($b)) {
-                    (Value::Num($x), Value::Num($y)) => {
-                        let ($x, $y) = (*$x, *$y);
-                        Value::Num($e)
-                    }
-                    (a, b) => {
-                        let (a, b) = (a.clone(), b.clone());
+                let v = match (r!($a).num(), r!($b).num()) {
+                    (Some($x), Some($y)) => Value::Num($e),
+                    _ => {
+                        let (a, b) = (r!($a).clone(), r!($b).clone());
                         save!();
                         self.arith($op, &a, &b)?
                     }
@@ -1072,10 +1061,10 @@ impl Vm {
         }
         macro_rules! compare {
             ($a:expr, $b:expr, |$x:ident, $y:ident| $e:expr, $o:pat) => {
-                match (&r!($a), &r!($b)) {
-                    (Value::Num($x), Value::Num($y)) => $e,
-                    (a, b) => {
-                        let (a, b) = (a.clone(), b.clone());
+                match (r!($a).num(), r!($b).num()) {
+                    (Some($x), Some($y)) => $e,
+                    _ => {
+                        let (a, b) = (r!($a).clone(), r!($b).clone());
                         save!();
                         matches!(self.less(&a, &b)?, Some($o))
                     }
@@ -1124,7 +1113,7 @@ impl Vm {
                 r!(d) = Value::Env(EnvId(self.frames.last().expect("a frame").env))
             }
             Op::RestoreEnv { s } => {
-                if let Value::Env(e) = r!(s) {
+                if let V::Env(e) = r!(s).get() {
                     self.frames.last_mut().expect("a frame").env = e.0;
                 }
             }
@@ -1221,8 +1210,8 @@ impl Vm {
                 save!();
                 let k = Key::Str(name_of(code, name));
                 let o = r!(o).clone();
-                if let Value::Obj(x) = &o {
-                    if !self.has(*x, k)? {
+                if let V::Obj(x) = o.get() {
+                    if !self.has(x, k)? {
                         if code.strict {
                             let m = format!("{} is not defined", self.key_text(k));
                             return self.throw(P::ReferenceError, &m);
@@ -1236,7 +1225,7 @@ impl Vm {
             Op::WithSet { o, s, name } => {
                 save!();
                 let k = Key::Str(name_of(code, name));
-                if let Value::Obj(o) = r!(o) {
+                if let V::Obj(o) = r!(o).get() {
                     let v = r!(s).clone();
                     let there = self.has(o, k)?;
                     if code.strict && !there {
@@ -1252,7 +1241,7 @@ impl Vm {
             Op::WithDelete { d, o, name } => {
                 save!();
                 let k = Key::Str(name_of(code, name));
-                if let Value::Obj(o) = r!(o) {
+                if let V::Obj(o) = r!(o).get() {
                     let gone = self.delete(o, k)?;
                     r!(d) = Value::Bool(gone);
                 }
@@ -1260,9 +1249,9 @@ impl Vm {
 
             // Properties.
             Op::Get { d, o, ic } => {
-                let id = match &r!(o) {
-                    Value::Obj(o) => Some(*o),
-                    Value::Str(_) => Some(self.heap.protos.0[P::String as usize]),
+                let id = match r!(o).get() {
+                    V::Obj(o) => Some(o),
+                    V::Str(_) => Some(self.heap.protos.0[P::String as usize]),
                     _ => None,
                 };
                 if let Some(id) = id {
@@ -1285,9 +1274,9 @@ impl Vm {
                 r!(d) = self.get_slow(code, &v, ic)?;
             }
             Op::Length { d, o, ic } => {
-                let len = match &r!(o) {
-                    Value::Str(s) => Some(s.len()),
-                    Value::Obj(o) => {
+                let len = match r!(o).get() {
+                    V::Str(s) => Some(s.len()),
+                    V::Obj(o) => {
                         let x = &self.heap.objs[o.0 as usize];
                         let plain = x.flags & (flag::ARRAY | flag::SPARSE) == flag::ARRAY;
                         plain.then_some(x.elems.len())
@@ -1304,7 +1293,7 @@ impl Vm {
                 }
             }
             Op::Set { o, s, ic } => {
-                if let Value::Obj(id) = r!(o) {
+                if let V::Obj(id) = r!(o).get() {
                     let c = code.caches[ic as usize].get();
                     let epoch = self.heap.epoch;
                     let x = self.heap.obj_mut(id);
@@ -1327,10 +1316,10 @@ impl Vm {
                 self.set_slow(code, &o, v, ic)?;
             }
             Op::GetAt { d, o, k } => {
-                if let (Value::Obj(id), Value::Num(i)) = (&r!(o), &r!(k)) {
-                    let at = *i as usize;
+                if let (V::Obj(id), V::Num(i)) = ((r!(o)).get(), (r!(k)).get()) {
+                    let at = i as usize;
                     let x = &self.heap.objs[id.0 as usize];
-                    if at as f64 == *i {
+                    if at as f64 == i {
                         if x.flags & (flag::SPARSE | flag::EXOTIC) == 0 {
                             if let Some(v) = x.elems.get(at) {
                                 if !v.is_empty() {
@@ -1351,9 +1340,9 @@ impl Vm {
                 r!(d) = self.get_at(&o, &k)?;
             }
             Op::SetAt { o, k, s } => {
-                if let (Value::Obj(id), Value::Num(i)) = (&r!(o), &r!(k)) {
-                    let (id, at) = (*id, *i as usize);
-                    if at as f64 == *i {
+                if let (V::Obj(id), V::Num(i)) = ((r!(o)).get(), (r!(k)).get()) {
+                    let (id, at) = (id, i as usize);
+                    if at as f64 == i {
                         let odd = flag::SPARSE | flag::EXOTIC | flag::FROZEN;
                         let x = &self.heap.objs[id.0 as usize];
                         if x.flags & odd == 0 {
@@ -1377,8 +1366,8 @@ impl Vm {
                                 return Ok(Flow::Next);
                             }
                         } else if let Kind::Typed(t) = &x.kind {
-                            if let (Value::Num(_), false) =
-                                (&self.stack[base + s as usize], t.elem.is_big())
+                            if let (V::Num(_), false) =
+                                ((self.stack[base + s as usize]).get(), t.elem.is_big())
                             {
                                 let t = **t;
                                 if self.typed_len(&t).is_some_and(|len| at < len) {
@@ -1411,13 +1400,13 @@ impl Vm {
             }
             Op::HasPrivate { d, o, k } => {
                 let (o, k) = (r!(o).clone(), r!(k).clone());
-                let (Value::Obj(o), Value::Sym(k)) = (&o, k) else {
+                let (V::Obj(o), V::Sym(k)) = (o.get(), k.get()) else {
                     let s = self.show(&o);
                     let m =
                         format!("Cannot use 'in' operator to search for a private field in {s}");
                     return self.type_error(&m);
                 };
-                r!(d) = Value::Bool(self.heap.find(*o, Key::Sym(k)).is_some());
+                r!(d) = Value::Bool(self.heap.find(o, Key::Sym(k)).is_some());
             }
             Op::GetPrivate { d, o, k } => {
                 save!();
@@ -1430,14 +1419,16 @@ impl Vm {
                 self.set_private(&o, &k, v)?;
             }
             Op::AddPrivate { o, k, s } => {
-                if let (Value::Obj(o), Value::Sym(k)) = (&r!(o), &r!(k)) {
-                    let (o, k, v) = (*o, *k, r!(s).clone());
+                if let (V::Obj(o), V::Sym(k)) = ((r!(o)).get(), (r!(k)).get()) {
+                    let (o, k, v) = (o, k, r!(s).clone());
                     self.add_private(o, k, v, W)?;
                 }
             }
             Op::AddPrivateMethod { o, k, f, kind } => {
-                if let (Value::Obj(o), Value::Sym(k), Value::Obj(f)) = (&r!(o), &r!(k), &r!(f)) {
-                    let (o, k, f) = (*o, *k, *f);
+                if let (V::Obj(o), V::Sym(k), V::Obj(f)) =
+                    ((r!(o)).get(), (r!(k)).get(), (r!(f)).get())
+                {
+                    let (o, k, f) = (o, k, f);
                     self.add_private_method(o, k, f, kind)?;
                 }
             }
@@ -1447,8 +1438,8 @@ impl Vm {
             }
             Op::SuperBase { d, f } => {
                 save!();
-                let home = match r!(f) {
-                    Value::Obj(f) => match &self.heap.obj(f).kind {
+                let home = match r!(f).get() {
+                    V::Obj(f) => match &self.heap.obj(f).kind {
                         Kind::Function(c) => c.home,
                         _ => None,
                     },
@@ -1463,7 +1454,7 @@ impl Vm {
                 save!();
                 let (this, k) = (r!(o + 1).clone(), r!(k).clone());
                 let k = self.to_key(&k)?;
-                let Value::Obj(o) = r!(o) else {
+                let V::Obj(o) = r!(o).get() else {
                     let name = self.key_text(k);
                     let m = format!("Cannot read properties of null (reading '{name}')");
                     return self.type_error(&m);
@@ -1474,7 +1465,7 @@ impl Vm {
                 save!();
                 let (this, k, v) = (r!(o + 1).clone(), r!(k).clone(), r!(s).clone());
                 let k = self.to_key(&k)?;
-                let Value::Obj(o) = r!(o) else {
+                let V::Obj(o) = r!(o).get() else {
                     let name = self.key_text(k);
                     let m = format!("Cannot set properties of null (setting '{name}')");
                     return self.type_error(&m);
@@ -1484,10 +1475,10 @@ impl Vm {
                 }
             }
             Op::ToKey { d, s } => {
-                let v = match &r!(s) {
-                    v @ (Value::Str(_) | Value::Num(_) | Value::Sym(_)) => v.clone(),
-                    v => {
-                        let v = v.clone();
+                let v = match r!(s).get() {
+                    V::Str(_) | V::Num(_) | V::Sym(_) => r!(s).clone(),
+                    _ => {
+                        let v = r!(s).clone();
                         save!();
                         let k = self.to_key(&v)?;
                         self.key_value(k)
@@ -1522,25 +1513,25 @@ impl Vm {
                 r!(d) = Value::Obj(self.heap.alloc_empty_array(room as usize));
             }
             Op::Push { a, s } => {
-                if let Value::Obj(o) = r!(a) {
+                if let V::Obj(o) = r!(a).get() {
                     let v = r!(s).clone();
                     self.heap.obj_mut(o).elems.push(v);
                 }
             }
             Op::PushHole { a } => {
-                if let Value::Obj(o) = r!(a) {
+                if let V::Obj(o) = r!(a).get() {
                     self.heap.obj_mut(o).elems.push(Value::Empty);
                 }
             }
             Op::PushAll { a, s } => {
                 save!();
                 let v = r!(s).clone();
-                if let Value::Obj(o) = r!(a) {
+                if let V::Obj(o) = r!(a).get() {
                     self.push_all(o, &v)?;
                 }
             }
             Op::Define { o, s, ic } => {
-                if let Value::Obj(id) = r!(o) {
+                if let V::Obj(id) = r!(o).get() {
                     let v = r!(s).clone();
                     let c = code.caches[ic as usize].get();
                     let x = self.heap.obj_mut(id);
@@ -1556,7 +1547,7 @@ impl Vm {
             }
             Op::DefineAt { o, k, s } => {
                 save!();
-                if let Value::Obj(o) = r!(o) {
+                if let V::Obj(o) = r!(o).get() {
                     let (k, v) = (r!(k).clone(), r!(s).clone());
                     let k = self.to_key(&k)?;
                     self.create(o, k, v)?;
@@ -1564,25 +1555,25 @@ impl Vm {
             }
             Op::Method { o, k, f, kind } => {
                 save!();
-                if let (Value::Obj(o), Value::Obj(f)) = (&r!(o), &r!(f)) {
-                    let (o, f, k) = (*o, *f, r!(k).clone());
+                if let (V::Obj(o), V::Obj(f)) = ((r!(o)).get(), (r!(f)).get()) {
+                    let (o, f, k) = (o, f, r!(k).clone());
                     let k = self.to_key(&k)?;
                     self.define_method(o, k, f, kind)?;
                 }
             }
             Op::SetProto { o, s } => {
-                let p = match r!(s) {
-                    Value::Obj(p) => Some(p),
-                    Value::Null => None,
+                let p = match r!(s).get() {
+                    V::Obj(p) => Some(p),
+                    V::Null => None,
                     _ => return Ok(Flow::Next),
                 };
-                if let Value::Obj(o) = r!(o) {
+                if let V::Obj(o) = r!(o).get() {
                     self.heap.set_proto(o, p);
                 }
             }
             Op::Spread { o, s } => {
                 save!();
-                if let Value::Obj(o) = r!(o) {
+                if let V::Obj(o) = r!(o).get() {
                     let v = r!(s).clone();
                     self.copy_properties(o, &v, &[])?;
                 }
@@ -1616,15 +1607,15 @@ impl Vm {
                 r!(d) = Value::Obj(self.make_closure(p, env));
             }
             Op::SetHome { f, home } => {
-                if let (Value::Obj(f), Value::Obj(h)) = (&r!(f), &r!(home)) {
-                    let (f, h) = (*f, *h);
+                if let (V::Obj(f), V::Obj(h)) = ((r!(f)).get(), (r!(home)).get()) {
+                    let (f, h) = (f, h);
                     if let Kind::Function(c) = &mut self.heap.obj_mut(f).kind {
                         c.home = Some(h);
                     }
                 }
             }
             Op::NameFn { f, k, prefix } => {
-                if let Value::Obj(f) = r!(f) {
+                if let V::Obj(f) = r!(f).get() {
                     let k = r!(k).clone();
                     self.name_function(f, &k, prefix)?;
                 }
@@ -1641,16 +1632,16 @@ impl Vm {
                 r!(d + 1) = Value::Obj(o);
             }
             Op::SetFields { class, f } => {
-                if let (Value::Obj(c), Value::Obj(f)) = (&r!(class), &r!(f)) {
-                    let (c, f) = (*c, *f);
+                if let (V::Obj(c), V::Obj(f)) = ((r!(class)).get(), (r!(f)).get()) {
+                    let (c, f) = (c, f);
                     if let Kind::Function(x) = &mut self.heap.obj_mut(c).kind {
                         x.fields = Some(f);
                     }
                 }
             }
             Op::GetFields { d, class } => {
-                let f = match r!(class) {
-                    Value::Obj(c) => match &self.heap.obj(c).kind {
+                let f = match r!(class).get() {
+                    V::Obj(c) => match &self.heap.obj(c).kind {
                         Kind::Function(x) => x.fields,
                         _ => None,
                     },
@@ -1671,7 +1662,7 @@ impl Vm {
                 }
             }
             Op::ToText { d, s } => {
-                if !matches!(r!(s), Value::Str(_)) {
+                if !r!(s).is_str() {
                     let v = r!(s).clone();
                     save!();
                     r!(d) = Value::Str(self.to_str(&v)?);
@@ -1680,12 +1671,12 @@ impl Vm {
                 }
             }
             Op::Text { d, from, n } => {
-                let mut out = match &r!(from) {
-                    Value::Str(s) => s.clone(),
+                let mut out = match r!(from).get() {
+                    V::Str(s) => s.clone(),
                     _ => JsStr::empty(),
                 };
                 for i in 1..n {
-                    if let Value::Str(s) = &r!(from + i) {
+                    if let V::Str(s) = (r!(from + i)).get() {
                         let s = s.clone();
                         out = self.concat(&out, &s)?;
                     }
@@ -1707,7 +1698,7 @@ impl Vm {
             }
             Op::Unstash { r, n, s, d } => {
                 let v = r!(s).clone();
-                if let Value::Obj(o) = r!(r) {
+                if let V::Obj(o) = r!(r).get() {
                     let all = std::mem::take(&mut self.heap.obj_mut(o).elems);
                     for (i, x) in all.into_iter().take(n as usize).enumerate() {
                         r!(r as usize + i) = x;
@@ -1717,7 +1708,7 @@ impl Vm {
             }
 
             Op::ListFrom { a, n } => {
-                if let Value::Obj(o) = r!(a) {
+                if let V::Obj(o) = r!(a).get() {
                     let all = &mut self.heap.obj_mut(o).elems;
                     all.drain(..all.len().min(n as usize));
                 }
@@ -1743,7 +1734,7 @@ impl Vm {
             Op::Call { d, base: b, n } => {
                 let at = base + b as usize + 1;
                 let argc = n as usize;
-                let Value::Obj(id) = self.stack[at - 1] else {
+                let V::Obj(id) = (self.stack[at - 1]).get() else {
                     return self.not_a_function(code, b, at);
                 };
                 save!();
@@ -1794,11 +1785,11 @@ impl Vm {
                 if !self.is_constructor(&f) {
                     return self.not_a_constructor(code, b, &f);
                 }
-                let Value::Obj(id) = f else { unreachable!() };
+                let V::Obj(id) = f.get() else { unreachable!() };
                 if let Kind::Function(_) = &self.heap.objs[id.0 as usize].kind {
                     self.make_this(id, at, id)?;
-                    let learn = if let (Value::Obj(_) | Value::Empty, Kind::Function(c)) =
-                        (&self.stack[at], &self.heap.obj(id).kind)
+                    let learn = if let (V::Obj(_) | V::Empty, Kind::Function(c)) =
+                        (self.stack[at].get(), &self.heap.obj(id).kind)
                     {
                         c.proto.code.get().is_some_and(|c| c.plain) as u8 * LEARN
                     } else {
@@ -1822,12 +1813,12 @@ impl Vm {
                     return self.not_a_constructor(code, b, &f);
                 }
                 let args = self.list_in(&r!(b + 2).clone());
-                if let Value::Obj(f) = f {
+                if let V::Obj(f) = f.get() {
                     r!(d) = self.construct(f, &args, f)?;
                 }
             }
             Op::SuperClass { d, f } => {
-                if let Value::Obj(f) = r!(f) {
+                if let V::Obj(f) = r!(f).get() {
                     let p = self.get_proto(f)?;
                     r!(d) = Value::opt(p);
                 }
@@ -1842,9 +1833,9 @@ impl Vm {
                         format!("Super constructor {s} of anonymous class is not a constructor");
                     return self.type_error(&m);
                 }
-                if let (Value::Obj(f), Value::Obj(nt)) = (&f, &r!(nt)) {
-                    if matches!(self.heap.obj(*f).kind, Kind::Function(_)) {
-                        let (f, nt) = (*f, *nt);
+                if let (V::Obj(f), V::Obj(nt)) = (f.get(), (r!(nt)).get()) {
+                    if matches!(self.heap.obj(f).kind, Kind::Function(_)) {
+                        let (f, nt) = (f, nt);
                         self.make_this(f, at, nt)?;
                         self.enter(f, at, n as usize, Some(nt), d, CONSTRUCT)?;
                         self.step()?;
@@ -1852,7 +1843,7 @@ impl Vm {
                     }
                 }
                 let args = self.stack[at + 1..at + 1 + n as usize].to_vec();
-                if let (Value::Obj(f), Value::Obj(nt)) = (f, r!(nt).clone()) {
+                if let (V::Obj(f), V::Obj(nt)) = (f.get(), (r!(nt).clone()).get()) {
                     r!(d) = self.construct(f, &args, nt)?;
                     self.step()?;
                 }
@@ -1867,7 +1858,7 @@ impl Vm {
                     return self.type_error(&m);
                 }
                 let args = self.list_in(&r!(b + 2).clone());
-                if let (Value::Obj(f), Value::Obj(nt)) = (f, r!(nt).clone()) {
+                if let (V::Obj(f), V::Obj(nt)) = (f.get(), (r!(nt).clone()).get()) {
                     r!(d) = self.construct(f, &args, nt)?;
                     self.step()?;
                 }
@@ -1899,9 +1890,9 @@ impl Vm {
                 leave!(f, v);
             }
             Op::RetThis { s, this } => {
-                let v = match &r!(s) {
-                    v @ Value::Obj(_) => v.clone(),
-                    Value::Undefined => {
+                let v = match r!(s).get() {
+                    V::Obj(_) => r!(s).clone(),
+                    V::Undefined => {
                         let v = r!(this).clone();
                         if v.is_empty() {
                             let from = self.caller_realm();
@@ -1917,22 +1908,22 @@ impl Vm {
                 };
                 self.signal = Signal::Done;
                 let f = self.frames.pop().expect("a frame");
-                if let (Value::Obj(o), true) = (&v, f.flags & LEARN != 0) {
-                    self.learn(ObjId(f.func), Some(*o));
+                if let (Some(o), true) = (v.obj(), f.flags & LEARN != 0) {
+                    self.learn(ObjId(f.func), Some(o));
                 }
                 leave!(f, v);
             }
 
             // Arithmetic.
             Op::Add { d, a, b } => {
-                let v = match (&r!(a), &r!(b)) {
-                    (Value::Num(x), Value::Num(y)) => Value::Num(x + y),
-                    (Value::Str(x), Value::Str(y)) => {
-                        let (x, y) = (x.clone(), y.clone());
+                let v = match ((r!(a)).get(), (r!(b)).get()) {
+                    (V::Num(x), V::Num(y)) => Value::Num(x + y),
+                    (V::Str(x), V::Str(y)) => {
+                        let (x, y) = ((*x).clone(), (*y).clone());
                         Value::Str(self.concat(&x, &y)?)
                     }
-                    (x, y) => {
-                        let (x, y) = (x.clone(), y.clone());
+                    _ => {
+                        let (x, y) = (r!(a).clone(), r!(b).clone());
                         save!();
                         self.add(&x, &y)?
                     }
@@ -1965,10 +1956,10 @@ impl Vm {
                 .wrapping_shr(conv::to_int32(y) as u32)
                 as f64),
             Op::AddI { d, a, v } => {
-                let x = match &r!(a) {
-                    Value::Num(x) => Value::Num(x + v as f64),
-                    x => {
-                        let x = x.clone();
+                let x = match r!(a).get() {
+                    V::Num(x) => Value::Num(x + v as f64),
+                    _ => {
+                        let x = r!(a).clone();
                         save!();
                         self.arith(Math::Sub, &x, &Value::Num(-(v as f64)))?
                     }
@@ -1976,10 +1967,10 @@ impl Vm {
                 r!(d) = x;
             }
             Op::BitAndI { d, a, v } => {
-                let x = match &r!(a) {
-                    Value::Num(x) => Value::Num((conv::to_int32(*x) & v) as f64),
-                    x => {
-                        let x = x.clone();
+                let x = match r!(a).get() {
+                    V::Num(x) => Value::Num((conv::to_int32(x) & v) as f64),
+                    _ => {
+                        let x = r!(a).clone();
                         save!();
                         self.arith(Math::And, &x, &Value::Num(v as f64))?
                     }
@@ -1987,10 +1978,10 @@ impl Vm {
                 r!(d) = x;
             }
             Op::ShrI { d, a, v } => {
-                let x = match &r!(a) {
-                    Value::Num(x) => Value::Num((conv::to_int32(*x) >> v) as f64),
-                    x => {
-                        let x = x.clone();
+                let x = match r!(a).get() {
+                    V::Num(x) => Value::Num((conv::to_int32(x) >> v) as f64),
+                    _ => {
+                        let x = r!(a).clone();
                         save!();
                         self.arith(Math::Shr, &x, &Value::Num(v as f64))?
                     }
@@ -2056,9 +2047,9 @@ impl Vm {
             Op::SNe { d, a, b } => r!(d) = Value::Bool(!r!(a).same(&r!(b))),
             Op::InstanceOf { d, a, b } => {
                 save!();
-                if let Value::Obj(y) = r!(b) {
-                    let x = match r!(a) {
-                        Value::Obj(x) => Some(x),
+                if let V::Obj(y) = r!(b).get() {
+                    let x = match r!(a).get() {
+                        V::Obj(x) => Some(x),
                         _ => None,
                     };
                     if let Some(yes) = self.quick_instance(x, y) {
@@ -2068,7 +2059,7 @@ impl Vm {
                 }
                 let (x, y) = (r!(a).clone(), r!(b).clone());
                 r!(d) = Value::Bool(self.instance_of(&x, &y)?);
-                if let Value::Obj(f) = y {
+                if let V::Obj(f) = y.get() {
                     if matches!(self.heap.obj(f).kind, Kind::Function(_)) {
                         self.learn(f, None);
                     }
@@ -2080,15 +2071,16 @@ impl Vm {
                 r!(d) = Value::Bool(self.is_in(&x, &y)?);
             }
             Op::Neg { d, s } => {
-                let v = match &r!(s) {
-                    Value::Num(x) => Value::Num(-x),
-                    v => {
-                        let v = v.clone();
+                let v = match r!(s).get() {
+                    V::Num(x) => Value::Num(-x),
+                    _ => {
+                        let v = r!(s).clone();
                         save!();
-                        match self.to_numeric(&v)? {
-                            Value::Big(b) => Value::Big(Rc::new(b.neg())),
-                            Value::Num(x) => Value::Num(-x),
-                            v => v,
+                        let n = self.to_numeric(&v)?;
+                        match n.get() {
+                            V::Big(b) => Value::Big(Rc::new(b.neg())),
+                            V::Num(x) => Value::Num(-x),
+                            _ => n,
                         }
                     }
                 };
@@ -2107,10 +2099,11 @@ impl Vm {
             Op::BitNot { d, s } => {
                 let v = r!(s).clone();
                 save!();
-                r!(d) = match self.to_numeric(&v)? {
-                    Value::Big(b) => Value::Big(Rc::new(b.not())),
-                    Value::Num(x) => Value::Num(!conv::to_int32(x) as f64),
-                    v => v,
+                let n = self.to_numeric(&v)?;
+                r!(d) = match n.get() {
+                    V::Big(b) => Value::Big(Rc::new(b.not())),
+                    V::Num(x) => Value::Num(!conv::to_int32(x) as f64),
+                    _ => n,
                 };
             }
             Op::Not { d, s } => r!(d) = Value::Bool(!r!(s).truthy()),
@@ -2120,18 +2113,19 @@ impl Vm {
             }
             Op::Inc { d, s } | Op::Dec { d, s } => {
                 let by = if let Op::Inc { .. } = op { 1 } else { -1 };
-                let v = match &r!(s) {
-                    Value::Num(x) => Value::Num(x + by as f64),
-                    v => {
-                        let v = v.clone();
+                let v = match r!(s).get() {
+                    V::Num(x) => Value::Num(x + by as f64),
+                    _ => {
+                        let v = r!(s).clone();
                         save!();
-                        match self.to_numeric(&v)? {
-                            Value::Num(x) => Value::Num(x + by as f64),
-                            Value::Big(b) => {
+                        let n = self.to_numeric(&v)?;
+                        match n.get() {
+                            V::Num(x) => Value::Num(x + by as f64),
+                            V::Big(b) => {
                                 let one = crate::bigint::BigInt::from_i64(by);
                                 Value::Big(Rc::new(b.add(&one)))
                             }
-                            v => v,
+                            _ => n,
                         }
                     }
                 };
@@ -2143,12 +2137,12 @@ impl Vm {
                 let v = r!(s).clone();
                 save!();
                 let old = self.to_numeric(&v)?;
-                r!(s) = match &old {
-                    Value::Big(b) => {
+                r!(s) = match old.get() {
+                    V::Big(b) => {
                         let one = crate::bigint::BigInt::from_i64(by);
                         Value::Big(Rc::new(b.add(&one)))
                     }
-                    v => Value::Num(v.num().unwrap_or(f64::NAN) + by as f64),
+                    _ => Value::Num(old.num().unwrap_or(f64::NAN) + by as f64),
                 };
                 r!(d) = old;
             }
@@ -2297,10 +2291,10 @@ impl Vm {
                 }
             }
             Op::JLtI { a, v, t } => {
-                let yes = match &r!(a) {
-                    Value::Num(x) => *x < v as f64,
-                    x => {
-                        let x = x.clone();
+                let yes = match r!(a).get() {
+                    V::Num(x) => x < v as f64,
+                    _ => {
+                        let x = r!(a).clone();
                         save!();
                         self.less(&x, &Value::Num(v as f64))? == Some(Ordering::Less)
                     }
@@ -2310,10 +2304,10 @@ impl Vm {
                 }
             }
             Op::JNotLtI { a, v, t } => {
-                let yes = match &r!(a) {
-                    Value::Num(x) => *x < v as f64,
-                    x => {
-                        let x = x.clone();
+                let yes = match r!(a).get() {
+                    V::Num(x) => x < v as f64,
+                    _ => {
+                        let x = r!(a).clone();
                         save!();
                         self.less(&x, &Value::Num(v as f64))? == Some(Ordering::Less)
                     }
@@ -2323,12 +2317,12 @@ impl Vm {
                 }
             }
             Op::JSEqI { a, v, t } => {
-                if matches!(&r!(a), Value::Num(x) if *x == v as f64) {
+                if matches!(r!(a).get(), V::Num(x) if x == v as f64) {
                     go!(t)
                 }
             }
             Op::JSNeI { a, v, t } => {
-                if !matches!(&r!(a), Value::Num(x) if *x == v as f64) {
+                if !matches!(r!(a).get(), V::Num(x) if x == v as f64) {
                     go!(t)
                 }
             }
@@ -2344,12 +2338,12 @@ impl Vm {
                 r!(d + 2) = Value::Bool(false);
             }
             Op::Step { it, d, t } => {
-                if let Value::Bool(true) = r!(it + 2) {
+                if let V::Bool(true) = (r!(it + 2)).get() {
                     go!(t);
                     return Ok(Flow::Next);
                 }
-                if let (Value::Obj(o), Value::Num(i)) = (&r!(it), &r!(it + 1)) {
-                    let (o, i) = (*o, *i as usize);
+                if let (V::Obj(o), V::Num(i)) = ((r!(it)).get(), (r!(it + 1)).get()) {
+                    let (o, i) = (o, i as usize);
                     let v = match self.heap.objs[o.0 as usize].elems.get(i) {
                         Some(v) if !v.is_empty() => Some(v.clone()),
                         _ if i < self.heap.array_len(o) as usize => {
@@ -2385,7 +2379,7 @@ impl Vm {
                 save!();
                 let out = self.new_array(Vec::new());
                 r!(d) = Value::Obj(out);
-                if !matches!(r!(it + 2), Value::Bool(true)) {
+                if !r!(it + 2).is_true() {
                     r!(it + 2) = Value::Bool(true);
                     let (a, mut b) = (r!(it).clone(), r!(it + 1).clone());
                     while let Some(v) = self.next_of(&a, &mut b)? {
@@ -2395,10 +2389,10 @@ impl Vm {
                 }
             }
             Op::Close { it, quiet } => {
-                if !matches!(r!(it + 2), Value::Bool(true)) {
+                if !r!(it + 2).is_true() {
                     save!();
                     r!(it + 2) = Value::Bool(true);
-                    if !matches!(r!(it + 1), Value::Num(_)) {
+                    if !r!(it + 1).is_num() {
                         let a = r!(it).clone();
                         self.close_iterator(&a, quiet)?;
                     }
@@ -2428,7 +2422,7 @@ impl Vm {
             Op::AsyncStepDone { it, d, t } => {
                 save!();
                 let v = r!(d).clone();
-                let Value::Obj(o) = v else {
+                let V::Obj(o) = v.get() else {
                     let v = self.show(&v);
                     return self.type_error(&format!("Iterator result {v} is not an object"));
                 };
@@ -2441,7 +2435,7 @@ impl Vm {
             }
             Op::AsyncClose { it, d, quiet } => {
                 r!(d) = Value::Undefined;
-                if !matches!(r!(it + 2), Value::Bool(true)) {
+                if !r!(it + 2).is_true() {
                     save!();
                     r!(it + 2) = Value::Bool(true);
                     let a = r!(it).clone();
@@ -2460,8 +2454,8 @@ impl Vm {
             }
             Op::ForInNext { it, d, t } => {
                 save!();
-                match r!(it) {
-                    Value::Obj(o) => match self.for_in_next(o)? {
+                match r!(it).get() {
+                    V::Obj(o) => match self.for_in_next(o)? {
                         Some(v) => r!(d) = v,
                         None => go!(t),
                     },
@@ -2530,19 +2524,19 @@ impl Vm {
                 r!(it + 2) = Value::Num(how as f64);
             }
             Op::DelegateDone { it, d, t } => {
-                if matches!(r!(it + 2), Value::Num(3.0)) {
+                if r!(it + 2).num() == Some(3.0) {
                     go!(t);
                     return Ok(Flow::Next);
                 }
                 save!();
                 let v = r!(d).clone();
-                let Value::Obj(o) = v else {
+                let V::Obj(o) = v.get() else {
                     let v = self.show(&v);
                     return self.type_error(&format!("Iterator result {v} is not an object"));
                 };
                 if self.get(o, n::DONE)?.truthy() {
                     r!(d) = self.get(o, n::VALUE)?;
-                    if matches!(r!(it + 2), Value::Num(1.0)) {
+                    if r!(it + 2).num() == Some(1.0) {
                         r!(it + 2) = Value::Num(0.0);
                     }
                     go!(t);
@@ -2554,14 +2548,14 @@ impl Vm {
             Op::Using { list, s, wait } => {
                 save!();
                 let v = r!(s).clone();
-                if let Value::Obj(l) = r!(list) {
+                if let V::Obj(l) = r!(list).get() {
                     self.using(l, &v, wait)?;
                 }
             }
             Op::Dispose { list, d, t } => {
                 save!();
                 r!(d) = Value::Undefined;
-                if let Value::Obj(l) = r!(list) {
+                if let V::Obj(l) = r!(list).get() {
                     match self.dispose_last(l)? {
                         Some(v) => r!(d) = v,
                         None => go!(t),
@@ -2570,12 +2564,12 @@ impl Vm {
             }
             Op::Suppress { list, s } => {
                 let v = r!(s).clone();
-                if let Value::Obj(l) = r!(list) {
+                if let V::Obj(l) = r!(list).get() {
                     self.suppress(l, v);
                 }
             }
             Op::DisposeEnd { list } => {
-                if let Value::Obj(l) = r!(list) {
+                if let V::Obj(l) = r!(list).get() {
                     if let Some(v) = self.suppressed(l) {
                         return Err(Halt::Throw(v));
                     }
@@ -2620,15 +2614,15 @@ impl Vm {
             return v;
         }
         if f.flags & LEARN != 0 {
-            if let Value::Obj(o) = self.stack[f.base as usize] {
+            if let V::Obj(o) = (self.stack[f.base as usize]).get() {
                 self.learn(ObjId(f.func), Some(o));
             }
         }
         if f.flags & ASYNC != 0 {
             return self.finish_async(f, Ok(v));
         }
-        match v {
-            Value::Obj(_) => v,
+        match v.get() {
+            V::Obj(_) => v,
             _ => self.stack[f.base as usize].clone(),
         }
     }
@@ -2704,12 +2698,12 @@ impl Vm {
     }
 
     fn list_in(&self, v: &Value) -> Vec<Value> {
-        match v {
-            Value::Obj(o) => {
-                let all = self.heap.obj(*o).elems.iter();
-                let gap = |v: &Value| match v {
-                    Value::Empty => Value::Undefined,
-                    v => v.clone(),
+        match v.get() {
+            V::Obj(o) => {
+                let all = self.heap.obj(o).elems.iter();
+                let gap = |v: &Value| match v.get() {
+                    V::Empty => Value::Undefined,
+                    _ => v.clone(),
                 };
                 all.map(gap).collect()
             }
@@ -2747,9 +2741,9 @@ impl Vm {
 
     fn get_slow(&mut self, code: &Code, v: &Value, ic: u32) -> Res<Value> {
         let k = Key::Str(code.names[ic as usize]);
-        let start = match v {
-            Value::Obj(o) => *o,
-            Value::Undefined | Value::Null => return self.get_v(v, k),
+        let start = match v.get() {
+            V::Obj(o) => o,
+            V::Undefined | V::Null => return self.get_v(v, k),
             _ => {
                 if k == Key::Str(n::LENGTH) {
                     return self.get_v(v, k);
@@ -2759,7 +2753,7 @@ impl Vm {
         };
         if let Some(p) = self.heap.place_of(start, code.names[ic as usize]) {
             let found = self.heap.at_place(start, p).clone();
-            if let Value::Accessor(a) = &found {
+            if let V::Accessor(a) = found.get() {
                 return match a.get {
                     Some(f) => self.call(&Value::Obj(f), v, &[]),
                     None => Ok(Value::Undefined),
@@ -2800,7 +2794,7 @@ impl Vm {
             }
             if let Some((slot, attrs)) = self.heap.find(at, k) {
                 let found = self.heap.obj(at).slots[slot as usize].clone();
-                if let Value::Accessor(a) = &found {
+                if let V::Accessor(a) = found.get() {
                     return match a.get {
                         Some(f) => self.call(&Value::Obj(f), v, &[]),
                         None => Ok(Value::Undefined),
@@ -2839,7 +2833,7 @@ impl Vm {
             }
             if let Some((slot, _)) = self.heap.find(p, k) {
                 let v = &self.heap.obj(p).slots[slot as usize];
-                return matches!(v, Value::Accessor(a) if a.get == Some(self.intr.typed_length));
+                return matches!(v.get(), V::Accessor(a) if a.get == Some(self.intr.typed_length));
             }
             at = p;
         }
@@ -2849,10 +2843,9 @@ impl Vm {
     pub(crate) fn set_slow(&mut self, code: &Code, o: &Value, v: Value, ic: u32) -> Res<()> {
         let a = code.names[ic as usize];
         let k = Key::Str(a);
-        let Value::Obj(id) = o else {
+        let V::Obj(id) = o.get() else {
             return self.set_key(o, k, v, code.strict);
         };
-        let id = *id;
         let v = match self.heap.set_again(id, a, v) {
             Ok(c) => {
                 code.jit.seen(ic, code.caches[ic as usize].get());
@@ -2918,9 +2911,9 @@ impl Vm {
 
     /// `o[k] = v` for any `o`.
     pub fn set_key(&mut self, o: &Value, k: Key, v: Value, strict: bool) -> Res<()> {
-        let id = match o {
-            Value::Obj(id) => *id,
-            Value::Undefined | Value::Null => {
+        let id = match o.get() {
+            V::Obj(id) => id,
+            V::Undefined | V::Null => {
                 let (o, name) = (self.show(o), self.key_text(k));
                 let m = format!("Cannot set properties of {o} (setting '{name}')");
                 return self.type_error(&m);
@@ -2939,10 +2932,10 @@ impl Vm {
     }
 
     fn get_at(&mut self, o: &Value, k: &Value) -> Res<Value> {
-        if let (Value::Str(s), Value::Num(i)) = (o, k) {
-            let at = *i as usize;
-            if at as f64 == *i && at < s.len() {
-                return Ok(self.char_at(s, at));
+        if let (V::Str(s), V::Num(i)) = (o.get(), k.get()) {
+            let at = i as usize;
+            if at as f64 == i && at < s.len() {
+                return Ok(self.char_at(&s, at));
             }
         }
         if o.is_nullish() {
@@ -3138,11 +3131,11 @@ impl Vm {
     }
 
     fn with_has(&mut self, o: &Value, k: Key) -> Res<bool> {
-        let Value::Obj(o) = o else { return Ok(false) };
-        if !self.has(*o, k)? {
+        let V::Obj(o) = o.get() else { return Ok(false) };
+        if !self.has(o, k)? {
             return Ok(false);
         }
-        if let Value::Obj(u) = self.get(*o, sym::UNSCOPABLES)? {
+        if let V::Obj(u) = (self.get(o, sym::UNSCOPABLES)?).get() {
             return Ok(!self.get(u, k)?.truthy());
         }
         Ok(true)
@@ -3158,8 +3151,8 @@ impl Vm {
             let this = self.stack[at + 1].clone();
             return self.call(&f, &this, &args);
         }
-        match (&code.constants[k as usize], args.first()) {
-            (Constant::Scope(s), Some(Value::Str(text))) => {
+        match (&code.constants[k as usize], args.first().map(|v| v.get())) {
+            (Constant::Scope(s), Some(V::Str(text))) => {
                 let (s, text) = (s.clone(), text.clone());
                 self.direct_eval(&text, &s)
             }
@@ -3183,8 +3176,8 @@ impl Vm {
     // ---- private names ----
 
     fn private_error<T>(&mut self, k: &Value, doing: &str) -> Res<T> {
-        let name = match k {
-            Value::Sym(s) => self.key_text(Key::Sym(*s)),
+        let name = match k.get() {
+            V::Sym(s) => self.key_text(Key::Sym(s)),
             _ => String::new(),
         };
         self.type_error(&format!(
@@ -3193,36 +3186,37 @@ impl Vm {
     }
 
     fn get_private(&mut self, o: &Value, k: &Value) -> Res<Value> {
-        let (Value::Obj(id), Value::Sym(s)) = (o, k) else {
+        let (V::Obj(id), V::Sym(s)) = (o.get(), k.get()) else {
             return self.private_error(k, "read");
         };
-        let Some(slot) = self.heap.private_place(*id, *s) else {
+        let Some(slot) = self.heap.private_place(id, s) else {
             return self.private_error(k, "read");
         };
-        match self.heap.obj(*id).slots[slot as usize].clone() {
-            Value::Accessor(a) => match a.get {
+        let v = self.heap.obj(id).slots[slot as usize].clone();
+        match v.get() {
+            V::Accessor(a) => match a.get {
                 Some(f) => self.call(&Value::Obj(f), o, &[]),
                 None => {
-                    let name = self.key_text(Key::Sym(*s));
+                    let name = self.key_text(Key::Sym(s));
                     self.type_error(&format!("'{name}' was defined without a getter"))
                 }
             },
-            v => Ok(v),
+            _ => Ok(v),
         }
     }
 
     fn set_private(&mut self, o: &Value, k: &Value, v: Value) -> Res<()> {
-        let (Value::Obj(id), Value::Sym(s)) = (o, k) else {
+        let (V::Obj(id), V::Sym(s)) = (o.get(), k.get()) else {
             return self.private_error(k, "write");
         };
-        let Err(v) = self.heap.set_private(*id, *s, v) else {
+        let Err(v) = self.heap.set_private(id, s, v) else {
             return Ok(());
         };
-        let Some((slot, _)) = self.heap.find(*id, Key::Sym(*s)) else {
+        let Some((slot, _)) = self.heap.find(id, Key::Sym(s)) else {
             return self.private_error(k, "write");
         };
-        let name = |vm: &mut Vm| vm.key_text(Key::Sym(*s));
-        if let Value::Accessor(a) = self.heap.obj(*id).slots[slot as usize].clone() {
+        let name = |vm: &mut Vm| vm.key_text(Key::Sym(s));
+        if let V::Accessor(a) = (self.heap.obj(id).slots[slot as usize].clone()).get() {
             return match a.set {
                 Some(f) => self.call(&Value::Obj(f), o, &[v]).map(|_| ()),
                 None => {
@@ -3252,7 +3246,7 @@ impl Vm {
         }
         let mut a = Accessor::default();
         if let Some((slot, _)) = self.heap.find(o, Key::Sym(k)) {
-            if let Value::Accessor(old) = &self.heap.obj(o).slots[slot as usize] {
+            if let V::Accessor(old) = (self.heap.obj(o).slots[slot as usize]).get() {
                 a = **old;
             }
             let half = if kind == 1 { &mut a.get } else { &mut a.set };
@@ -3300,8 +3294,8 @@ impl Vm {
 
     /// Name a function after a computed property name.
     fn name_function(&mut self, f: ObjId, k: &Value, prefix: u8) -> Res<()> {
-        let mut s = match k {
-            Value::Sym(s) => {
+        let mut s = match k.get() {
+            V::Sym(s) => {
                 let private = self.heap.symbols[s.0 as usize].1;
                 match &self.heap.symbols[s.0 as usize].0 {
                     Some(d) if private => d.clone(),
@@ -3309,7 +3303,7 @@ impl Vm {
                     None => JsStr::empty(),
                 }
             }
-            k => self.to_str(k)?,
+            _ => self.to_str(k)?,
         };
         if prefix > 0 {
             let p = if prefix == 1 { "get " } else { "set " };
@@ -3319,7 +3313,7 @@ impl Vm {
         let own = !self.heap.has_flag(f, flag::LAZY)
             && match self.heap.find(f, Key::Str(n::NAME)) {
                 Some((slot, _)) => {
-                    !matches!(&self.heap.obj(f).slots[slot as usize], Value::Str(s) if s.is_empty())
+                    !matches!((self.heap.obj(f).slots[slot as usize]).get(), V::Str(s) if s.is_empty())
                 }
                 None => false,
             };
@@ -3363,10 +3357,11 @@ impl Vm {
                     return self.type_error(&m);
                 }
                 up = v.obj().expect("a constructor");
-                proto_up = match self.get(up, n::PROTOTYPE)? {
-                    Value::Obj(p) => Some(p),
-                    Value::Null => None,
-                    p => {
+                let p = self.get(up, n::PROTOTYPE)?;
+                proto_up = match p.get() {
+                    V::Obj(p) => Some(p),
+                    V::Null => None,
+                    _ => {
                         let s = self.show(&p);
                         let m = format!(
                             "Class extends value does not have valid prototype property {s}"
@@ -3417,7 +3412,7 @@ impl Vm {
             Kind::Arguments
         };
         let o = self.alloc_as(P::Object, kind);
-        self.heap.bytes += len * 16;
+        self.heap.bytes += len * crate::heap::VALUE_BYTES;
         let x = self.heap.obj_mut(o);
         x.elems = v;
         if mapped {
@@ -3502,15 +3497,16 @@ impl Vm {
                 let Some((slot, _)) = self.heap.find(o, *k) else {
                     continue;
                 };
-                let v = match self.heap.obj(o).slots[slot as usize].clone() {
-                    v @ Value::Accessor(_) => self.read_prop(
+                let old = self.heap.obj(o).slots[slot as usize].clone();
+                let v = match old.get() {
+                    V::Accessor(_) => self.read_prop(
                         crate::object::Prop {
-                            value: v,
+                            value: old,
                             attrs: ACC,
                         },
                         from,
                     )?,
-                    v => v,
+                    _ => old,
                 };
                 match self.heap.find(to, *k) {
                     None => self.heap.add(to, *k, v, WEC),
@@ -3572,8 +3568,8 @@ impl Vm {
     /// The iterator of a value and its `next`; a plain array is its own,
     /// with a place in it instead.
     pub fn iterator_of(&mut self, v: &Value) -> Res<(Value, Value)> {
-        if let Value::Obj(o) = v {
-            if self.plain_array(*o) {
+        if let V::Obj(o) = v.get() {
+            if self.plain_array(o) {
                 return Ok((v.clone(), Value::Num(0.0)));
             }
         }
@@ -3592,7 +3588,7 @@ impl Vm {
 
     pub fn iterator_from(&mut self, v: &Value, f: &Value) -> Res<(Value, Value)> {
         let i = self.call(f, v, &[])?;
-        let Value::Obj(o) = i else {
+        let V::Obj(o) = i.get() else {
             return self.type_error("Result of the Symbol.iterator method is not an object");
         };
         let next = self.next_fn(o)?;
@@ -3602,34 +3598,35 @@ impl Vm {
 
     /// An iterator's `next`. A number would mean a plain array to us.
     fn next_fn(&mut self, o: ObjId) -> Res<Value> {
-        Ok(match self.get(o, n::NEXT)? {
-            Value::Num(_) => Value::Bool(false),
-            f => f,
+        let f = self.get(o, n::NEXT)?;
+        Ok(match f.get() {
+            V::Num(_) => Value::Bool(false),
+            _ => f,
         })
     }
 
     /// The next value, for either kind of iterator [`Vm::iterator_of`] gives.
     pub fn next_of(&mut self, a: &Value, b: &mut Value) -> Res<Option<Value>> {
-        if let (Value::Obj(o), Value::Num(i)) = (a, &*b) {
-            let i = *i as u32;
-            if i >= self.heap.array_len(*o) {
+        if let (V::Obj(o), V::Num(i)) = (a.get(), (*b).get()) {
+            let i = i as u32;
+            if i >= self.heap.array_len(o) {
                 return Ok(None);
             }
             *b = Value::Num(i as f64 + 1.0);
-            return self.get(*o, i).map(Some);
+            return self.get(o, i).map(Some);
         }
         self.iterator_step(a, b)
     }
 
     pub fn iterator_step(&mut self, i: &Value, next: &Value) -> Res<Option<Value>> {
-        if let (Value::Obj(o), Value::Obj(f)) = (i, next) {
+        if let (V::Obj(o), V::Obj(f)) = (i.get(), next.get()) {
             // Built-in iterators need no object for each answer.
-            if let Some(r) = self.quick_step(*o, *f) {
+            if let Some(r) = self.quick_step(o, f) {
                 return r;
             }
         }
         let r = self.call(next, i, &[])?;
-        let Value::Obj(o) = r else {
+        let V::Obj(o) = r.get() else {
             let s = self.show(&r);
             return self.type_error(&format!("Iterator result {s} is not an object"));
         };
@@ -3680,7 +3677,7 @@ impl Vm {
         while let Some(v) = self.next_of(a, b)? {
             self.tick(1)?;
             if let Err(h) = f(self, v) {
-                if !matches!(b, Value::Num(_)) && !matches!(h, Halt::Stop) {
+                if !matches!(b.get(), V::Num(_)) && !matches!(h, Halt::Stop) {
                     self.close_iterator(a, true)?;
                 }
                 return Err(h);
@@ -3702,11 +3699,11 @@ impl Vm {
 
     fn push_all(&mut self, to: ObjId, v: &Value) -> Res<()> {
         let (a, mut b) = self.iterator_of(v)?;
-        if let (Value::Obj(o), Value::Num(_)) = (&a, &b) {
-            let x = self.heap.obj(*o);
+        if let (V::Obj(o), V::Num(_)) = (a.get(), b.get()) {
+            let x = self.heap.obj(o);
             if x.flags & flag::SPARSE == 0 && !x.elems.iter().any(Value::is_empty) {
                 let all = x.elems.clone();
-                self.heap.bytes += all.len() * 16;
+                self.heap.bytes += all.len() * crate::heap::VALUE_BYTES;
                 self.heap.obj_mut(to).elems.extend(all);
                 return Ok(());
             }
@@ -3727,7 +3724,7 @@ impl Vm {
         };
         if let Some(f) = f {
             let i = self.call(&f, v, &[])?;
-            let Value::Obj(o) = i else {
+            let V::Obj(o) = i.get() else {
                 return self
                     .type_error("Result of the Symbol.asyncIterator method is not an object");
             };
@@ -3845,7 +3842,7 @@ impl Vm {
             .map_or_else(Vec::new, |c| std::mem::take(&mut c.registers));
         if registers.capacity() < size {
             registers.reserve_exact(size);
-            self.heap.bytes += size * 16;
+            self.heap.bytes += size * crate::heap::VALUE_BYTES;
         }
         let base = f.base as usize;
         registers.extend(self.stack[base..base + size].iter_mut().map(std::mem::take));
@@ -3991,13 +3988,13 @@ impl Vm {
         let i = &self.unplain(i, next)?;
         match how {
             0 => Ok((
-                match next {
+                match next.get() {
                     // A plain array: its iterator exists from now on.
-                    Value::Num(_) => {
+                    V::Num(_) => {
                         let f = self.get_v(i, n::NEXT)?;
                         self.call(&f, i, &[v])?
                     }
-                    f => self.call(f, i, &[v])?,
+                    _ => self.call(next, i, &[v])?,
                 },
                 0,
             )),
@@ -4022,7 +4019,7 @@ impl Vm {
 
     /// `yield*` needs a real iterator, also for plain arrays.
     fn unplain(&mut self, i: &Value, next: &Value) -> Res<Value> {
-        if !matches!(next, Value::Num(_)) {
+        if !matches!(next.get(), V::Num(_)) {
             return Ok(i.clone());
         }
         let f = self.frames.last().expect("a frame");
@@ -4115,7 +4112,7 @@ impl Vm {
             P::SuppressedError,
             "An error was suppressed during disposal",
         );
-        if let Value::Obj(o) = e {
+        if let V::Obj(o) = e.get() {
             let k = self.atom("error");
             self.def(o, k, error, WC);
             let k = self.atom("suppressed");

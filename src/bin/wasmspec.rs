@@ -396,12 +396,12 @@ impl Run {
                     "externref" if s != "null" && v.get("value").has() => {
                         let n: f64 = s.parse().unwrap_or(f64::NAN);
                         let v = self.vm.ref_to_js(x);
-                        return matches!(v, Value::Num(x) if x == n + 0.5);
+                        return v.num().is_some_and(|x| x == n + 0.5);
                     }
                     "anyref" if s != "null" && v.get("value").has() => {
                         let n: f64 = s.parse().unwrap_or(f64::NAN);
                         let v = self.vm.ref_to_js(x);
-                        return matches!(v, Value::Num(x) if x == n + 0.5);
+                        return v.num().is_some_and(|x| x == n + 0.5);
                     }
                     _ if s == "null" => return x == refs::NULL,
                     "externref" => HeapType::Extern,

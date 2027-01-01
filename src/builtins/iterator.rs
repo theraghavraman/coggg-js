@@ -106,8 +106,8 @@ impl Vm {
                 Some(match self.gen_step(o, 0, Value::Undefined) {
                     Ok(Stepped::Value(v)) => Ok(Some(v)),
                     Ok(Stepped::Done(_)) => Ok(None),
-                    Ok(Stepped::Result(r)) => match r {
-                        Value::Obj(o) => match self.get(o, n::DONE) {
+                    Ok(Stepped::Result(r)) => match r.get() {
+                        V::Obj(o) => match self.get(o, n::DONE) {
                             Ok(d) if d.truthy() => Ok(None),
                             Ok(_) => self.get(o, n::VALUE).map(Some),
                             Err(e) => Err(e),
@@ -125,7 +125,7 @@ impl Vm {
         let Kind::ArrayIter(i) = &mut self.heap.obj_mut(o).kind else {
             return Ok(None);
         };
-        let Value::Obj(t) = i.target else {
+        let V::Obj(t) = i.target.get() else {
             return Ok(None);
         };
         let (at, each) = (i.next, i.each);
@@ -245,7 +245,7 @@ impl Vm {
     /// Go one further without looking at the value. False at the end.
     fn iterator_skip(&mut self, i: &Value, next: &Value) -> Res<bool> {
         let r = self.call(next, i, &[])?;
-        let Value::Obj(o) = r else {
+        let V::Obj(o) = r.get() else {
             let s = self.show(&r);
             return self.type_error(&format!("Iterator result {s} is not an object"));
         };
@@ -259,7 +259,7 @@ impl Vm {
 
     /// The iterator of something iterable, or the thing itself.
     fn flattenable(&mut self, v: &Value, strings: bool) -> Res<(Value, Value)> {
-        if v.obj().is_none() && !(strings && matches!(v, Value::Str(_))) {
+        if v.obj().is_none() && !(strings && matches!(v.get(), V::Str(_))) {
             let s = self.show(v);
             return self.type_error(&format!("{s} is not an object"));
         }
@@ -267,8 +267,8 @@ impl Vm {
             Some(f) => self.call(&f, v, &[])?,
             None => v.clone(),
         };
-        match i {
-            Value::Obj(o) => self.direct(o),
+        match i.get() {
+            V::Obj(o) => self.direct(o),
             _ => {
                 let s = self.show(&i);
                 self.type_error(&format!("{s} is not an object"))
@@ -300,8 +300,8 @@ fn give(vm: &mut Vm, v: Option<Value>) -> Res<Value> {
 }
 
 fn array_next(vm: &mut Vm, a: Args) -> Res<Value> {
-    match vm.this(a) {
-        Value::Obj(o) if matches!(vm.heap.obj(o).kind, Kind::ArrayIter(_)) => {
+    match vm.this(a).get() {
+        V::Obj(o) if matches!(vm.heap.obj(o).kind, Kind::ArrayIter(_)) => {
             let v = vm.array_step(o)?;
             give(vm, v)
         }
@@ -310,8 +310,8 @@ fn array_next(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn table_next(vm: &mut Vm, a: Args, set: bool) -> Res<Value> {
-    match vm.this(a) {
-        Value::Obj(o) if matches!(&vm.heap.obj(o).kind, Kind::TableIter(t) if t.of_set == set) => {
+    match vm.this(a).get() {
+        V::Obj(o) if matches!(&vm.heap.obj(o).kind, Kind::TableIter(t) if t.of_set == set) => {
             let v = vm.table_step(o);
             give(vm, v)
         }
@@ -326,8 +326,8 @@ fn set_next(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn string_next(vm: &mut Vm, a: Args) -> Res<Value> {
-    match vm.this(a) {
-        Value::Obj(o) if matches!(vm.heap.obj(o).kind, Kind::StringIter(..)) => {
+    match vm.this(a).get() {
+        V::Obj(o) if matches!(vm.heap.obj(o).kind, Kind::StringIter(..)) => {
             let v = vm.string_step(o);
             give(vm, v)
         }
@@ -338,9 +338,10 @@ fn string_next(vm: &mut Vm, a: Args) -> Res<Value> {
 // ---- generators ----
 
 fn gen_call(vm: &mut Vm, a: Args, how: u8) -> Res<Value> {
-    let o = match vm.this(a) {
-        Value::Obj(o) if matches!(vm.heap.obj(o).kind, Kind::Generator(_)) => o,
-        v => {
+    let v = vm.this(a);
+    let o = match v.get() {
+        V::Obj(o) if matches!(vm.heap.obj(o).kind, Kind::Generator(_)) => o,
+        _ => {
             let v = vm.show(&v);
             let name = ["next", "throw", "return"][how as usize];
             return vm.type_error(&format!(
@@ -388,7 +389,7 @@ fn ctor_get(vm: &mut Vm, _: Args) -> Res<Value> {
 /// These two properties can be set on objects behind `Iterator.prototype`
 /// as if they were plain ones.
 fn odd_set(vm: &mut Vm, a: Args, k: Key) -> Res<Value> {
-    let Value::Obj(o) = vm.this(a) else {
+    let V::Obj(o) = vm.this(a).get() else {
         return vm.type_error("Iterator.prototype setter called on non-object");
     };
     if o == vm.heap.proto(P::Iterator) {
@@ -457,9 +458,10 @@ fn rejected(vm: &mut Vm, p: ObjId, r: Res<()>) -> Res<Value> {
 }
 
 fn this_object(vm: &mut Vm, a: Args) -> Res<ObjId> {
-    match vm.this(a) {
-        Value::Obj(o) => Ok(o),
-        v => {
+    let v = vm.this(a);
+    match v.get() {
+        V::Obj(o) => Ok(o),
+        _ => {
             let v = vm.show(&v);
             vm.type_error(&format!("Iterator helper called on non-object {v}"))
         }
@@ -569,7 +571,7 @@ fn concat(vm: &mut Vm, a: Args) -> Res<Value> {
         Value::Undefined,
         0.0,
     );
-    if let Value::Obj(o) = h {
+    if let V::Obj(o) = h.get() {
         if let Kind::Helper(h) = &mut vm.heap.obj_mut(o).kind {
             h.more = more;
         }
@@ -585,8 +587,8 @@ fn state(vm: &mut Vm, o: ObjId) -> &mut Helper {
 }
 
 fn this_helper(vm: &mut Vm, a: Args) -> Res<ObjId> {
-    match vm.this(a) {
-        Value::Obj(o) if matches!(vm.heap.obj(o).kind, Kind::Helper(_)) => {
+    match vm.this(a).get() {
+        V::Obj(o) if matches!(vm.heap.obj(o).kind, Kind::Helper(_)) => {
             if state(vm, o).running {
                 return vm.type_error("Generator is already running");
             }
@@ -799,7 +801,7 @@ fn from(vm: &mut Vm, a: Args) -> Res<Value> {
     let (i, next) = vm.flattenable(&v, true)?;
     vm.keep(&next);
     let p = vm.heap.proto(P::Iterator);
-    if let Value::Obj(o) = i {
+    if let V::Obj(o) = i.get() {
         let mut at = vm.get_proto(o)?;
         while let Some(x) = at {
             if x == p {
@@ -815,7 +817,7 @@ fn from(vm: &mut Vm, a: Args) -> Res<Value> {
 }
 
 fn wrapped(vm: &mut Vm, a: Args) -> Res<(Value, Value)> {
-    if let Value::Obj(o) = vm.this(a) {
+    if let V::Obj(o) = vm.this(a).get() {
         if let Kind::Wrapped(x) = &vm.heap.obj(o).kind {
             return Ok((**x).clone());
         }
@@ -837,7 +839,7 @@ fn wrapped_return(vm: &mut Vm, a: Args) -> Res<Value> {
 // ---- `for await` over what isn't async ----
 
 fn from_sync(vm: &mut Vm, a: Args) -> (Value, Value) {
-    if let Value::Obj(o) = vm.this(a) {
+    if let V::Obj(o) = vm.this(a).get() {
         if let Kind::AsyncFromSync(x) = &vm.heap.obj(o).kind {
             return (**x).clone();
         }
@@ -856,7 +858,7 @@ fn go_on(vm: &mut Vm, r: Value, p: ObjId, i: &Value, close: bool) -> Res<()> {
         vm.close_iterator(&i, true)?;
         Err(Halt::Throw(e))
     }
-    let Value::Obj(o) = r else {
+    let V::Obj(o) = r.get() else {
         let r = vm.show(&r);
         return vm.type_error(&format!("Iterator result {r} is not an object"));
     };
