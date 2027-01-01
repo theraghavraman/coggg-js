@@ -1351,15 +1351,17 @@ impl Vm {
         };
         let f = self.frames.top();
         let have = (f.argc).min(f.code.params) as usize;
-        let mut args = self.stack[base + 1..base + 1 + have].to_vec();
-        args.extend(f.more.iter().flat_map(|m| m.extra.iter().cloned()));
-        let room = at + args.len() + 2 * WINDOW < self.stack.len();
+        let extra = f.more.as_ref().map_or(0, |m| m.extra.len());
+        let argc = have + extra;
+        // The parameters are below the registers the call uses (`Pass::find`).
+        let room = at + argc + 2 * WINDOW < self.stack.len() && base + 1 + have <= at;
         match apply {
             Some(t) if room => {
-                let argc = args.len();
                 self.stack[at] = self.stack[at + 1].clone();
-                for (i, v) in args.into_iter().enumerate() {
-                    self.stack[at + 1 + i] = v;
+                let (low, high) = self.stack.split_at_mut(at + 1);
+                high[..have].clone_from_slice(&low[base + 1..base + 1 + have]);
+                if let Some(m) = &self.frames.top().more {
+                    high[have..argc].clone_from_slice(&m.extra);
                 }
                 self.frames.top().pc = pc as u32 + 1;
                 self.pc = pc;
