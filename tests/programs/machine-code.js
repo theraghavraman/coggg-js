@@ -190,3 +190,18 @@ let wide = 0;
 for (let i = 0; i < N; i++) wide += new Wide(i).sum(), byKey(new Wide(i)), grow(9);
 const w = new Wide(10);
 say('wide', wide, w.sum(), w.bump(), w.bump(), byKey(w), grow(3), grow(9), grow(40));
+
+// Holes in arrays read as undefined, until a prototype gets that element.
+function at(a, i) { return a[i]; }
+const holes = new Array(8); holes[1] = 'one'; holes[5] = 5;
+let seen = '';
+for (let i = 0; i < N; i++) seen = at(holes, i % 8) + '';
+const before = [0, 1, 2, 3].map(i => at(holes, i));
+Array.prototype[2] = 'from Array.prototype';
+const middle = [0, 1, 2, 3].map(i => at(holes, i));
+Object.prototype[3] = 'from Object.prototype';
+const after = [0, 1, 2, 3].map(i => at(holes, i));
+delete Array.prototype[2]; delete Object.prototype[3];
+class Holey extends Array {}
+const sub = new Holey(4); Holey.prototype[0] = 'sub';
+say('holes', seen, before, middle, after, [0, 1].map(i => at(sub, i)), at(holes, 2), at([1, , 3], 1));

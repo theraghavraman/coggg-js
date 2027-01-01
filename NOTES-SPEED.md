@@ -135,9 +135,32 @@ What didn't work on the way: the first try made the `arguments` object through a
 `Vec` and converted it, which made RayTrace 17% slower on GitHub ARM; it now
 fills the places directly.
 
+## 4. Holes in arrays in machine code
+
+Counting what machine code handed to the engine in hash-map (a build with
+`--features stats`) showed 2.7 million reads of `this._elementData[index]` going
+the slow way per 5 iterations: the array was made with `new Array(capacity)`, so
+most places are holes, and machine code handed every hole to the engine. A hole
+reads as `undefined` unless a prototype has that element; now machine code gives
+`undefined` itself when the array is a plain one (its shape is that of `[]`, so
+its prototype is `Array.prototype`), neither `Array.prototype` nor
+`Object.prototype` had numbered properties when the code was made, and the epoch
+(which moves whenever a prototype changes) is still the same.
+
+Test: machine-code.js "holes" (holes before and after `Array.prototype[2]` and
+`Object.prototype[3]` are set, a subclass whose prototype has an element; checked
+against Node). test262 unchanged (97,483).
+
+Numbers: see the GitHub ARM run in the table at the end.
+
 ## Tried and dropped
 
 - A cache of numbers written out as strings (1,024 entries by the number's bits):
   no difference measured locally on a loop of `'k' + (i % 1000)` and
   `String(i % 5000)` (818/578/773 ms against 861/557/552 ms); writing a whole
   number out is already cheap, so it isn't in.
+- Keeping a string's count changes inline (`count_up`/`let_go` were marked cold
+  after 8-byte values), to win back PdfJS: GitHub ARM run 53181982050 against
+  speed-2 gave Octane 10,482 -> 10,475, PdfJS 1.03x, Typescript 0.94x. No
+  difference, so it isn't in; why PdfJS is 14-18% slower than on main is still
+  open (profile: `Array.prototype.slice` and string joins take a larger share).

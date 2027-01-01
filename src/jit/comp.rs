@@ -3137,6 +3137,18 @@ impl<'a> Comp<'a> {
     /// The address of element `k` of `o` in S2, if it is there.
     /// Where it isn't, on to `other`, or it leaves.
     fn element(&mut self, o: R, k: R, write: Option<R>, other: Option<Label>) {
+        self.element_or_hole(o, k, write, other, None);
+    }
+
+    /// The same; where the place is empty (a hole), on to `hole` if given.
+    fn element_or_hole(
+        &mut self,
+        o: R,
+        k: R,
+        write: Option<R>,
+        other: Option<Label>,
+        hole: Option<Label>,
+    ) {
         // First the place, as it may change what is in S2.
         let i = self.place(k, S1);
         let g = self.object_of(o, S2);
@@ -3157,7 +3169,9 @@ impl<'a> Comp<'a> {
         self.a.jump_if(Cond::AboveEq, l);
         self.a.load(Width::W64, S3, g, obj_elems());
         self.a.index(S2, S3, i, 3);
-        if other.is_some() || write {
+        if let Some(h) = hole {
+            self.jump_if_empty(S2, 0, h);
+        } else if other.is_some() || write {
             self.jump_if_empty(S2, 0, l);
         }
     }
@@ -3253,7 +3267,27 @@ impl<'a> Comp<'a> {
             if self.ty(o) != Ty::Obj || !self.ty(k).numeric() {
                 return self.light(pc);
             }
-            self.element(o, k, None, Some(other));
+            // A hole in an array gives `undefined` when neither the array's
+            // prototype nor `Object.prototype` has numbered properties; both
+            // can only change together with the epoch.
+            let shape = self.vm.heap.array_shape;
+            if shape != u32::MAX && self.vm.plain_index() {
+                let (hole, copy) = (self.a.label(), self.a.label());
+                self.element_or_hole(o, k, None, Some(other), Some(hole));
+                self.a.jump(copy);
+                self.a.bind(hole);
+                let g = self.object_of(o, S2);
+                self.a.cmp_mem_imm(g, OBJ_SHAPE, shape as i32);
+                self.a.jump_if(Cond::Ne, other);
+                self.a
+                    .cmp_mem_imm(VM, vm_epoch(), self.vm.heap.epoch as i32);
+                self.a.jump_if(Cond::Ne, other);
+                self.a
+                    .imm(S2, &crate::value::UNDEFINED as *const Value as u64);
+                self.a.bind(copy);
+            } else {
+                self.element(o, k, None, Some(other));
+            }
             self.aside(other, back, pc, &[o, k]);
             self.copy_to(d, S2, 0);
             self.a.bind(back);
