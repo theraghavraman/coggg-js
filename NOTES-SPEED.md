@@ -156,6 +156,38 @@ GitHub ARM, run 53184116379, the commit before against this: Octane 2 7,295 ->
 PdfJS 0.96x. Smaller than the count of slow calls suggested: on that runner
 hash-map was already 1.13x faster than main from change 2.
 
+## 5. Values written in one store
+
+A sample of Richards by machine-code address (with `CJS_ASM` dumping the code)
+put 13% of all samples on one instruction: a 64-bit load of a value that had just
+been written as two 32-bit halves (the truth value of a comparison, then copied).
+The processor can't hand a load two separate stores, so the load waits until both
+reach memory. Since 8-byte values (change 1), every boolean, `undefined`, `null`,
+empty place, new object, scope and object number was written that way. Now each
+is put together in a register and written with one 8-byte store
+(`store_other`, `store_tagged`, `have_bool`, `have_object`).
+
+Test: machine-code.js "written" (truth values, objects from `new` and literals, the
+function itself, `new.target`, a class's parent; checked against Node); the eager
+programs run with debug assertions (which check the scratch register is free).
+test262 unchanged (97,483).
+
+GitHub, shell-compare run against the commit before, three rounds, middle value:
+
+| | ARM before | ARM after | Mac before | Mac after |
+|---|---:|---:|---:|---:|
+| Octane 2 | 7,342 | 7,336 (1.00x) | see below | |
+| Richards | 6,121 | 6,601 (1.08x) | 7,844 | 9,373 (1.19x) |
+| PdfJS | 5,022 | 5,439 (1.08x) | 6,174 | 5,439 (0.88x) |
+| Box2D | 14,055 | 12,396 (0.88x) | 18,020 | 15,638 (0.87x) |
+| hash-map (ms) | 1,801 | 1,789 (1.01x) | 1,460 | 1,274 (1.15x) |
+
+On the Mac, round 3 of Octane stopped with exit 70 (the engine's thread
+panicked) during Mandreel, for both builds alike, so the Octane score there is
+missing; that is being looked into (see below). Box2D came out 10 to 17% lower
+in "new" in each of the last four ARM runs of different changes, which suggests
+the runner or the order rather than these changes; not settled.
+
 ## Tried and dropped
 
 - A cache of numbers written out as strings (1,024 entries by the number's bits):
@@ -196,3 +228,9 @@ left, biggest first: machine code itself (64% of Octane's time; an optimizing ti
 with register allocation across instructions), the collector (Splay, EarleyBoyer,
 RayTrace: a young generation that is copied instead of swept), strings (PdfJS:
 joins and `slice`), and compile time for big functions (RegExp: `flow::effect`).
+- Letting the heap grow to 3 times what is alive (instead of 2) when whole
+  collections take over a fifth of the time: Splay alone 1.17x on GitHub ARM, but
+  Box2D 0.83x, CodeLoad 0.91x, RegExp 0.92x and Octane 0.99x (run 53188905178);
+  locally Splay's peak memory went from 298 to 436 MB. Not in.
+- Weighing live objects while marking instead of again when sweeping: Octane
+  1.00x, Splay 0.95x on GitHub ARM (run 53191166157). Not in.

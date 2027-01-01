@@ -52,3 +52,4 @@ strict: 10101010100110
 types: nsb??n
 wide: 31615500 112 717 818 10,11,12,13,14,15,18, 3:3 36:9 780:40
 holes: undefined [undefined,one,undefined,undefined] [undefined,one,from Array.prototype,undefined] [undefined,one,from Array.prototype,from Object.prototype] [sub,undefined] undefined undefined
+written: false,false,false,true,true,true,function false,false,true,true,true,true,function false,false,false,true,true,true,function

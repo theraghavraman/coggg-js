@@ -205,3 +205,17 @@ delete Array.prototype[2]; delete Object.prototype[3];
 class Holey extends Array {}
 const sub = new Holey(4); Holey.prototype[0] = 'sub';
 say('holes', seen, before, middle, after, [0, 1].map(i => at(sub, i)), at(holes, 2), at([1, , 3], 1));
+
+// Values that machine code writes itself, then reads back whole: truth values
+// of comparisons, objects from `new` and literals, the function itself,
+// new.target and a class's parent.
+class Base { constructor() { this.t = new.target === Kid; } }
+class Kid extends Base { constructor(n) { super(); this.n = n; } parent() { return super.constructor === Base; } }
+function written(a, b) {
+  const lt = a < b, eq = a === b; const same = lt; const o = { lt: same, eq };
+  const k = new Kid(a); const f = function me() { return me; };
+  return [same, o.lt, o.eq, k.t, k.parent(), f() === f, typeof f()].join(',');
+}
+let w2 = '';
+for (let i = 0; i < N; i++) w2 = written(i, 50);
+say('written', w2, written(3, 3), written('b', 'a'));

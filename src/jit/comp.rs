@@ -1646,9 +1646,22 @@ impl<'a> Comp<'a> {
     }
 
     /// Write one of those with nothing to hold.
+    /// Uses S4, so `b` isn't S4. All 8 bytes in one store: written as two
+    /// halves and read back whole soon after, a value would wait until both
+    /// halves had reached memory (no store forwarding).
     fn store_other(&mut self, lo: i32, b: G, off: i32) {
-        self.a.store32_imm(lo, b, off);
-        self.a.store32_imm(HI_OTHER, b, off + 4);
+        debug_assert!(b != S4);
+        self.a.imm(S4, bits::FIRST_TAGGED | lo as u64);
+        self.a.store(Width::W64, S4, b, off);
+    }
+
+    /// Write the value of this tag and the 32 bits in `lo` (the upper half of
+    /// `lo` is 0) to `b + off`, in one store. Uses S3: `lo` and `b` aren't S3.
+    fn store_tagged(&mut self, t: u16, lo: G, b: G, off: i32) {
+        debug_assert!(lo != S3 && b != S3);
+        self.a.imm(S3, (t as u64) << 48);
+        self.a.add64(S3, lo);
+        self.a.store(Width::W64, S3, b, off);
     }
 
     /// Only the address in a counted value in `g`.
@@ -1884,8 +1897,8 @@ impl<'a> Comp<'a> {
         if !self.st.regs[d as usize].clean {
             self.scrub(d);
         }
-        self.a.store32_imm(id as i32, REGS, slot(d));
-        self.a.store32_imm(HI_OBJ, REGS, slot(d) + 4);
+        self.a.imm(S3, (tag::OBJ as u64) << 48 | id as u64);
+        self.a.store(Width::W64, S3, REGS, slot(d));
         self.have(d, Ty::Obj);
     }
 
@@ -1894,8 +1907,7 @@ impl<'a> Comp<'a> {
         if !self.st.regs[d as usize].clean {
             self.scrub(d);
         }
-        self.a.store(Width::W32, g, REGS, slot(d));
-        self.a.store32_imm(HI_OBJ, REGS, slot(d) + 4);
+        self.store_tagged(tag::OBJ, g, REGS, slot(d));
         self.have(d, Ty::Obj);
     }
 
@@ -1905,9 +1917,9 @@ impl<'a> Comp<'a> {
         if !self.st.regs[d as usize].clean {
             self.scrub(d);
         }
-        self.a.op32_imm(Alu::Or, S3, g, LO_FALSE);
-        self.a.store(Width::W32, S3, REGS, slot(d));
-        self.a.store32_imm(HI_OTHER, REGS, slot(d) + 4);
+        self.a.imm(S3, bits::FALSE);
+        self.a.add64(S3, g);
+        self.a.store(Width::W64, S3, REGS, slot(d));
         self.have(d, Ty::Bool);
     }
 
@@ -2209,8 +2221,7 @@ impl<'a> Comp<'a> {
         }
         let (none, back) = (self.a.label(), self.a.label());
         self.take(shape, room, array, none);
-        self.a.store(Width::W32, S1, REGS, slot(d));
-        self.a.store32_imm(HI_OBJ, REGS, slot(d) + 4);
+        self.store_tagged(tag::OBJ, S1, REGS, slot(d));
         self.a.bind(back);
         self.aside(none, back, pc, &[]);
         for s in &mut self.st.regs {
@@ -2257,8 +2268,7 @@ impl<'a> Comp<'a> {
         self.a.jump_if(Cond::Eq, none);
         // The upper half is the number.
         self.a.shr64(S2, 32);
-        self.a.store(Width::W32, S2, REGS, slot(d));
-        self.a.store32_imm(HI_OBJ, REGS, slot(d) + 4);
+        self.store_tagged(tag::OBJ, S2, REGS, slot(d));
         self.a.jump(done);
         self.a.bind(none);
         self.store_other(LO_UNDEFINED, REGS, slot(d));
@@ -3621,8 +3631,7 @@ impl Comp<'_> {
                     self.scrub(d);
                 }
                 self.a.load(Width::W32, S0, FRAME, frame_env());
-                self.a.store(Width::W32, S0, REGS, slot(d));
-                self.a.store32_imm(HI_ENV, REGS, slot(d) + 4);
+                self.store_tagged(tag::ENV, S0, REGS, slot(d));
                 self.have(d, Ty::Any);
                 self.st.regs[d as usize].clean = true;
             }
@@ -5042,8 +5051,7 @@ impl Comp<'_> {
             self.store_other(LO_EMPTY, REGS, slot(b + 1));
         } else {
             self.take(m.shape, m.room as u8, false, long);
-            self.a.store(Width::W32, S1, REGS, slot(b + 1));
-            self.a.store32_imm(HI_OBJ, REGS, slot(b + 1) + 4);
+            self.store_tagged(tag::OBJ, S1, REGS, slot(b + 1));
         }
         self.a.imm(S3, Rc::as_ptr(&code) as u64 - COUNTED as u64);
         self.codes.push(code);
@@ -5089,8 +5097,7 @@ impl Comp<'_> {
         self.vacate(this);
         let (none, back) = (self.a.label(), self.a.label());
         self.take(m.shape, m.room as u8, false, none);
-        self.a.store(Width::W32, S1, REGS, slot(this));
-        self.a.store32_imm(HI_OBJ, REGS, slot(this) + 4);
+        self.store_tagged(tag::OBJ, S1, REGS, slot(this));
         self.a.bind(back);
         self.aside(none, back, pc, &[]);
         for s in &mut self.st.regs {
