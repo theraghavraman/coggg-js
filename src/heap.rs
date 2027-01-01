@@ -866,7 +866,7 @@ const BATCH: usize = 32;
 pub const OBJ_WEIGHT: usize = std::mem::size_of::<Obj>() + 32;
 /// How much is allocated between two collections. Little enough to stay in the
 /// memory that is near the processor.
-const YOUNG: usize = 2 << 20;
+const YOUNG: usize = 4 << 20;
 /// With less than this, not everything is looked through.
 const FIRST_WHOLE: usize = 32 << 20;
 
