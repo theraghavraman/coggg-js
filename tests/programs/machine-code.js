@@ -176,3 +176,17 @@ say('strict', [strict('number', typeof 1), strict('string', typeof 1), strict(jo
 function typeName(v) { switch (typeof v) { case 'number': return 'n'; case 'string': return 's'; case 'bigint': return 'b'; default: return '?'; } }
 for (let i = 0; i < N; i++) typeName(i), typeName("x");
 say("types", [1, "x", 1n, null, {}, NaN].map(typeName).join(''));
+
+// Objects with more properties than fit inside them: added in a constructor,
+// by name at run time, and as private fields; read back by name and by key.
+class Wide { #p = 1; #q = 2; #r = 3; #s = 4; #t = 5; #u = 6;
+  constructor(i) { this.a = i; this.b = i + 1; this.c = i + 2; this.d = i + 3; this.e = i + 4; this.f = i + 5; this.g = i + 6; }
+  sum() { return this.a + this.b + this.c + this.d + this.e + this.f + this.g + this.#p + this.#q + this.#r + this.#s + this.#t + this.#u; }
+  bump() { this.#u++; this.g++; return this.#u * 100 + this.g; } }
+const keys = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+function byKey(o) { let s = ''; for (const k of keys) s += o[k] + ','; return s; }
+function grow(n) { const o = {}; for (let i = 0; i < n; i++) o[keys[i % 7] + i] = i; let t = 0; for (const k in o) t += o[k]; return t + ':' + Object.keys(o).length; }
+let wide = 0;
+for (let i = 0; i < N; i++) wide += new Wide(i).sum(), byKey(new Wide(i)), grow(9);
+const w = new Wide(10);
+say('wide', wide, w.sum(), w.bump(), w.bump(), byKey(w), grow(3), grow(9), grow(40));

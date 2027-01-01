@@ -157,9 +157,11 @@ impl Asm {
         self.u8(by);
     }
     /// `d = b + i * 80`, the size of an object. `d` isn't `b`.
+    /// `d = b + i * OBJ_SIZE` (120: 3 times, 5 times, 8 times).
     pub fn object(&mut self, d: G, b: G, i: G) {
-        self.index(d, i, i, 2);
-        self.shift64(d, 4);
+        self.index(d, i, i, 1);
+        self.index(d, d, d, 2);
+        self.shift64(d, 3);
         self.rr(0, true, &[0x01], b, d, false);
     }
     pub fn add64(&mut self, d: G, s: G) {

@@ -89,3 +89,55 @@ Node), value::tests::same_is_strict_equality.
 Local x86-64, hash-map.js 20 iterations: main 2,240 ms, 8-byte values 2,370 ms,
 with this 1,590 ms. A `typeof` loop: main 212 ms, now 187 ms. test262 parts for
 `===`, `!==`, `switch`, `typeof`, `Object.is`: unchanged, all right.
+
+## 3. The first four properties inside the object
+
+The collector's profile on Splay showed the time going to waiting for memory: an
+object's properties were a list of their own somewhere else, so marking an object
+touched two places, and so did reading a property in machine code. Now the first
+four properties live inside the object (`slots.rs`: `inline`, then `rest` for the
+others, and `len` for all). Machine code reads a known property with one address
+computation (`slot_known`), a property found at run time with one comparison more
+(`slot_at`), and adds one (`push_slot`, `add_property`) without growing anything
+for the first four. Still all safe Rust outside machine code.
+
+An object is now 120 bytes instead of 80 (four properties inside, one count).
+Objects with no properties, arrays most of all, pay for room they don't use.
+
+Test: slots::tests (the places, counts of strings let go of, room), and
+machine-code.js "wide" (seven properties from a constructor, six private fields,
+properties added by key at run time, read back by name and by key; checked against
+Node). tests/memory.rs `after_a_great_many_objects` now checks that what stays after
+everything is let go of is the object places themselves (they hold the room for
+the first properties now), not that it is under four fifths of the peak.
+
+GitHub ARM, shell-compare run 53176916091, speed-2 (8-byte values and strict
+equality) against this, three rounds, middle value:
+
+| | before | after |
+|---|---:|---:|
+| Octane 2 | 9,612 | 10,155 (+6%) |
+| Splay / SplayLatency | 3,284 / 3,115 | 3,932 / 3,962 (1.20x / 1.27x) |
+| Box2D | 20,501 | 24,110 (1.18x) |
+| EarleyBoyer | 8,250 | 9,249 (1.12x) |
+| PdfJS | 7,093 | 7,766 (1.09x) |
+| MandreelLatency | 8,407 | 8,015 (0.95x) |
+| doxbee-promise (ms, lower is better) | 744 | 904 (0.82x) |
+| doxbee-async (ms) | 323 | 377 (0.86x) |
+
+The promise tests make many short-lived small objects; with bigger objects the
+collector marks and sweeps more memory (profile: `trace`, `weight`, page faults).
+
+Memory, tests/memory.rs (a million objects of three properties, each with an
+array of one): peak 221 MB with 8-byte values, 255 MB with this (283 MB on main).
+
+What didn't work on the way: the first try made the `arguments` object through a
+`Vec` and converted it, which made RayTrace 17% slower on GitHub ARM; it now
+fills the places directly.
+
+## Tried and dropped
+
+- A cache of numbers written out as strings (1,024 entries by the number's bits):
+  no difference measured locally on a loop of `'k' + (i % 1000)` and
+  `String(i % 5000)` (818/578/773 ms against 861/557/552 ms); writing a whole
+  number out is already cheap, so it isn't in.

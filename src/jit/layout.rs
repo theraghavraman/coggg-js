@@ -5,6 +5,7 @@
 use super::{CodeJit, Jit};
 use crate::code::{Code, Proto};
 use crate::heap::*;
+use crate::slots::{Slots, INLINE};
 use crate::string::JsStr;
 use crate::value::*;
 use crate::vm::*;
@@ -85,6 +86,9 @@ fn find_out() -> Option<List> {
         && size_of::<Kind>() == 16
         && size_of::<Env>() == 32
         && size_of::<Value>() == 8
+        && size_of::<Slots>() == 64
+        && offset_of!(Slots, inline) == 0
+        && INLINE == 4
         // These are written together.
         && offset_of!(Obj, flags) == offset_of!(Obj, shape) + 4
         && offset_of!(Obj, flags) + 4 == OBJ_SIZE
@@ -214,7 +218,7 @@ fn closure() -> Closure {
     }
 }
 
-pub const OBJ_SIZE: usize = 80;
+pub const OBJ_SIZE: usize = 120;
 pub const OBJ_SHAPE: i32 = offset_of!(Obj, shape) as i32;
 pub const OBJ_FLAGS: i32 = offset_of!(Obj, flags) as i32;
 pub const OBJ_KIND: i32 = offset_of!(Obj, kind) as i32;
@@ -231,9 +235,13 @@ macro_rules! places {
     };
 }
 places! {
-    obj_slots = offset_of!(Obj, slots) as i32 + list().ptr;
-    obj_slots_len = offset_of!(Obj, slots) as i32 + list().len;
-    obj_slots_cap = offset_of!(Obj, slots) as i32 + list().cap;
+    // The first properties are inside the object (`slots.rs`); `len` counts
+    // all, the list of its own has those after them.
+    obj_inline = offset_of!(Obj, slots) + offset_of!(Slots, inline);
+    obj_slots_len = offset_of!(Obj, slots) + offset_of!(Slots, len);
+    obj_rest = (offset_of!(Obj, slots) + offset_of!(Slots, rest)) as i32 + list().ptr;
+    obj_rest_len = (offset_of!(Obj, slots) + offset_of!(Slots, rest)) as i32 + list().len;
+    obj_rest_cap = (offset_of!(Obj, slots) + offset_of!(Slots, rest)) as i32 + list().cap;
     obj_elems = offset_of!(Obj, elems) as i32 + list().ptr;
     obj_elems_len = offset_of!(Obj, elems) as i32 + list().len;
     obj_elems_cap = offset_of!(Obj, elems) as i32 + list().cap;

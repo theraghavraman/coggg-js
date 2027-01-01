@@ -1,6 +1,7 @@
 //! Memory that programs no longer use is given back in time, also what
 //! doesn't show in the sizes of their objects.
 
+use coggg_js::heap::Obj;
 use coggg_js::value::Value;
 use coggg_js::vm::Vm;
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -157,10 +158,17 @@ fn after_a_great_many_objects() {
     assert!(r.is_ok());
     vm.collect();
     let left = used().saturating_sub(begun);
-    // The places themselves stay (169 MB here); what they held is gone. With
-    // values of 8 bytes that is less of the whole than it was with 16 (most
-    // was 283 MB then, 221 MB now).
-    assert!(left < most * 4 / 5, "{} of {} MB", left >> 20, most >> 20);
+    // The places themselves stay, with room inside for a few properties each
+    // (see `slots.rs`); what they held besides is gone: the arrays' elements,
+    // and properties kept elsewhere.
+    let places = vm.heap.objs.capacity() * std::mem::size_of::<Obj>();
+    assert!(
+        left < places + places / 16,
+        "{} MB left, {} MB of places, {} MB at most",
+        left >> 20,
+        places >> 20,
+        most >> 20
+    );
     // They can be used again.
     let r = vm.run_script(program.replace("let ", "").as_str(), "test.js");
     assert!(r.is_ok_and(|v| vm.inspect(&v) == "1000001"));

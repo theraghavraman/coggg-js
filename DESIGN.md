@@ -49,6 +49,8 @@ high half of the word and moves a value in one instruction.
   shape: the list of names and where each is. An instruction that reads a
   property remembers the last shape it saw and the place, and then needs one
   comparison (`Ic` in `code.rs`).
+- **Properties** are kept in order of the shape: the first four inside the
+  object itself, the others in a list of their own (`slots.rs`).
 - **Arrays** keep their elements in a `Vec<Value>`; holes are a value of their
   own that no program can see.
 - **Strings** are 8 or 16 bits a character, whichever is enough. Joining two

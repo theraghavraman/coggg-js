@@ -25,6 +25,7 @@ use super::x64::*;
 use super::*;
 use crate::code::{Constant, ADD, R};
 use crate::heap::P;
+use crate::slots::INLINE;
 use std::mem::offset_of;
 
 /// What kind of value a register has.
@@ -2094,7 +2095,7 @@ impl<'a> Comp<'a> {
     fn take(&mut self, shape: u32, room: u8, array: bool, none: Label) {
         let (list, len, cap) = match array && room > 0 {
             true => (vm_free_arrays(), vm_free_arrays_len(), obj_elems_cap()),
-            false => (vm_free(), vm_free_len(), obj_slots_cap()),
+            false => (vm_free(), vm_free_len(), obj_rest_cap()),
         };
         self.a.load(Width::W64, S0, VM, len);
         self.a.cmp64_zero(S0);
@@ -2104,8 +2105,13 @@ impl<'a> Comp<'a> {
         self.a.load(Width::W32, S1, S1, -4);
         self.a.load(Width::W64, S3, VM, vm_objs());
         self.a.object(S2, S3, S1);
-        if room > 0 {
-            self.a.cmp_mem_imm(S2, cap, room as i32);
+        // The first properties have room inside the object.
+        let need = match array && room > 0 {
+            true => room as i32,
+            false => (room as usize).saturating_sub(INLINE) as i32,
+        };
+        if need > 0 {
+            self.a.cmp_mem_imm(S2, cap, need);
             self.a.jump_if(Cond::Below, none);
         }
         self.a.count(VM, len, false);
@@ -2115,7 +2121,11 @@ impl<'a> Comp<'a> {
         if array {
             self.a.store32_imm(KIND_ARRAY as i32, S2, OBJ_KIND);
         }
-        let weight = OBJ_WEIGHT + room as usize * VS as usize;
+        let room = match array {
+            true => room as usize,
+            false => (room as usize).saturating_sub(INLINE),
+        };
+        let weight = OBJ_WEIGHT + room * VS as usize;
         self.a.add_mem(VM, vm_bytes(), weight as i32);
     }
 
@@ -2453,12 +2463,11 @@ impl<'a> Comp<'a> {
         self.a.jump_if(Cond::Ne, other);
         self.a.load(Width::W64, S3, VM, vm_objs());
         self.a.object(S2, S3, S0);
-        self.a.load(Width::W64, S3, S2, obj_slots());
+        self.slot_at(S2, S2, S1, S3);
         self.a.jump(found);
         self.a.bind(own);
-        self.a.load(Width::W64, S3, g, obj_slots());
+        self.slot_at(S2, g, S1, S3);
         self.a.bind(found);
-        self.a.index(S2, S3, S1, 3);
         self.a.cmp_mem_imm(S2, 4, HI_ACCESSOR);
         self.a.jump_if(Cond::AboveEq, other);
         self.aside(other, back, pc, &[]);
@@ -2557,8 +2566,7 @@ impl<'a> Comp<'a> {
         self.private_memo(g, k, vm_memos(), other);
         self.a
             .load(Width::W32, S1, S3, offset_of!(Memo, slot) as i32);
-        self.a.load(Width::W64, S3, g, obj_slots());
-        self.a.index(S2, S3, S1, 3);
+        self.slot_at(S2, g, S1, S3);
         self.a.cmp_mem_imm(S2, 4, HI_ACCESSOR);
         self.a.jump_if(Cond::AboveEq, other);
         self.aside(other, back, pc, &[]);
@@ -2583,8 +2591,7 @@ impl<'a> Comp<'a> {
         if let Some((sym, shape, at)) = self.private_guess(pc, o, k).filter(|_| !add) {
             let g = self.private_guard(o, k, sym, shape);
             self.note(g, Some(o), s);
-            self.a.load(Width::W64, S3, g, obj_slots());
-            self.a.add64_imm(S2, S3, at as i32 * VS);
+            self.slot_known(S2, g, at);
             self.store_to(s, S2, 0, true);
             return;
         }
@@ -2604,18 +2611,10 @@ impl<'a> Comp<'a> {
             self.a.load(Width::U16, S0, g, OBJ_FLAGS);
             self.a.test_imm(S0, (flag::FIXED | flag::PROTO) as i32);
             self.a.jump_if(Cond::Ne, other);
-            self.a.load(Width::W64, S3, g, obj_slots_len());
-            self.a.cmp64_mem(S3, g, obj_slots_cap());
-            self.a.jump_if(Cond::AboveEq, other);
-            self.a.store(Width::W32, S1, g, OBJ_SHAPE);
-            self.a.load(Width::W64, S4, g, obj_slots());
-            self.a.add64_imm(S0, S3, 1);
-            self.a.store(Width::W64, S0, g, obj_slots_len());
-            self.a.index(S2, S4, S3, 3);
+            self.push_slot(g, other);
             self.store_to(s, S2, 0, false);
         } else {
-            self.a.load(Width::W64, S3, g, obj_slots());
-            self.a.index(S2, S3, S1, 3);
+            self.slot_at(S2, g, S1, S3);
             self.store_to(s, S2, 0, true);
         }
         self.aside(other, back, pc, &[o, k, s]);
@@ -2884,18 +2883,72 @@ impl<'a> Comp<'a> {
     /// object it was asked of.
     fn holder(&mut self, g: G, c: &Cache) {
         if c.holder == OWN {
-            self.a.load(Width::W64, S2, g, obj_slots());
+            self.slot_known(S2, g, c.slot);
         } else {
             if !self.st.epoch {
                 let l = self.leave(What::Shape);
                 self.look_epoch(l);
             }
             self.known_object(c.holder, S2);
-            self.a.load(Width::W64, S2, S2, obj_slots());
+            self.slot_known(S2, S2, c.slot);
         }
-        if c.slot > 0 {
-            self.a.add64_imm(S2, S2, c.slot as i32 * VS);
+    }
+
+    /// The address of property `i` of the object at `g`, in `d`.
+    fn slot_known(&mut self, d: G, g: G, i: u32) {
+        let i = i as usize;
+        if i < INLINE {
+            self.a.add64_imm(d, g, obj_inline() + i as i32 * VS);
+        } else {
+            self.a.load(Width::W64, d, g, obj_rest());
+            if i > INLINE {
+                self.a.add64_imm(d, d, (i - INLINE) as i32 * VS);
+            }
         }
+    }
+
+    /// The address of the property whose number is in `i`, of the object at
+    /// `g`, in `d`. Uses `t`; `d` may be `g`, not `i` or `t`.
+    fn slot_at(&mut self, d: G, g: G, i: G, t: G) {
+        let (far, done) = (self.a.label(), self.a.label());
+        self.a.cmp32_imm(i, INLINE as i32);
+        self.a.jump_if(Cond::AboveEq, far);
+        self.a.index(d, g, i, 3);
+        self.a.add64_imm(d, d, obj_inline());
+        self.a.jump(done);
+        self.a.bind(far);
+        self.a.load(Width::W64, t, g, obj_rest());
+        self.a.index(d, t, i, 3);
+        self.a.add64_imm(d, d, -(INLINE as i32) * VS);
+        self.a.bind(done);
+    }
+
+    /// One more property for the object at `g`, whose new shape is in S1:
+    /// the address of its place in S2. On to `other` if there is no room,
+    /// with nothing done. Uses S0, S3 and S4.
+    fn push_slot(&mut self, g: G, other: Label) {
+        let (far, done) = (self.a.label(), self.a.label());
+        self.a.load(Width::W32, S3, g, obj_slots_len());
+        self.a.cmp32_imm(S3, INLINE as i32);
+        self.a.jump_if(Cond::AboveEq, far);
+        self.a.store(Width::W32, S1, g, OBJ_SHAPE);
+        self.a.add64_imm(S0, S3, 1);
+        self.a.store(Width::W32, S0, g, obj_slots_len());
+        self.a.index(S2, g, S3, 3);
+        self.a.add64_imm(S2, S2, obj_inline());
+        self.a.jump(done);
+        self.a.bind(far);
+        self.a.load(Width::W64, S0, g, obj_rest_len());
+        self.a.cmp64_mem(S0, g, obj_rest_cap());
+        self.a.jump_if(Cond::AboveEq, other);
+        self.a.store(Width::W32, S1, g, OBJ_SHAPE);
+        self.a.add64_imm(S4, S0, 1);
+        self.a.store(Width::W64, S4, g, obj_rest_len());
+        self.a.add64_imm(S4, S3, 1);
+        self.a.store(Width::W32, S4, g, obj_slots_len());
+        self.a.load(Width::W64, S4, g, obj_rest());
+        self.a.index(S2, S4, S0, 3);
+        self.a.bind(done);
     }
 
     /// Whether the register may be of this kind, for all that is known.
@@ -2934,8 +2987,8 @@ impl<'a> Comp<'a> {
             self.note(g, Some(o), s);
             if c.holder == OWN {
                 self.st.regs[o as usize].shape = c.shape;
-                self.a.load(Width::W64, S2, g, obj_slots());
-                self.store_to(s, S2, c.slot as i32 * VS, true);
+                self.slot_known(S2, g, c.slot);
+                self.store_to(s, S2, 0, true);
             } else {
                 self.add_property(g, o, s, &c, true);
                 self.st.regs[o as usize].shape = c.slot;
@@ -2959,8 +3012,8 @@ impl<'a> Comp<'a> {
             self.a.jump_if(Cond::Ne, next);
             let epoch = self.st.epoch;
             if c.holder == OWN {
-                self.a.load(Width::W64, S2, g, obj_slots());
-                self.store_to(s, S2, c.slot as i32 * VS, true);
+                self.slot_known(S2, g, c.slot);
+                self.store_to(s, S2, 0, true);
             } else {
                 self.add_property(g, o, s, c, true);
                 added = true;
@@ -2995,8 +3048,7 @@ impl<'a> Comp<'a> {
             .load(Width::W32, S1, S3, offset_of!(Memo, slot) as i32);
         self.a.cmp32_imm(S0, OWN as i32);
         self.a.jump_if(Cond::Ne, add);
-        self.a.load(Width::W64, S3, g, obj_slots());
-        self.a.index(S2, S3, S1, 3);
+        self.slot_at(S2, g, S1, S3);
         self.store_to(s, S2, 0, true);
         self.a.jump(back);
         self.a.bind(add);
@@ -3008,14 +3060,7 @@ impl<'a> Comp<'a> {
         self.a.load(Width::U16, S0, g, OBJ_FLAGS);
         self.a.test_imm(S0, (flag::FIXED | flag::PROTO) as i32);
         self.a.jump_if(Cond::Ne, other);
-        self.a.load(Width::W64, S3, g, obj_slots_len());
-        self.a.cmp64_mem(S3, g, obj_slots_cap());
-        self.a.jump_if(Cond::AboveEq, other);
-        self.a.store(Width::W32, S1, g, OBJ_SHAPE);
-        self.a.load(Width::W64, S4, g, obj_slots());
-        self.a.add64_imm(S0, S3, 1);
-        self.a.store(Width::W64, S0, g, obj_slots_len());
-        self.a.index(S2, S4, S3, 3);
+        self.push_slot(g, other);
         self.store_to(s, S2, 0, false);
         self.aside(other, back, pc, &[o, s]);
         self.a.bind(back);
@@ -3070,17 +3115,22 @@ impl<'a> Comp<'a> {
         }
         // The properties it has already are those of its shape.
         let n = self.vm.heap.properties(c.shape) as i32;
-        if self.st.regs[o as usize].room as i32 <= n {
+        // The first ones have room inside the object.
+        let beyond = n - INLINE as i32;
+        if beyond >= 0 && self.st.regs[o as usize].room as i32 <= n {
             let (at, back) = (self.a.label(), self.a.label());
-            self.a.cmp_mem_imm(g, obj_slots_cap(), n);
+            self.a.cmp_mem_imm(g, obj_rest_cap(), beyond);
             self.a.jump_if(Cond::Eq, at);
             self.a.bind(back);
             self.stubs.push(Stub::Grow { at, back, g });
         }
-        self.a.store_imm(n + 1, g, obj_slots_len());
+        self.a.store32_imm(n + 1, g, obj_slots_len());
+        if beyond >= 0 {
+            self.a.store_imm(beyond + 1, g, obj_rest_len());
+        }
         self.a.store32_imm(c.slot as i32, g, OBJ_SHAPE);
-        self.a.load(Width::W64, S2, g, obj_slots());
-        self.store_to(s, S2, n * VS, false);
+        self.slot_known(S2, g, n as u32);
+        self.store_to(s, S2, 0, false);
         self.forget_shapes();
     }
 
@@ -3376,10 +3426,7 @@ impl<'a> Comp<'a> {
         if let Some(s) = write {
             self.note(S2, None, s);
         }
-        self.a.load(Width::W64, S2, S2, obj_slots());
-        if c.slot > 0 {
-            self.a.add64_imm(S2, S2, c.slot as i32 * VS);
-        }
+        self.slot_known(S2, S2, c.slot);
         true
     }
 }
@@ -4977,11 +5024,10 @@ impl Comp<'_> {
         self.known_object(f, S2);
         self.a.cmp_mem_imm(S2, OBJ_SHAPE, m.of as i32);
         self.a.jump_if(Cond::Ne, other);
-        self.a.load(Width::W64, S2, S2, obj_slots());
-        let at = m.slot as i32 * VS;
-        self.a.cmp_mem_imm(S2, at + 4, HI_OBJ);
+        self.slot_known(S2, S2, m.slot);
+        self.a.cmp_mem_imm(S2, 4, HI_OBJ);
         self.a.jump_if(Cond::Ne, other);
-        self.a.cmp_mem_imm(S2, at, m.proto as i32);
+        self.a.cmp_mem_imm(S2, 0, m.proto as i32);
         self.a.jump_if(Cond::Ne, other);
     }
 

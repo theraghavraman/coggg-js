@@ -153,9 +153,11 @@ impl Asm {
     pub fn index(&mut self, d: G, b: G, i: G, shift: u8) {
         self.rrr(0x8B00_0000 | (shift as u32) << 10, d, b, i);
     }
+    /// `d = b + i * OBJ_SIZE` (120: 3 times, 5 times, 8 times).
     pub fn object(&mut self, d: G, b: G, i: G) {
-        self.index(T0, i, i, 2);
-        self.index(d, b, T0, 4);
+        self.index(T0, i, i, 1);
+        self.index(T0, T0, T0, 2);
+        self.index(d, b, T0, 3);
     }
     pub fn add64(&mut self, d: G, s: G) {
         self.rrr(0x8B00_0000, d, d, s);

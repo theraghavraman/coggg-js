@@ -9,6 +9,7 @@
 use crate::bigint::BigInt;
 use crate::code::Proto;
 use crate::names as n;
+use crate::slots::{Slots, INLINE};
 use crate::string::{Atom, Atoms, JsStr, QuickMap, QuickSet};
 use crate::value::*;
 use std::collections::{BTreeMap, VecDeque};
@@ -156,7 +157,7 @@ pub struct Ext {
 pub struct Obj {
     pub shape: u32,
     pub flags: u16,
-    pub slots: Vec<Value>,
+    pub slots: Slots,
     /// Numbered properties from 0 on, with gaps as `Empty`.
     pub elems: Vec<Value>,
     pub kind: Kind,
@@ -1249,7 +1250,7 @@ impl Heap {
     /// An object with room for so many properties.
     #[inline]
     pub fn alloc_room(&mut self, shape: u32, flags: u16, kind: Kind, room: usize) -> ObjId {
-        self.bytes += OBJ_WEIGHT + room * VALUE_BYTES;
+        self.bytes += OBJ_WEIGHT + room.saturating_sub(INLINE) * VALUE_BYTES;
         let i = match self.free.take() {
             Some(i) => i,
             None => self.more_objects(room, 0),
@@ -1290,7 +1291,7 @@ impl Heap {
         self.objs.extend((0..BATCH).map(|_| Obj {
             shape: 0,
             flags: flag::FREE,
-            slots: Vec::with_capacity(room),
+            slots: Slots::with_capacity(room),
             elems: Vec::with_capacity(elems),
             kind: Kind::Ordinary,
             ext: None,
@@ -2396,7 +2397,7 @@ impl Heap {
         if self.objs.len() > 2 * near {
             for o in &mut self.objs[near..] {
                 if o.flags & flag::FREE != 0 {
-                    (o.slots, o.elems) = (Vec::new(), Vec::new());
+                    (o.slots, o.elems) = (Slots::new(), Vec::new());
                 }
             }
             let all = std::mem::take(&mut self.free_arrays.all);
@@ -2435,7 +2436,7 @@ impl Heap {
 /// How much memory an object needs, roughly.
 fn weight(o: &Obj) -> usize {
     let mut n =
-        OBJ_WEIGHT + (o.slots.capacity() + o.elems.capacity()) * VALUE_BYTES + o.kind.weight();
+        OBJ_WEIGHT + (o.slots.rest_capacity() + o.elems.capacity()) * VALUE_BYTES + o.kind.weight();
     if let Some(e) = &o.ext {
         n += e.sparse.len() * 48;
         n += e.dict.as_ref().map_or(0, |d| d.keys.len() * 48);
@@ -2448,14 +2449,15 @@ fn empty(o: &mut Obj) {
     o.flags = flag::FREE;
     o.shape = 0;
     // A little room is kept for the next object.
-    if o.slots.capacity() <= KEPT_ROOM {
+    if o.slots.rest_capacity() <= KEPT_ROOM {
         o.slots.clear();
     } else {
-        o.slots = Vec::new();
+        o.slots.drop_rest();
+        o.slots.clear();
     }
     match o.elems.capacity() {
         0 => {}
-        1..=KEPT_ROOM if o.slots.capacity() == 0 => o.elems.clear(),
+        1..=KEPT_ROOM if !o.slots.has_rest() => o.elems.clear(),
         _ => o.elems = Vec::new(),
     }
     if o.ext.is_some() {
