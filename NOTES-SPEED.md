@@ -242,6 +242,18 @@ It is looked for with `get` now.
 Test: memory.rs `functions_called_from_machine_code_may_be_gone_with_their_places`
 (panicked before the fix).
 
+## 8. Arguments passed on without a list in between
+
+`pass_args` (change 6) first gathered the arguments in a new list, then put
+them in place. Now they are copied straight from the parameters and the extra
+ones to where the function called expects them (the parameters are always
+below the registers of the call, which `Pass::find` checks; the copy checks it
+again). Test: programs/pass-arguments.js (300 arguments, fewer than the
+parameters, none).
+
+GitHub ARM against the commit before: RayTrace 11,952 to 12,641 (1.06x), PdfJS
+1.09x, Octane 7,192 to 7,283 (1.01x); nothing below 0.99x.
+
 ## Tried and dropped
 
 - A cache of numbers written out as strings (1,024 entries by the number's bits):
