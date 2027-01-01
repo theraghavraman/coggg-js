@@ -1249,6 +1249,7 @@ impl Heap {
 
     /// An object with room for so many properties.
     #[inline]
+    #[inline]
     pub fn alloc_room(&mut self, shape: u32, flags: u16, kind: Kind, room: usize) -> ObjId {
         self.bytes += OBJ_WEIGHT + room.saturating_sub(INLINE) * VALUE_BYTES;
         let i = match self.free.take() {

@@ -114,10 +114,15 @@ impl Slots {
     }
 
     /// Keeps the first `n`.
+    #[inline]
     pub fn truncate(&mut self, n: usize) {
         if n >= self.len() {
             return;
         }
+        self.cut(n);
+    }
+
+    fn cut(&mut self, n: usize) {
         self.rest.truncate(n.saturating_sub(INLINE));
         for v in &mut self.inline[n.min(INLINE)..] {
             *v = Value::Undefined;
