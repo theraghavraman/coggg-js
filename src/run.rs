@@ -3427,7 +3427,7 @@ impl Vm {
             let values = Value::Obj(self.intr.array_values);
             let x = self.heap.obj_mut(o);
             x.shape = *shape;
-            x.slots = vec![Value::Num(len as f64), values, last];
+            x.slots = vec![Value::Num(len as f64), values, last].into();
             return o;
         }
         self.def(o, n::LENGTH, len, WC);

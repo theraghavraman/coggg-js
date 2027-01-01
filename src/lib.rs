@@ -48,6 +48,7 @@ pub mod parser;
 pub mod realm;
 pub mod regexp;
 pub mod resolve;
+pub mod slots;
 mod run;
 #[cfg(feature = "stats")]
 pub use run::stats;
