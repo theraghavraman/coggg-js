@@ -253,35 +253,6 @@ Test: memory.rs `functions_called_from_machine_code_may_be_gone_with_their_place
   speed-2 gave Octane 10,482 -> 10,475, PdfJS 1.03x, Typescript 0.94x. No
   difference, so it isn't in; why PdfJS is 14-18% slower than on main is still
   open (profile: `Array.prototype.slice` and string joins take a larger share).
-
-## Where things stand: main (bbff959) against speed-2
-
-The engine alone (`cjs --shell`), Octane 2's own run.js and JetStream 3 files,
-three rounds, middle value, shell-compare run 53179809981 (speed-2 at 9e3f81f,
-before change 4). The runners differ from run to run (the same commit scored
-6,671 on one ARM runner and 9,793 on another), so only the ratio within one run
-counts.
-
-| | GitHub ARM main | ARM speed-2 | GitHub Mac M1 main | Mac speed-2 |
-|---|---:|---:|---:|---:|
-| Octane 2 | 6,671 | 7,056 (1.06x) | 8,596 | 9,314 (1.08x) |
-| RayTrace | 6,861 | 9,508 (1.39x) | 15,567 | 16,084 (1.03x) |
-| EarleyBoyer | 4,428 | 5,527 (1.25x) | 6,600 | 8,035 (1.22x) |
-| Splay | 2,771 | 3,097 (1.12x) | 2,965 | 4,180 (1.41x) |
-| Box2D | 9,503 | 12,335 (1.30x) | 18,074 | 22,525 (1.25x) |
-| PdfJS | 6,084 | 4,975 (0.82x) | 7,620 | 7,988 (1.05x) |
-| Mandreel | 4,127 | 4,092 (0.99x) | 5,251 | 4,591 (0.87x) |
-| MandreelLatency | 8,054 | 7,508 (0.93x) | 11,593 | 8,350 (0.72x) |
-| Crypto | 10,107 | 10,167 (1.01x) | 12,835 | 11,665 (0.91x) |
-| hash-map (ms) | 2,098 | 1,866 (1.12x) | 1,530 | 1,424 (1.07x) |
-| doxbee-promise (ms) | 1,193 | 1,307 (0.91x) | 862 | 1,096 (0.79x) |
-| doxbee-async (ms) | 527 | 506 (1.04x) | 412 | 580 (0.71x) |
-
-The 2x target for Octane is far off: this is +6 to +8%. What the profile says is
-left, biggest first: machine code itself (64% of Octane's time; an optimizing tier
-with register allocation across instructions), the collector (Splay, EarleyBoyer,
-RayTrace: a young generation that is copied instead of swept), strings (PdfJS:
-joins and `slice`), and compile time for big functions (RegExp: `flow::effect`).
 - Letting the heap grow to 3 times what is alive (instead of 2) when whole
   collections take over a fifth of the time: Splay alone 1.17x on GitHub ARM, but
   Box2D 0.83x, CodeLoad 0.91x, RegExp 0.92x and Octane 0.99x (run 53188905178);
@@ -294,3 +265,42 @@ joins and `slice`), and compile time for big functions (RegExp: `flow::effect`).
 - Young collections every 8 MB instead of 2 MB: GitHub ARM Octane 1.01x
   (EarleyBoyer 1.11x, RayTrace 1.07x, PdfJS 0.91x; run 53208569246), Mac 0.97x;
   every 4 MB: Splay 0.91x, Box2D 0.92x (run 53211065515). Not in.
+- Keeping a whole number that was just made in its scratch register, so that
+  using it at once doesn't go through a float and back: the machine code for
+  DeltaBlue still had as many such round trips (6 in 95 pieces of code), so
+  they come from somewhere else (how states are matched between
+  instructions). Not in.
+
+## Where things stand: main (bbff959) against speed-2
+
+The engine alone (`cjs --shell`), Octane 2's own run.js and JetStream 3 files,
+three rounds, middle value, shell-compare run 53206404335 (speed-2 at 6cdf668,
+change 6). The runners differ from run to run (the same commit scored 6,671 on
+one ARM runner and 9,793 on another), so only the ratio within one run counts.
+
+| | GitHub ARM main | ARM speed-2 | GitHub Mac M1 main | Mac speed-2 |
+|---|---:|---:|---:|---:|
+| Octane 2 | 6,443 | 7,139 (1.11x) | 8,514 | 9,658 (1.13x) |
+| Richards | 6,086 | 6,601 (1.08x) | 9,034 | 10,199 (1.13x) |
+| DeltaBlue | 4,794 | 5,494 (1.15x) | 8,192 | 9,303 (1.14x) |
+| RayTrace | 6,380 | 11,902 (1.87x) | 13,958 | 18,629 (1.33x) |
+| EarleyBoyer | 4,027 | 5,480 (1.36x) | 6,551 | 9,265 (1.41x) |
+| Splay | 2,678 | 2,999 (1.12x) | 2,428 | 3,516 (1.45x) |
+| Box2D | 8,872 | 11,729 (1.32x) | 11,799 | 20,220 (1.71x) |
+| Typescript | 18,346 | 19,290 (1.05x) | 23,547 | 29,184 (1.24x) |
+| PdfJS | 4,901 | 5,032 (1.03x) | 7,818 | 7,591 (0.97x) |
+| MandreelLatency | 8,186 | 7,353 (0.90x) | 9,266 | 9,699 (1.05x) |
+| NavierStokes | 21,116 | 21,390 (1.01x) | 19,974 | 18,550 (0.93x) |
+| zlib | 8,007 | 7,840 (0.98x) | 9,619 | 8,570 (0.89x) |
+| hash-map (ms) | 2,093 | 1,807 (1.16x) | 1,491 | 1,113 (1.34x) |
+| doxbee-promise (ms) | 1,210 | 1,346 (0.90x) | 1,008 | 1,110 (0.91x) |
+| doxbee-async (ms) | 534 | 514 (1.04x) | 360 | 451 (0.80x) |
+
+The Mac runner is noisy (the same build moves up to 10% per test between runs);
+the ARM one within about 1%, except PdfJS and doxbee. The 2x target for Octane
+is far off: this is +11 to +13%. What is left, biggest first: machine code
+itself (an optimizing tier with register allocation across instructions; values
+typed as whole numbers still go through floats), the collector (young objects
+are swept one by one: RayTrace, EarleyBoyer, doxbee), calls that pass their
+arguments on still go through the engine (RayTrace 7% on ARM), strings (PdfJS)
+and compile time for big functions (RegExp).
